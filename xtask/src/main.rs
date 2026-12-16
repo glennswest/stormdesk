@@ -45,6 +45,22 @@ fn skipped_dir(name: &str) -> bool {
     matches!(name, "target" | ".git" | "tmp")
 }
 
+/// A file under `vendor/` that upstream wrote: it keeps its authors' wording, so the name check
+/// skips it. Files we add there carry our copyright header and are checked (#65).
+fn vendored_upstream(path: &Path, text: &str) -> bool {
+    let vendored = path
+        .strip_prefix(root())
+        .unwrap_or(path)
+        .components()
+        .next()
+        .is_some_and(|c| c.as_os_str() == "vendor");
+    vendored
+        && !text
+            .lines()
+            .take(3)
+            .any(|l| l.contains("the stormdesk authors"))
+}
+
 fn text_files() -> impl Iterator<Item = PathBuf> {
     walkdir::WalkDir::new(root())
         .into_iter()
@@ -95,6 +111,9 @@ fn check_names() -> Result<()> {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
+        if vendored_upstream(&path, &text) {
+            continue;
+        }
         for n in denylisted_lines(&text, &deny) {
             println!("{}:{n}: denylisted name", path.display());
             hits += 1;
@@ -266,6 +285,19 @@ fn ci() -> Result<()> {
         "warnings",
     ])?;
     cargo(&["test", "--locked", "--workspace"])?;
+    // The vendored fontique is a patched dependency, not a member: lint and test it on its own,
+    // for its Rust font configuration backend (#65).
+    cargo(&[
+        "clippy",
+        "--locked",
+        "-p",
+        "fontique",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ])?;
+    cargo(&["test", "--locked", "-p", "fontique", "--lib"])?;
     cargo_deny()
 }
 
@@ -325,6 +357,23 @@ mod tests {
     fn scratch_and_build_dirs_are_skipped() {
         assert!(skipped_dir("target") && skipped_dir(".git") && skipped_dir("tmp"));
         assert!(!skipped_dir("crates"));
+    }
+
+    #[test]
+    fn vendored_files_we_wrote_are_checked() {
+        let upstream = root().join("vendor/x/src/lib.rs");
+        assert!(vendored_upstream(
+            &upstream,
+            "// Copyright 2024 the Upstream Authors\n"
+        ));
+        assert!(!vendored_upstream(
+            &upstream,
+            "// Copyright 2026 the stormdesk authors\n"
+        ));
+        assert!(!vendored_upstream(
+            &root().join("crates/x/src/lib.rs"),
+            "// Copyright 2024 the Upstream Authors\n"
+        ));
     }
 
     #[test]

@@ -95,6 +95,9 @@ allow = ["GPL-3.0-only"]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# #65: no C font configuration library. fontique is patched to read the configuration in Rust
+# (vendor/fontique/VENDORED.md); this keeps the C binding from coming back through another crate.
+deny = [{ crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured in Rust (vendor/fontique)" }]
 
 [sources]
 unknown-registry = "deny"

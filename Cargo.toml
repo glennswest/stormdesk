@@ -12,6 +12,8 @@ members = [
     "crates/stormdesk-ext-host",
     "xtask",
 ]
+# Vendored crates are patched in below, not built as members.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -75,3 +77,9 @@ expect_used = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# #65: fontique, which Slint uses for fonts, with its Linux backend reading the system's font
+# configuration files in Rust instead of through the fontconfig C library. Review against upstream
+# when it can be built without that library (vendor/fontique/VENDORED.md).
+[patch.crates-io]
+fontique = { path = "vendor/fontique" }
