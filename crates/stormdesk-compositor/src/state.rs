@@ -547,12 +547,11 @@ impl State {
         if let Some(hit) = layer_hit(Layer::Overlay).or_else(|| layer_hit(Layer::Top)) {
             return Some(hit);
         }
-        if let Some((window, render)) = self.space.element_under(point) {
-            if let Some((surface, loc)) =
+        if let Some((window, render)) = self.space.element_under(point)
+            && let Some((surface, loc)) =
                 window.surface_under(point - render.to_f64(), WindowSurfaceType::ALL)
-            {
-                return Some((surface, (render + loc).to_f64()));
-            }
+        {
+            return Some((surface, (render + loc).to_f64()));
         }
         layer_hit(Layer::Bottom).or_else(|| layer_hit(Layer::Background))
     }
@@ -611,12 +610,12 @@ impl State {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.pointer.clone();
         if let Some(grab) = &self.grab {
-            let window = grab.window.clone();
+            let (window, kind) = (grab.window.clone(), grab.kind);
             let delta = (
                 (p.0 - grab.origin.0).round() as i32,
                 (p.1 - grab.origin.1).round() as i32,
             );
-            match grab.kind {
+            match kind {
                 GrabKind::Move { start } => {
                     self.place_at(&window, (start.x + delta.0, start.y + delta.1));
                 }
@@ -788,11 +787,11 @@ impl State {
         let Some(grab) = self.grab.take() else {
             return;
         };
-        if let GrabKind::Resize { .. } = grab.kind {
-            if let Some(t) = grab.window.toplevel() {
-                t.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Resizing));
-                t.send_pending_configure();
-            }
+        if matches!(grab.kind, GrabKind::Resize { .. })
+            && let Some(t) = grab.window.toplevel()
+        {
+            t.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Resizing));
+            t.send_pending_configure();
         }
         self.refocus_pointer();
     }
@@ -908,6 +907,8 @@ impl State {
         }
         let mut map = layer_map_for_output(&self.output);
         map.cleanup();
+        drop(map);
+        self.refit_maximized();
     }
 
     /// COMP-004: place a toplevel that has just committed its first buffer.
@@ -1203,7 +1204,8 @@ impl XdgShellHandler for State {
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: WlSeat, _serial: Serial) {
-        // Popup grabs need a seat; the headless core has none, so there is nothing to grab.
+        // Popups take no grab: input reaches them as it reaches any surface, and their client
+        // dismisses them.
     }
 
     fn reposition_request(
@@ -1269,7 +1271,10 @@ impl WlrLayerShellHandler for State {
             .cloned();
         if let Some(layer) = layer {
             map.unmap_layer(&layer);
+            map.arrange();
         }
+        drop(map);
+        self.refit_maximized();
     }
 }
 

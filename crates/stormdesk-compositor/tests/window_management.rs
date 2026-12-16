@@ -1,10 +1,13 @@
-//! COMP-005..008 and COMP-010-a: focus, stacking, move, resize, maximize and minimize, driven
+//! COMP-005..010: focus, stacking, move, resize, maximize and minimize, driven
 //! through the headless compositor with real Wayland clients. The test feeds the compositor input
 //! (`State::pointer_motion`, `pointer_button`, `key`) as a backend would; the clients act as an
 //! application with its own title bar would: they ask to move, maximize or minimize, and draw at
-//! whatever size they are configured to.
+//! whatever size they are configured to. COMP-009-a kills the shell the compositor launched
+//! while windows are open.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::io::Read;
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -38,6 +41,8 @@ use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
 use stormdesk_compositor::state::codes::{BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTMETA, KEY_UP};
 use stormdesk_compositor::state::{State, WindowInfo};
+use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, read_frame, write_frame};
+use stormdesk_proto::{COMPOSITOR_SOCKET_ENV, PROTO_VERSION};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use wayland_client::{Connection, QueueHandle};
@@ -827,6 +832,99 @@ fn comp_008_minimize_and_restore() {
     assert!(a_info.focused);
     assert_eq!(top(comp.state()).as_deref(), Some("org.stormdesk.A"));
     assert!(!comp.state_mut().activate(9999), "an unknown id was activated");
+    a.finish();
+    b.finish();
+}
+
+/// COMP-010: a maximized window shrinks when a panel with an exclusive zone appears, and grows
+/// back when it goes.
+#[test]
+fn comp_010_maximized_window_follows_exclusive_zone() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    a.request(&mut comp, Cmd::Maximize);
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+
+    let bar = start(&mut comp, Role::BottomBar { height: 40 });
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1040)));
+    bar.finish();
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+
+    a.request(&mut comp, Cmd::Unmaximize);
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    a.finish();
+}
+
+/// Run as the shell by `comp_009_a_shell_restarts_windows_stay`: say Hello on the compositor's
+/// socket, then hold the connection until killed.
+#[test]
+#[ignore = "helper: the shell process of comp_009_a_shell_restarts_windows_stay"]
+fn shell_helper() {
+    let Some(path) = std::env::var_os(COMPOSITOR_SOCKET_ENV) else {
+        return;
+    };
+    let mut s = UnixStream::connect(path).unwrap();
+    write_frame(
+        &mut s,
+        &ShellToCompositor::Hello {
+            proto_version: PROTO_VERSION,
+        },
+    )
+    .unwrap();
+    let w: CompositorToShell = read_frame(&mut s).unwrap();
+    assert_eq!(
+        w,
+        CompositorToShell::Welcome {
+            proto_version: PROTO_VERSION
+        }
+    );
+    let mut rest = Vec::new();
+    let _ = s.read_to_end(&mut rest);
+}
+
+/// COMP-009-a: with two windows open, the shell is killed; a new shell is linked within 2 s and
+/// both windows stay mapped where they were.
+#[test]
+fn comp_009_a_shell_restarts_windows_stay() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let dir = std::env::temp_dir().join(format!("sd-wm-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    comp.serve_ipc(&dir.join("c.sock")).unwrap();
+    comp.launch_shell(
+        std::env::current_exe().unwrap(),
+        ["shell_helper", "--exact", "--ignored", "--test-threads=1"],
+        None,
+    )
+    .unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while comp.shell_links() != 1 && std::time::Instant::now() < end {
+        comp.dispatch(Duration::from_millis(20)).unwrap();
+    }
+    assert_eq!(comp.shell_links(), 1, "the shell never linked");
+    let (a, b) = two_windows(&mut comp);
+    let before = comp.state().windows();
+    let old = comp.shell_pid().unwrap();
+
+    let killed = std::time::Instant::now();
+    let status = std::process::Command::new("kill")
+        .args(["-9", &old.to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let end = killed + Duration::from_secs(5);
+    while !(comp.shell_pid().is_some_and(|p| p != old) && comp.shell_links() == 1)
+        && std::time::Instant::now() < end
+    {
+        comp.dispatch(Duration::from_millis(20)).unwrap();
+    }
+    let took = killed.elapsed();
+    assert!(
+        comp.shell_pid().is_some_and(|p| p != old) && comp.shell_links() == 1,
+        "no new shell linked"
+    );
+    assert!(took < Duration::from_secs(2), "the new shell took {took:?}");
+    assert_eq!(comp.state().windows(), before, "the windows changed");
     a.finish();
     b.finish();
 }

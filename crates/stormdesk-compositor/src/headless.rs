@@ -52,6 +52,8 @@ pub struct Compositor {
     pub peers: Peers,
     /// Connections accepted on the private socket, waiting to be watched by the event loop.
     accepted: Vec<(i32, UnixStream)>,
+    /// The running shell process, if the compositor launched one.
+    shell_pid: Option<u32>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -109,6 +111,7 @@ impl Headless {
                 state,
                 peers: Peers::new(),
                 accepted: Vec::new(),
+                shell_pid: None,
             },
             ipc_path: None,
         })
@@ -261,6 +264,11 @@ impl Headless {
         self.comp.peers.allow(pid);
     }
 
+    /// The process id of the shell [`launch_shell`](Self::launch_shell) started, while it runs.
+    pub fn shell_pid(&self) -> Option<u32> {
+        self.comp.shell_pid
+    }
+
     /// Shells connected to the private socket that have completed the handshake.
     pub fn shell_links(&self) -> usize {
         self.comp.peers.shells()
@@ -289,8 +297,16 @@ impl Headless {
             .insert_source(Timer::immediate(), move |_, _, comp| {
                 for event in supervisor.poll(Instant::now()) {
                     match event {
-                        ShellEvent::Started(pid) => comp.peers.allow(pid),
-                        ShellEvent::Exited(pid) => comp.peers.forget(pid),
+                        ShellEvent::Started(pid) => {
+                            comp.peers.allow(pid);
+                            comp.shell_pid = Some(pid);
+                        }
+                        ShellEvent::Exited(pid) => {
+                            comp.peers.forget(pid);
+                            if comp.shell_pid == Some(pid) {
+                                comp.shell_pid = None;
+                            }
+                        }
                     }
                 }
                 TimeoutAction::ToDuration(SUPERVISE_EVERY)
