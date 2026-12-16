@@ -1,0 +1,18 @@
+[package]
+name = "stormdesk-model"
+description = "Toolkit-agnostic shell logic for stormdesk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# ADR-0002 / CLAUDE.md: no UI toolkit dependency in this crate, ever.
+[dependencies]
+stormdesk-proto.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,60 @@
+// Settings app (specs/settings.md). Pages are listed in SET-001; keys come from the typed schema.
+
+import { Tokens } from "tokens.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct KeyRow {
+    id: string,
+    description: string,
+    value: string,
+}
+
+export component SettingsWindow inherits Window {
+    in property <bool> dark;
+    in property <[string]> pages;
+    in property <[KeyRow]> keys;
+    in-out property <int> current-page: 0;
+
+    title: "Settings";
+    preferred-width: 900px;
+    preferred-height: 600px;
+    background: Tokens.surface-0;
+
+    init => { Tokens.dark = root.dark; }
+
+    HorizontalLayout {
+        Rectangle {
+            width: 220px;
+            background: Tokens.surface-2;
+            ListView {
+                for page[i] in root.pages: Rectangle {
+                    height: Tokens.panel-height;
+                    background: i == root.current-page ? Tokens.surface-3 : transparent;
+                    Text {
+                        x: Tokens.space-4;
+                        text: page;
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        vertical-alignment: center;
+                    }
+                    TouchArea { clicked => { root.current-page = i; } }
+                }
+            }
+        }
+        VerticalLayout {
+            padding: Tokens.space-5;
+            spacing: Tokens.space-3;
+            Text {
+                text: root.pages[root.current-page];
+                color: Tokens.text-primary;
+                font-size: Tokens.font-3;
+            }
+            for k in root.keys: HorizontalLayout {
+                spacing: Tokens.space-4;
+                Text { text: k.description; color: Tokens.text-primary; horizontal-stretch: 1; }
+                Text { text: k.value; color: Tokens.text-secondary; }
+            }
+            Rectangle { vertical-stretch: 1; }
+        }
+    }
+}

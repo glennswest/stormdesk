@@ -1,0 +1,25 @@
+# Settings — Spec
+
+Prefix: SET · Phase: M3
+
+## Requirements
+| ID | Level | Phase | Requirement |
+|---|---|---|---|
+| SET-001 | MUST | M3 | `stormdesk-settings` is one app with a sidebar of pages: Appearance, Panel, Displays, Keyboard, Mouse & Touchpad, Shortcuts, Sound, Network, Power, Notifications, Workspaces, Windows, Hot Corners, Default Apps, Users, Extensions, About. |
+| SET-002 | MUST | M3 | Every setting is a typed key in `stormdesk-proto::settings` with default, range and description; UI pages are generated or hand-built against those keys. |
+| SET-003 | MUST | M3 | Changes apply live (no restart) and are stored by settingsd in `$XDG_CONFIG_HOME/stormdesk/settings.toml`. |
+| SET-004 | MUST | M3 | Settings search across all page labels and key descriptions. |
+| SET-005 | MUST | M3 | Admin defaults from `/etc/stormdesk/settings.d/*.toml`; keys can be locked by admins (government/enterprise deployment). |
+| SET-006 | MUST | M3 | Displays page: arrangement by drag, scale, refresh, primary, with a 15 s revert-confirm dialog. |
+
+## Default shortcuts
+| Action | Keys |
+|---|---|
+| Open menu | Super |
+| Switch windows | Alt+Tab |
+| Workspace left/right | Ctrl+Alt+Left/Right |
+| Overview / window spread | Ctrl+Alt+Up / Down |
+| Tile | Super+arrows |
+| Lock | Super+L |
+| Terminal | Ctrl+Alt+T |
+| Show desktop | Super+D |

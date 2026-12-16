@@ -1,0 +1,16 @@
+# One SHA-256 hex digest per line, of the lowercase word with no trailing newline.
+# Add a name:  printf '%s' 'word' | tr '[:upper:]' '[:lower:]' | sha256sum | cut -d' ' -f1 >> scripts/name-denylist.sha256
+# Keep this list to names of other desktop environments, shells, window managers, themes and products
+# we must not reference. Do not commit the plain words anywhere.
+6011d7a8f33ed8ec9a98ae8103b24310067dd7eb1a6dff6baa3c478612d313a1
+dc6f17bbec824fff8f86587966b2047db6ab736785840151f13d1dab124e2a54
+7efe6b06e7c7b87884712e76487b83b1db46564cca67e5639b02c95535e5ab1a
+8078f75685d01482f0259b12698fffed54193b67ddbe9fddb152bbe11f28fa03
+eb41fc0209dfe50d555dca2396401b870fdde8a0fe959890ae21ad8c2beed8e0
+39f8bb12533b3fb3a99c36237b715415d7425b4f3b11b3b319f6ecffc13107fc
+b5fe0227c382783a6823086c43880d7e97ec32f5134ff0e6bffe920311e5df01
+3c5d8b1db2149d279f4d4a6cb9457804aac6944834b62aa283beef99bccd10f0
+8abda3c1ebbc01969b076e68ce456fa9a6a11ac5f1da79bb6c5238846899edc5
+9390ef32addf32bfdea786bc1e20679592498068bcbfcd357ea10ab64ea35e47
+ddf8d310d21693308b1ed6553e4972c38073537b656b6e8b95f635b2b129aa56
+bbdefa2950f49882f295b1285d4fa9dec45fc4144bfb07ee6acc68762d12c2e3

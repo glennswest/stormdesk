@@ -1,0 +1,50 @@
+# Agent contract for stormdesk
+
+You are working in the stormdesk monorepo. Read this whole file before any change.
+
+## Source of truth
+
+1. `specs/` defines behaviour. If a behaviour is not in a spec, do not build it — open a spec PR first.
+2. `docs/adr/` defines architecture. Do not contradict an accepted ADR; propose a new one.
+3. `PLAN.md` defines order. Work only on issues in the current phase unless told otherwise.
+
+## Clean-room rules (hard)
+
+- Never read, paste, port or paraphrase source code from any other desktop environment, window
+  manager, shell or theme. Allowed inputs: our specs, public standards (Wayland protocol XML,
+  freedesktop.org specifications, D-Bus interface definitions), and documentation of our own
+  dependencies (Smithay, Slint, zbus, wasmtime, Servo).
+- Never copy themes, icons, wallpapers, sounds or fonts from other projects. Assets are original or
+  under a licence on the `deny.toml` allowlist, recorded in `assets/ATTRIBUTION.md`.
+- Never use third-party product names or trademarks in crate names, identifiers, UI strings, docs or
+  commit messages. Describe behaviour generically ("traditional desktop", "application menu").
+  `scripts/check-names.sh` enforces a denylist in CI.
+
+## Licensing
+
+- Everything we write is MIT. Every new crate has `license = "MIT"` via the workspace.
+- New dependencies must pass `cargo deny check`. Do not add licence exceptions without an ADR.
+- Slint is used under GPL-3.0-only for open-source distribution (see ADR-0002). Do not add Slint as a
+  dependency of `stormdesk-model`, `stormdesk-proto` or any daemon.
+
+## Crate boundaries
+
+- `stormdesk-model`: pure Rust, no UI toolkit, no I/O beyond what is injected. All logic with tests.
+- `stormdesk-proto`: types and wire format only. Versioned; breaking changes bump `PROTO_VERSION`.
+- `stormdesk-shell`, `stormdesk-settings`: thin Slint view layers over the model.
+- `stormdesk-compositor`: owns all window policy. The shell asks; the compositor decides.
+- Daemons: zbus, async (tokio), no UI dependencies.
+
+## Engineering rules
+
+- `#![forbid(unsafe_code)]` everywhere except where an ADR allows it (compositor FFI edges).
+- No `unwrap()`/`expect()` outside tests and `main` start-up.
+- Errors: `thiserror` in libraries, `anyhow` in binaries. Logging: `tracing`.
+- Every issue's acceptance criteria become tests. Model logic: unit tests. Compositor: headless tests
+  using the Smithay test backend. UI: Slint testing backend.
+- Run `cargo xtask ci` before declaring done. Green CI is required, not optional.
+
+## Issue workflow
+
+- Branch `issue-<n>-<slug>`. One issue per PR. PR body links the spec section and lists tests added.
+- Reviewer role checks: spec conformance, clean-room rules, licence, boundaries, tests.

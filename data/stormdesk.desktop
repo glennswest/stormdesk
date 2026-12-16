@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=stormdesk
+Comment=Rust-first traditional desktop
+Exec=stormdesk-session
+Type=Application
+DesktopNames=stormdesk

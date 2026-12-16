@@ -1,0 +1,9 @@
+# Asset attribution
+
+Every asset in this repository (icons, cursors, sounds, wallpapers, fonts) is listed here with its
+author and licence. Original work by stormdesk contributors is MIT. Third-party assets must use a
+licence on the `deny.toml` allowlist (fonts: OFL-1.1). No assets copied from other desktop projects.
+
+| Path | Author | Licence | Notes |
+|---|---|---|---|
+| — | — | — | (none yet) |

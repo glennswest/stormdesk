@@ -1,0 +1,120 @@
+// Panel (specs/panel.md) and window list (specs/window-list.md).
+// No literal colours, sizes or durations here: use Tokens (THEME-003).
+
+import { Tokens } from "tokens.slint";
+
+export struct GroupItem {
+    app-id: string,
+    label: string,
+    count: int,
+    focused: bool,
+    urgent: bool,
+    pinned: bool,
+}
+
+component PanelButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> urgent;
+    in property <int> count;
+    callback clicked();
+    callback middle-clicked();
+
+    min-width: Tokens.panel-height * 3;
+    border-radius: Tokens.radius-1;
+    background: urgent ? Tokens.warning
+        : active ? Tokens.surface-3
+        : touch.has-hover ? Tokens.surface-2
+        : transparent;
+    animate background { duration: Tokens.motion-0; }
+
+    HorizontalLayout {
+        padding-left: Tokens.space-3;
+        padding-right: Tokens.space-3;
+        spacing: Tokens.space-2;
+        Text {
+            text: root.label;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-1;
+            font-family: Tokens.font-family;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.count > 1: Rectangle {
+            width: Tokens.space-5;
+            height: Tokens.space-5;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.height / 2;
+            background: Tokens.accent;
+            Text {
+                text: root.count;
+                color: Tokens.accent-text;
+                font-size: Tokens.font-0;
+            }
+        }
+    }
+
+    // Running indicator along the bottom edge (WLIST-002).
+    Rectangle {
+        y: parent.height - self.height;
+        height: Tokens.space-0;
+        width: parent.width - Tokens.space-4;
+        x: Tokens.space-2;
+        background: root.active ? Tokens.accent : transparent;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(ev) => {
+            if ev.button == PointerEventButton.middle && ev.kind == PointerEventKind.up {
+                root.middle-clicked();
+            }
+        }
+    }
+}
+
+export component Panel inherits Window {
+    in property <bool> dark;
+    in property <string> clock: "--:--";
+    in property <[GroupItem]> groups;
+    callback menu-clicked();
+    callback group-clicked(string);
+    callback group-middle-clicked(string);
+    callback clock-clicked();
+
+    title: "stormdesk panel";
+    preferred-width: 1280px;
+    height: Tokens.panel-height;
+    background: Tokens.surface-1;
+
+    init => { Tokens.dark = root.dark; }
+    changed dark => { Tokens.dark = root.dark; }
+
+    HorizontalLayout {
+        padding: Tokens.space-1;
+        spacing: Tokens.space-1;
+
+        PanelButton {
+            label: "Menu";
+            min-width: Tokens.panel-height * 2;
+            clicked => { root.menu-clicked(); }
+        }
+
+        for g in root.groups: PanelButton {
+            label: g.label;
+            active: g.focused;
+            urgent: g.urgent;
+            count: g.count;
+            clicked => { root.group-clicked(g.app-id); }
+            middle-clicked => { root.group-middle-clicked(g.app-id); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        PanelButton {
+            label: root.clock;
+            min-width: Tokens.panel-height * 2;
+            clicked => { root.clock-clicked(); }
+        }
+    }
+}

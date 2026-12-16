@@ -1,0 +1,30 @@
+# Panel — Spec
+
+Prefix: PANEL · Phase: M1–M3
+
+## Purpose
+A single bar along a screen edge that gives access to apps, running windows, system status and time.
+
+## Standards
+- wlr-layer-shell-unstable-v1; StatusNotifierItem / StatusNotifierWatcher (freedesktop draft);
+  xdg-activation-v1.
+
+## Requirements
+| ID | Level | Phase | Requirement |
+|---|---|---|---|
+| PANEL-001 | MUST | M1 | One panel on the primary output, bottom edge, 40 logical px, exclusive zone. |
+| PANEL-002 | MUST | M1 | Zones left→right: menu button, pinned launchers + window list, spacer, tray, status icons, clock. |
+| PANEL-003 | MUST | M1 | Clock shows local time HH:MM per locale; updates on the minute boundary; click opens a calendar popup. |
+| PANEL-004 | MUST | M1 | Tray hosts StatusNotifierItems: icon, tooltip, left-click Activate, right-click menu (dbusmenu). |
+| PANEL-005 | MUST | M2 | Status icons: network, sound (scroll changes volume ±5%), battery when present, notifications count. |
+| PANEL-006 | SHOULD | M3 | Panel edge (bottom/top/left/right), height (24–64 px), auto-hide, and per-output panels configurable. |
+| PANEL-007 | MUST | M2 | Applets are slots: built-in applets and Wasm extension applets (EXT) share one layout model. |
+| PANEL-008 | MUST | M1 | Popups (menus, calendar) are layer-shell overlays anchored to the invoking item, closed by Esc or outside click. |
+| PANEL-009 | MUST | M1 | Panel is fully keyboard navigable: Super opens menu; Super+Alt+P focuses panel; arrows move; Enter activates. |
+
+## Acceptance tests
+**PANEL-003-a** — Given time 09:59:59.5, when 0.5 s elapse, then the clock reads 10:00 within 100 ms.
+**PANEL-004-a** — Given an app registers a StatusNotifierItem, then its icon appears in the tray within
+500 ms, and right-click shows its menu.
+**PANEL-008-a** — Given the calendar popup is open, when Esc is pressed, then it closes and focus
+returns to the previously focused window.

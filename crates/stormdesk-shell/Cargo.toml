@@ -1,0 +1,31 @@
+[package]
+name = "stormdesk-shell"
+description = "stormdesk panel, menu, window list, switcher and notifications UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+stormdesk-model.workspace = true
+stormdesk-proto.workspace = true
+slint.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[build-dependencies]
+slint-build.workspace = true
+stormdesk-theme.workspace = true
+
+# Slint's generated code carries #[allow(unsafe_code)], which `forbid` rejects. `deny` still blocks
+# any unsafe we write ourselves.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

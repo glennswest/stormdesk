@@ -1,0 +1,102 @@
+# Seed backlog. Import with scripts/create-issues.sh (requires gh, authenticated).
+# Each task becomes an issue labelled with its epic and phase; body links the spec IDs.
+
+epics:
+  - id: E0
+    title: Foundations
+    phase: M0
+    tasks:
+      - { title: "xtask: ci, run-nested, check-names", specs: [], crate: xtask }
+      - { title: "cargo-deny allowlist incl. Slint GPL-3.0 expression and MPL-2.0", specs: [], crate: workspace }
+      - { title: "Spike: Slint window as wlr-layer-shell surface", specs: [PANEL-001], crate: stormdesk-shell }
+      - { title: "Spike: Slint renderer inside compositor (fallback path)", specs: [COMP-009], crate: stormdesk-compositor }
+      - { title: "Headless compositor test harness", specs: [COMP-001], crate: stormdesk-compositor }
+
+  - id: E1
+    title: Compositor core
+    phase: M1
+    tasks:
+      - { title: "Winit, DRM/KMS and headless backends", specs: [COMP-001] }
+      - { title: "Multi-output, scale and hotplug", specs: [COMP-002] }
+      - { title: "Server-side decorations from theme tokens", specs: [COMP-003] }
+      - { title: "Placement policy", specs: [COMP-004] }
+      - { title: "Focus and stacking", specs: [COMP-005] }
+      - { title: "Move, resize, maximize, minimize", specs: [COMP-006, COMP-007, COMP-008] }
+      - { title: "Shell supervision with backoff", specs: [COMP-009] }
+      - { title: "Layer-shell with exclusive zones", specs: [COMP-010] }
+      - { title: "Foreign-toplevel for privileged client", specs: [COMP-011] }
+      - { title: "Lazy XWayland", specs: [COMP-012] }
+
+  - id: E2
+    title: Panel and window list
+    phase: M1
+    tasks:
+      - { title: "Panel surface and zone layout", specs: [PANEL-001, PANEL-002] }
+      - { title: "Clock and calendar popup", specs: [PANEL-003, PANEL-008] }
+      - { title: "StatusNotifierWatcher host + tray", specs: [PANEL-004] }
+      - { title: "Model: window grouping and click policy", specs: [WLIST-001, WLIST-003, WLIST-009], crate: stormdesk-model }
+      - { title: "Model: desktop-entry resolution", specs: [WLIST-010, MENU-011], crate: stormdesk-model }
+      - { title: "Window list view, pins, reorder", specs: [WLIST-002, WLIST-004, WLIST-005, WLIST-008] }
+      - { title: "Urgency highlight", specs: [WLIST-006] }
+      - { title: "Keyboard navigation", specs: [PANEL-009] }
+
+  - id: E3
+    title: Session
+    phase: M1
+    tasks:
+      - { title: "Session file and start order", specs: [SESS-001, SESS-002, SESS-003] }
+      - { title: "Logout with blocking-app list", specs: [SESS-004] }
+
+  - id: E4
+    title: Menu
+    phase: M2
+    tasks:
+      - { title: "Model: menu index, categories, inotify refresh", specs: [MENU-003, MENU-009, MENU-011], crate: stormdesk-model }
+      - { title: "Model: search ranking + benchmark", specs: [MENU-005, MENU-006], crate: stormdesk-model }
+      - { title: "Menu view with dwell-aware category hover", specs: [MENU-001, MENU-002, MENU-004, MENU-007] }
+      - { title: "App context menu", specs: [MENU-008] }
+
+  - id: E5
+    title: Window management UX
+    phase: M2
+    tasks:
+      - { title: "Alt-Tab switcher", specs: [SWITCH-001, SWITCH-002, SWITCH-003, SWITCH-004, SWITCH-006, SWITCH-007] }
+      - { title: "Workspaces, overview, spread", specs: [WS-001, WS-002, WS-003, WS-004, WS-005, WS-006, WS-008] }
+      - { title: "Edge and corner snapping", specs: [SNAP-001, SNAP-002, SNAP-003, SNAP-004, SNAP-006] }
+      - { title: "Hot corners", specs: [HOT-001, HOT-002, HOT-003, HOT-004] }
+      - { title: "Animations with reduce-motion", specs: [COMP-013, WS-003] }
+
+  - id: E6
+    title: Notifications
+    phase: M2
+    tasks:
+      - { title: "notifyd D-Bus server + history store", specs: [NOTIF-001, NOTIF-005, NOTIF-007], crate: stormdesk-notifyd }
+      - { title: "Popups, actions, DND", specs: [NOTIF-002, NOTIF-003, NOTIF-004, NOTIF-006] }
+
+  - id: E7
+    title: Theme
+    phase: M2
+    tasks:
+      - { title: "Tokens + WCAG contrast test", specs: [THEME-001, THEME-002], crate: stormdesk-theme }
+      - { title: "Slint style + no-hardcoded-colour check", specs: [THEME-003] }
+      - { title: "GTK/Qt colour export + portal color-scheme", specs: [THEME-004] }
+      - { title: "Original icon and cursor themes", specs: [THEME-005, THEME-006] }
+
+  - id: E8
+    title: Settings
+    phase: M3
+    tasks:
+      - { title: "settingsd store, schema, admin locks", specs: [SET-002, SET-003, SET-005], crate: stormdesk-settingsd }
+      - { title: "Settings app shell + search", specs: [SET-001, SET-004] }
+      - { title: "Displays page with revert", specs: [SET-006] }
+      - { title: "Power, lock, idle", specs: [SESS-005, SESS-006] }
+      - { title: "Portal backends", specs: [SESS-007] }
+
+  - id: E9
+    title: Extensions
+    phase: M4
+    tasks:
+      - { title: "WIT API v0.1 + manifest", specs: [EXT-001, EXT-002, EXT-003] }
+      - { title: "wasmtime host, capabilities, limits", specs: [EXT-004, EXT-005], crate: stormdesk-ext-host }
+      - { title: "Install and signature check", specs: [EXT-006, EXT-007] }
+      - { title: "First-party extensions: weather, sysmon, calculator", specs: [MENU-010] }

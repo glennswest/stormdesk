@@ -1,0 +1,67 @@
+// stormdesk extension API v0.1 (ADR-0004, specs/extensions.md).
+package stormdesk:extension@0.1.0;
+
+interface types {
+    /// Declarative UI the host renders with theme tokens (EXT-003).
+    variant widget {
+        hbox(list<u32>),
+        vbox(list<u32>),
+        label(string),
+        icon(string),
+        button(button),
+        slider(slider),
+        progress(f32),
+        image(list<u8>),
+        canvas(list<path>),
+    }
+
+    record button { id: string, label: string }
+    record slider { id: string, min: f32, max: f32, value: f32 }
+
+    variant path-cmd { move-to(tuple<f32, f32>), line-to(tuple<f32, f32>), close }
+    record path { cmds: list<path-cmd>, role: color-role }
+
+    /// Colours are roles, never literals, so extensions follow the theme.
+    enum color-role { text-primary, text-secondary, accent, success, warning, error }
+
+    /// Widgets are a flat arena; containers reference children by index. Index 0 is the root.
+    record tree { nodes: list<widget> }
+
+    variant event { clicked(string), slider-changed(tuple<string, f32>), tick }
+
+    record search-result { id: string, title: string, subtitle: string, icon: string }
+
+    enum access-error { denied, unavailable }
+}
+
+/// Host functions; each is capability-gated (EXT-004).
+interface host {
+    use types.{access-error};
+    now-unix-ms: func() -> result<u64, access-error>;                    // clock
+    http-get: func(url: string) -> result<list<u8>, access-error>;       // network
+    cpu-load: func() -> result<f32, access-error>;                       // system-stats
+    notify: func(summary: string, body: string) -> result<_, access-error>; // notifications
+    launch: func(desktop-id: string) -> result<_, access-error>;        // launch-apps
+    request-render: func();
+}
+
+world applet {
+    use types.{tree, event};
+    import host;
+    export render: func() -> tree;
+    export handle: func(ev: event);
+}
+
+world desklet {
+    use types.{tree, event};
+    import host;
+    export render: func() -> tree;
+    export handle: func(ev: event);
+}
+
+world search-provider {
+    use types.{search-result};
+    import host;
+    export search: func(query: string) -> list<search-result>;
+    export activate: func(id: string);
+}

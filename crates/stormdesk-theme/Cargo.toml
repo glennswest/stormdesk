@@ -1,0 +1,14 @@
+[package]
+name = "stormdesk-theme"
+description = "Design tokens for stormdesk, with Slint, GTK and Qt exports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

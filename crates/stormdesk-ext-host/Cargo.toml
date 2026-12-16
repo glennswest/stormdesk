@@ -1,0 +1,22 @@
+[package]
+name = "stormdesk-ext-host"
+description = "Wasm component extension host for stormdesk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+# E9: wasmtime = { version = "...", features = ["component-model"] } behind the `runtime` feature,
+# kept out of the default build until the WIT API stabilises (compile cost is large).
+
+[features]
+runtime = []
+
+[lints]
+workspace = true

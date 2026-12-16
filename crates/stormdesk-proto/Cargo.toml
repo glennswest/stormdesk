@@ -1,0 +1,17 @@
+[package]
+name = "stormdesk-proto"
+description = "Wire types between the stormdesk compositor, shell and daemons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

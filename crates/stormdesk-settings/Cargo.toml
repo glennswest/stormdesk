@@ -1,0 +1,26 @@
+[package]
+name = "stormdesk-settings"
+description = "stormdesk settings application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+stormdesk-proto.workspace = true
+slint.workspace = true
+anyhow.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+stormdesk-theme.workspace = true
+
+# Slint's generated code carries #[allow(unsafe_code)]; see stormdesk-shell.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
