@@ -14,7 +14,8 @@ Status: Accepted
    `cargo xtask check-names` against `scripts/name-denylist.sha256`, which stores SHA-256 hashes of
    lowercase words, so the names themselves never appear in the repository. Names of our actual
    dependencies (Smithay, Slint, zbus, wasmtime, Servo) and of public standards are allowed.
-5. Every PR review includes the clean-room checklist in `.github/pull_request_template.md`.
+5. Every review includes the clean-room checklist in `.github/pull_request_template.md`. Since
+   2026-12-16 commits go straight to `main` (CLAUDE.md, Issue workflow), so the review is of commits.
 
 ## Consequences
 - Specs take real effort up front; implementation becomes parallelisable across agents.

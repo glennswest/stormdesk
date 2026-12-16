@@ -4,7 +4,7 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
 
 ## Source of truth
 
-1. `specs/` defines behaviour. If a behaviour is not in a spec, do not build it — open a spec PR first.
+1. `specs/` defines behaviour. If a behaviour is not in a spec, do not build it — commit the spec change first (with its issue number; no PR, see Issue workflow).
 2. `docs/adr/` defines architecture. Do not contradict an accepted ADR; propose a new one.
 3. `PLAN.md` defines order. Work only on issues in the current phase unless told otherwise.
 
@@ -18,7 +18,7 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
   under a licence on the `deny.toml` allowlist, recorded in `assets/ATTRIBUTION.md`.
 - Never use third-party product names or trademarks in crate names, identifiers, UI strings, docs or
   commit messages. Describe behaviour generically ("traditional desktop", "application menu").
-  `scripts/check-names.sh` enforces a denylist in CI.
+  `cargo xtask ci` enforces a hashed denylist (`cargo xtask check-names`, also `scripts/check-names.sh`).
 
 ## Licensing
 
@@ -41,7 +41,7 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
 - No `unwrap()`/`expect()` outside tests and `main` start-up.
 - Errors: `thiserror` in libraries, `anyhow` in binaries. Logging: `tracing`.
 - Every issue's acceptance criteria become tests. Model logic: unit tests. Compositor: headless tests
-  with `stormdesk_compositor::headless::Headless` and real Wayland clients. UI: Slint testing backend.
+  with `stormdesk_compositor::headless::Headless` and real Wayland clients. UI: render with Slint's software renderer and drive input through it, as the layer-shell and fallback-panel tests do.
 - `cargo xtask ci` is the build (stormcentral's `sc-build` runs it on a fresh build VM; there is no GitHub Actions). It runs **once per batch, after the code**, and it never blocks a push or the batch: a failure comes back as a `build-failure` issue, fixed first in the next batch.
 
 ## Issue workflow (stormcentral fleet rules, owner 2026-12-16)
@@ -61,6 +61,9 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done, Phase 0 / E0 (2026-12-16): #2 cargo-deny policy (ADR-0008), #1 xtask, #4 in-compositor
   Slint fallback (docs/spikes/0002), #3 layer-shell panel (docs/spikes/0001), #5 headless harness.
 - Done (2026-12-16): review findings #50, #51 (settingsd), #52 (desktop-entry locales).
+- Open from the 2026-12-16 docs refresh: #54 (session cannot start), #55 (notifyd capabilities),
+  #56 (nothing reads settings), #57 (bad user settings file overwritten), #58 (compositor socket).
+- Ships as nothing yet: no package or image, and not a stormcentral image component.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

@@ -160,7 +160,7 @@ epics inside a phase run in parallel (compositor, shell, daemons, theme on separ
 | Smithay API churn | Pin versions; upgrade on a schedule, not per release. |
 | Servo compatibility | Ship a mainstream browser as default until stormbrowse passes the compatibility bar. |
 | Scope creep from "match everything" | Specs are the scope. A behaviour not in a spec is not built. |
-| Trademark/clean-room contamination | Reviewer checklist item on every PR; `scripts/check-names.sh` in CI. |
+| Trademark/clean-room contamination | Reviewer checklist applied to commits (no PR gate); `cargo xtask check-names` runs in `cargo xtask ci`. |
 
 ## 7. Agent fleet operation
 

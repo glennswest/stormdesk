@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (docs refresh)
+- **docs:** README states what each crate does today, how it ships (it does not yet), the
+  command lines, settings keys and defaults, and the D-Bus interfaces; CLAUDE.md, PLAN.md and
+  ADR-0005 no longer describe a PR gate or CI that does not exist. Gaps filed: #54–#58.
+
 ### 2026-12-16 (desktop-entry locales)
 - **fix:** localized desktop-entry keys follow the Desktop Entry Specification's matching order:
   the locale's encoding is dropped and `lang_COUNTRY@MODIFIER`, `lang_COUNTRY`, `lang@MODIFIER`,
