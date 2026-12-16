@@ -3,7 +3,8 @@
 //! Slint has no layer-shell backend, so the shell brings its own Slint platform: Slint's software
 //! renderer draws the panel into a [`MinimalSoftwareWindow`], and this module puts each frame in a
 //! wl_shm buffer on a layer surface anchored to the bottom edge, 40 logical px tall, with an
-//! exclusive zone of the same height. Pointer input from the compositor goes back to Slint as
+//! exclusive zone of the same height (PANEL-001), or to the edge and height the settings give
+//! (#56), which can change while it runs. Pointer input from the compositor goes back to Slint as
 //! window events.
 //!
 //! Slint's platform is per thread: [`run`] installs this module's platform on the calling thread,
@@ -22,6 +23,7 @@ use slint::{LogicalPosition, PhysicalSize, PlatformError};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop::channel;
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
@@ -42,7 +44,8 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use wayland_client::{Connection, QueueHandle};
 
-use crate::panel::{self, PanelOptions};
+use crate::panel::{self, PanelHandle, PanelOptions};
+use crate::settings::{Edge, ShellSettings};
 
 /// The layer-shell namespace of the panel surface.
 pub const NAMESPACE: &str = "stormdesk-panel";
@@ -65,6 +68,27 @@ pub enum LayerError {
 
 fn wl(e: impl std::fmt::Display) -> LayerError {
     LayerError::Wayland(e.to_string())
+}
+
+/// Sends settings to a running panel (see [`settings_channel`]).
+pub type SettingsSender = channel::Sender<ShellSettings>;
+/// The panel's end of [`settings_channel`], handed to [`run`].
+pub type SettingsReceiver = channel::Channel<ShellSettings>;
+
+/// A channel for settings changes; the sender can live on any thread.
+pub fn settings_channel() -> (SettingsSender, SettingsReceiver) {
+    channel::channel()
+}
+
+/// Anchor, size and exclusive zone for `settings`: full width along the edge, the panel's height.
+fn place(layer: &LayerSurface, settings: &ShellSettings) {
+    let edge = match settings.edge {
+        Edge::Bottom => Anchor::BOTTOM,
+        Edge::Top => Anchor::TOP,
+    };
+    layer.set_anchor(edge | Anchor::LEFT | Anchor::RIGHT);
+    layer.set_size(0, settings.panel_height);
+    layer.set_exclusive_zone(i32::try_from(settings.panel_height).unwrap_or(i32::MAX));
 }
 
 /// Slint platform whose one window is the layer surface's.
@@ -131,6 +155,8 @@ struct PanelSurface {
     pool: SlotPool,
     layer: LayerSurface,
     window: Rc<MinimalSoftwareWindow>,
+    panel: PanelHandle,
+    settings: ShellSettings,
     pixels: Vec<PremultipliedRgbaColor>,
     size: (u32, u32),
     configured: bool,
@@ -186,6 +212,20 @@ impl PanelSurface {
         self.layer.commit();
     }
 
+    /// Apply new settings: the panel's own, and the surface's edge and height, which the
+    /// compositor answers with a configure for the new size.
+    fn apply_settings(&mut self, settings: ShellSettings) {
+        self.panel.apply(&settings);
+        if (settings.edge, settings.panel_height)
+            != (self.settings.edge, self.settings.panel_height)
+        {
+            place(&self.layer, &settings);
+            self.layer.commit();
+        }
+        self.settings = settings;
+        self.window.request_redraw();
+    }
+
     fn dispatch_to_slint(&self, event: WindowEvent) {
         if let Err(e) = self.window.window().dispatch_event_with_result(event) {
             warn!(%e, "panel input");
@@ -194,11 +234,13 @@ impl PanelSurface {
 }
 
 /// Run the panel on `conn` as a layer surface until the compositor closes it or `stop` is set.
+/// Settings sent on `settings` apply as they arrive.
 ///
 /// Installs a Slint platform on this thread (see the module docs).
 pub fn run(
     conn: Connection,
     opts: PanelOptions,
+    settings: Option<SettingsReceiver>,
     stop: Option<Arc<AtomicBool>>,
 ) -> Result<(), LayerError> {
     let (globals, queue) = registry_queue_init::<PanelSurface>(&conn).map_err(wl)?;
@@ -216,8 +258,8 @@ pub fn run(
     let panel = panel::build(opts)?;
     panel.show()?;
 
-    // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height.
-    let height = stormdesk_theme::PANEL_HEIGHT;
+    // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height; or
+    // the edge and height from the settings.
     let layer = layer_shell.create_layer_surface(
         &qh,
         compositor.create_surface(&qh),
@@ -225,9 +267,7 @@ pub fn run(
         Some(NAMESPACE),
         None,
     );
-    layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
-    layer.set_size(0, height);
-    layer.set_exclusive_zone(i32::try_from(height).unwrap_or(i32::MAX));
+    place(&layer, &opts.settings);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     // The first commit carries no buffer; the compositor answers with the size to draw at.
     layer.commit();
@@ -236,10 +276,12 @@ pub fn run(
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
-        pool: SlotPool::new(1920 * height as usize * 4, &shm).map_err(wl)?,
+        pool: SlotPool::new(1920 * opts.settings.panel_height as usize * 4, &shm).map_err(wl)?,
         shm,
         layer,
         window,
+        panel,
+        settings: opts.settings,
         pixels: Vec::new(),
         size: (0, 0),
         configured: false,
@@ -251,6 +293,16 @@ pub fn run(
     WaylandSource::new(conn.clone(), queue)
         .insert(event_loop.handle())
         .map_err(|e| wl(e.error))?;
+    if let Some(settings) = settings {
+        event_loop
+            .handle()
+            .insert_source(settings, |event, _, surface| {
+                if let channel::Event::Msg(s) = event {
+                    surface.apply_settings(s);
+                }
+            })
+            .map_err(|e| wl(e.error))?;
+    }
 
     while !surface.closed && !stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
         slint::platform::update_timers_and_animations();
@@ -261,7 +313,6 @@ pub fn run(
             .min(Duration::from_millis(100));
         event_loop.dispatch(Some(wait), &mut surface).map_err(wl)?;
     }
-    drop(panel);
     debug!("panel layer surface done");
     Ok(())
 }
@@ -327,7 +378,7 @@ impl LayerShellHandler for PanelSurface {
     ) {
         let (w, h) = configure.new_size;
         let h = if h == 0 {
-            stormdesk_theme::PANEL_HEIGHT
+            self.settings.panel_height
         } else {
             h
         };

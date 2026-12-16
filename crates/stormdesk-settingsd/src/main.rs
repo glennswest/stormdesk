@@ -1,6 +1,6 @@
-//! org.stormdesk.Settings1 (ADR-0006, specs/settings.md).
-//! Status: store with schema, admin locks and TOML I/O; D-Bus Get/Set. Change signals and file
-//! watching are E8 work.
+//! org.stormdesk.Settings1 (ADR-0006, specs/settings.md): the typed store with admin defaults and
+//! locks, `Get`/`Set` over D-Bus, and a `Changed` signal after each stored change (SET-003) so
+//! components apply settings live. Edits made to the files while it runs are not picked up.
 
 mod store;
 
@@ -8,31 +8,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use stormdesk_proto::settings::{Value, key};
+use stormdesk_proto::settings::{self, Value, key};
 use tokio::sync::Mutex;
 use zbus::fdo;
+use zbus::object_server::SignalEmitter;
 
 #[derive(Debug)]
 struct Service {
     store: Arc<Mutex<store::Store>>,
     user_file: PathBuf,
-}
-
-fn render(v: &Value) -> String {
-    match v {
-        Value::Bool(b) => b.to_string(),
-        Value::Int(i) => i.to_string(),
-        Value::Str(s) => s.clone(),
-    }
-}
-
-fn parse_for(id: &str, raw: &str) -> Option<Value> {
-    use stormdesk_proto::settings::Kind;
-    match key(id)?.kind {
-        Kind::Bool => raw.parse().ok().map(Value::Bool),
-        Kind::Int { .. } => raw.parse().ok().map(Value::Int),
-        Kind::Choice(_) | Kind::Str => Some(Value::Str(raw.into())),
-    }
 }
 
 /// Replace `path` with `contents` so that a reader sees the old file or the new one, never a
@@ -91,15 +75,69 @@ impl Service {
     async fn get(&self, id: &str) -> fdo::Result<String> {
         let s = self.store.lock().await;
         s.get(id)
-            .map(|v| render(&v))
+            .map(|v| v.to_string())
             .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))
     }
 
-    async fn set(&self, id: &str, value: &str) -> fdo::Result<()> {
-        let v = parse_for(id, value).ok_or_else(|| fdo::Error::InvalidArgs(id.into()))?;
-        let mut s = self.store.lock().await;
-        set_and_persist(&mut s, &self.user_file, id, v)
+    /// Store `value` for `id`, then announce it with `Changed` (SET-003: live once stored).
+    async fn set(
+        &self,
+        id: &str,
+        value: &str,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        let k = key(id).ok_or_else(|| fdo::Error::InvalidArgs(format!("unknown key {id}")))?;
+        let v = k
+            .parse(value)
+            .ok_or_else(|| fdo::Error::InvalidArgs(format!("invalid value for {id}")))?;
+        let effective = {
+            let mut s = self.store.lock().await;
+            set_and_persist(&mut s, &self.user_file, id, v)?;
+            s.get(id)
+                .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?
+        };
+        Self::changed(&emitter, id, &effective.to_string()).await?;
+        Ok(())
     }
+
+    /// `id` now has `value` (its effective value, in text form).
+    #[zbus(signal)]
+    async fn changed(emitter: &SignalEmitter<'_>, id: &str, value: &str) -> zbus::Result<()>;
+}
+
+/// Load the user file into `store`. A file that does not load is moved aside to
+/// `settings.toml.rejected-<seconds since the epoch>` before anything can write over it, so the
+/// next `Set` cannot destroy the user's other values (#57). Returns where it was moved.
+fn load_user_file(store: &mut store::Store, path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let Err(e) = store.load_user(&text) else {
+        return Ok(None);
+    };
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".rejected-{secs}"));
+    let mut aside = PathBuf::from(&name);
+    let mut n = 1;
+    while aside.exists() {
+        let mut numbered = name.clone();
+        numbered.push(format!("-{n}"));
+        aside = PathBuf::from(numbered);
+        n += 1;
+    }
+    std::fs::rename(path, &aside)?;
+    tracing::warn!(
+        %e,
+        file = %path.display(),
+        moved_to = %aside.display(),
+        "user settings file rejected; moved aside, starting from defaults"
+    );
+    Ok(Some(aside))
 }
 
 fn config_home() -> PathBuf {
@@ -130,19 +168,18 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     let user_file = config_home().join("stormdesk/settings.toml");
-    if let Ok(text) = std::fs::read_to_string(&user_file)
-        && let Err(e) = st.load_user(&text)
-    {
-        tracing::warn!(%e, "user settings invalid; using defaults");
-    }
+    // If a rejected file cannot be moved aside, stop rather than serve a Set that would
+    // overwrite it.
+    load_user_file(&mut st, &user_file)
+        .map_err(|e| anyhow::anyhow!("user settings file {}: {e}", user_file.display()))?;
 
     let svc = Service {
         store: Arc::new(Mutex::new(st)),
         user_file,
     };
     let _conn = zbus::connection::Builder::session()?
-        .name("org.stormdesk.Settings1")?
-        .serve_at("/org/stormdesk/Settings1", svc)?
+        .name(settings::BUS_NAME)?
+        .serve_at(settings::OBJECT_PATH, svc)?
         .build()
         .await?;
     tracing::info!("stormdesk-settingsd running");
@@ -167,13 +204,13 @@ mod tests {
         let dir = scratch("ok");
         let file = dir.join("stormdesk/settings.toml");
         let mut st = store::Store::default();
-        set_and_persist(&mut st, &file, "workspaces.count", Value::Int(6)).unwrap();
-        assert_eq!(st.get("workspaces.count").unwrap(), Value::Int(6));
+        set_and_persist(&mut st, &file, "panel.height", Value::Int(48)).unwrap();
+        assert_eq!(st.get("panel.height").unwrap(), Value::Int(48));
         let mut reread = store::Store::default();
         reread
             .load_user(&std::fs::read_to_string(&file).unwrap())
             .unwrap();
-        assert_eq!(reread.get("workspaces.count").unwrap(), Value::Int(6));
+        assert_eq!(reread.get("panel.height").unwrap(), Value::Int(48));
         // No temporary file left behind.
         assert_eq!(
             std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
@@ -188,7 +225,7 @@ mod tests {
         let dir = scratch("fail");
         let file = dir.join("settings.toml");
         let mut st = store::Store::default();
-        set_and_persist(&mut st, &file, "workspaces.count", Value::Int(6)).unwrap();
+        set_and_persist(&mut st, &file, "panel.height", Value::Int(48)).unwrap();
         let before = std::fs::read_to_string(&file).unwrap();
         // A user file whose directory is a regular file cannot be written.
         let blocked = dir.join("not-a-dir");
@@ -196,11 +233,11 @@ mod tests {
         let err = set_and_persist(
             &mut st,
             &blocked.join("settings.toml"),
-            "workspaces.count",
-            Value::Int(8),
+            "panel.height",
+            Value::Int(56),
         );
         assert!(matches!(err, Err(fdo::Error::IOError(_))));
-        assert_eq!(st.get("workspaces.count").unwrap(), Value::Int(6));
+        assert_eq!(st.get("panel.height").unwrap(), Value::Int(48));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -213,6 +250,101 @@ mod tests {
         assert!(set_and_persist(&mut st, &file, "panel.height", Value::Int(999)).is_err());
         assert!(!file.exists());
         assert_eq!(st.get("panel.height").unwrap(), Value::Int(40));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #57: a rejected user file is moved aside, and the next Set does not write over it.
+    #[test]
+    fn rejected_user_file_is_kept() {
+        let dir = scratch("rejected");
+        let file = dir.join("settings.toml");
+        let bad = "panel.height = 48\nnonsense.key = 1\n";
+        std::fs::write(&file, bad).unwrap();
+        let mut st = store::Store::default();
+        let aside = load_user_file(&mut st, &file).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), bad);
+        assert!(!file.exists());
+        assert_eq!(st.get("panel.height").unwrap(), Value::Int(40));
+        set_and_persist(&mut st, &file, "panel.height", Value::Int(32)).unwrap();
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), bad);
+        // A second rejection the same second gets its own name.
+        std::fs::write(&file, bad).unwrap();
+        let again = load_user_file(&mut store::Store::default(), &file)
+            .unwrap()
+            .unwrap();
+        assert_ne!(again, aside);
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), bad);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn valid_or_missing_user_file_stays() {
+        let dir = scratch("valid");
+        let file = dir.join("settings.toml");
+        let mut st = store::Store::default();
+        assert_eq!(load_user_file(&mut st, &file).unwrap(), None);
+        std::fs::write(&file, "panel.height = 48\n").unwrap();
+        assert_eq!(load_user_file(&mut st, &file).unwrap(), None);
+        assert!(file.exists());
+        assert_eq!(st.get("panel.height").unwrap(), Value::Int(48));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// #56, SET-003: a stored change is announced with `Changed`; a refused one is not.
+    #[tokio::test]
+    async fn set_emits_changed_over_dbus() {
+        use futures_util::StreamExt as _;
+
+        let dir = scratch("dbus");
+        let svc = Service {
+            store: Arc::new(Mutex::new(store::Store::default())),
+            user_file: dir.join("settings.toml"),
+        };
+        let (a, b) = tokio::net::UnixStream::pair().unwrap();
+        let guid = zbus::Guid::generate();
+        let server = zbus::connection::Builder::unix_stream(a)
+            .server(guid)
+            .unwrap()
+            .p2p()
+            .serve_at(settings::OBJECT_PATH, svc)
+            .unwrap()
+            .build();
+        let client = zbus::connection::Builder::unix_stream(b).p2p().build();
+        let (server, client) = tokio::join!(server, client);
+        let (_server, client) = (server.unwrap(), client.unwrap());
+
+        let proxy = zbus::Proxy::new(
+            &client,
+            settings::BUS_NAME,
+            settings::OBJECT_PATH,
+            settings::INTERFACE,
+        )
+        .await
+        .unwrap();
+        let mut changed = proxy.receive_signal("Changed").await.unwrap();
+
+        let get = |id: &'static str| {
+            let proxy = proxy.clone();
+            async move { proxy.call::<_, _, String>("Get", &(id,)).await }
+        };
+        assert_eq!(get("panel.edge").await.unwrap(), "bottom");
+        assert!(
+            proxy
+                .call::<_, _, ()>("Set", &("panel.edge", "left"))
+                .await
+                .is_err()
+        );
+        proxy
+            .call::<_, _, ()>("Set", &("panel.edge", "top"))
+            .await
+            .unwrap();
+        let msg = tokio::time::timeout(std::time::Duration::from_secs(5), changed.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let (id, value): (String, String) = msg.body().deserialize().unwrap();
+        assert_eq!((id.as_str(), value.as_str()), ("panel.edge", "top"));
+        assert_eq!(get("panel.edge").await.unwrap(), "top");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

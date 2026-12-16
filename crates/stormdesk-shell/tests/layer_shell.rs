@@ -9,8 +9,9 @@ use std::time::Duration;
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
 use stormdesk_compositor::state::LayerInfo;
-use stormdesk_shell::layer::{self, NAMESPACE};
+use stormdesk_shell::layer::{self, NAMESPACE, SettingsSender};
 use stormdesk_shell::panel::PanelOptions;
+use stormdesk_shell::settings::{Edge, ShellSettings};
 use wayland_client::Connection;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -22,32 +23,78 @@ fn panel_layer(comp: &Headless) -> Option<LayerInfo> {
         .find(|l| l.namespace == NAMESPACE && l.buffer.is_some())
 }
 
+/// A panel running against a headless compositor, with a channel for settings changes.
+struct Running {
+    comp: Headless,
+    stop: Arc<AtomicBool>,
+    client: std::thread::JoinHandle<()>,
+    settings: SettingsSender,
+}
+
+impl Running {
+    fn start(settings: ShellSettings) -> Self {
+        let mut comp = Headless::new((1920, 1080)).unwrap();
+        let stream = comp.connect().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = layer::settings_channel();
+        let client = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let conn = Connection::from_socket(stream).unwrap();
+                let opts = PanelOptions {
+                    demo: true,
+                    settings,
+                };
+                layer::run(conn, opts, Some(rx), Some(stop)).unwrap();
+            })
+        };
+        Self {
+            comp,
+            stop,
+            client,
+            settings: tx,
+        }
+    }
+
+    /// Serve the panel until its layer surface, with a frame, satisfies `ok`; then return what
+    /// the compositor sees: the surface and the output's usable area.
+    fn wait_for(&mut self, mut ok: impl FnMut(&LayerInfo) -> bool) -> (LayerInfo, Rect) {
+        let seen = self
+            .comp
+            .run_until(LIMIT, |s| {
+                s.layers()
+                    .iter()
+                    .any(|l| l.namespace == NAMESPACE && l.buffer.is_some() && ok(l))
+            })
+            .unwrap();
+        assert!(seen, "the panel never committed the expected frame");
+        (
+            panel_layer(&self.comp).unwrap(),
+            self.comp.state().usable_area(),
+        )
+    }
+
+    fn stop(mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        // Keep serving the client until it has seen the stop and returned.
+        let client = self.client;
+        let _ = self
+            .comp
+            .run_until(Duration::from_millis(500), |_| client.is_finished());
+        client.join().unwrap();
+    }
+}
+
 /// Run the panel against a headless compositor and hand `check` what the compositor saw while the
 /// panel was up: its layer surface and the output's usable area.
 fn run_panel(dark: bool, check: impl FnOnce(LayerInfo, Rect)) {
-    let mut comp = Headless::new((1920, 1080)).unwrap();
-    let stream = comp.connect().unwrap();
-    let stop = Arc::new(AtomicBool::new(false));
-    let client = {
-        let stop = stop.clone();
-        std::thread::spawn(move || {
-            let conn = Connection::from_socket(stream).unwrap();
-            layer::run(conn, PanelOptions { demo: true, dark }, Some(stop)).unwrap();
-        })
-    };
-    let mapped = comp.run_until(LIMIT, |s| {
-        s.layers()
-            .iter()
-            .any(|l| l.namespace == NAMESPACE && l.buffer.is_some())
+    let mut run = Running::start(ShellSettings {
+        dark,
+        ..ShellSettings::default()
     });
-    let layer = panel_layer(&comp);
-    let usable = comp.state().usable_area();
-    stop.store(true, Ordering::Relaxed);
-    // Keep serving the client until it has seen the stop and returned.
-    let _ = comp.run_until(Duration::from_millis(500), |_| client.is_finished());
-    client.join().unwrap();
-    assert!(mapped.unwrap(), "the panel never committed a frame");
-    check(layer.unwrap(), usable);
+    let (layer, usable) = run.wait_for(|_| true);
+    run.stop();
+    check(layer, usable);
 }
 
 /// PANEL-001: one panel, bottom edge, 40 logical px, exclusive zone.
@@ -72,4 +119,47 @@ fn panel_dark_theme_frame() {
         // Dark surface-1 from stormdesk-theme.
         assert_eq!(l.buffer.unwrap().argb(960, 20), Some(0xff25_262a));
     });
+}
+
+/// #56: panel.edge and panel.height from the settings place the surface.
+#[test]
+fn settings_place_the_panel_on_the_top_edge() {
+    let mut run = Running::start(ShellSettings {
+        edge: Edge::Top,
+        panel_height: 32,
+        ..ShellSettings::default()
+    });
+    let (l, usable) = run.wait_for(|_| true);
+    run.stop();
+    assert_eq!(l.geometry, Rect::new(0, 0, 1920, 32));
+    assert!(l.anchor.top && l.anchor.left && l.anchor.right && !l.anchor.bottom);
+    assert_eq!(l.exclusive_zone, 32);
+    assert_eq!(usable, Rect::new(0, 32, 1920, 1048));
+    let frame = l.buffer.unwrap();
+    assert_eq!((frame.width, frame.height), (1920, 32));
+}
+
+/// #56, SET-003: a change while the panel runs applies at once: edge, height and theme.
+#[test]
+fn settings_apply_live() {
+    let mut run = Running::start(ShellSettings::default());
+    let (l, _) = run.wait_for(|_| true);
+    assert_eq!(l.geometry, Rect::new(0, 1040, 1920, 40));
+    run.settings
+        .send(ShellSettings {
+            edge: Edge::Top,
+            panel_height: 48,
+            dark: true,
+            all_workspaces: false,
+        })
+        .unwrap();
+    let (l, usable) = run.wait_for(|l| {
+        l.geometry == Rect::new(0, 0, 1920, 48)
+            && l.buffer
+                .as_ref()
+                .is_some_and(|b| b.height == 48 && b.argb(960, 24) == Some(0xff25_262a))
+    });
+    run.stop();
+    assert_eq!(l.exclusive_zone, 48);
+    assert_eq!(usable, Rect::new(0, 48, 1920, 1032));
 }

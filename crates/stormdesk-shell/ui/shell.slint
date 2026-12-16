@@ -75,6 +75,8 @@ component PanelButton inherits Rectangle {
 
 export component Panel inherits Window {
     in property <bool> dark;
+    // panel.height from settingsd (#56).
+    in property <length> panel-height: Tokens.panel-height;
     in property <string> clock: "--:--";
     in property <[GroupItem]> groups;
     callback menu-clicked();
@@ -84,7 +86,7 @@ export component Panel inherits Window {
 
     title: "stormdesk panel";
     preferred-width: 1280px;
-    height: Tokens.panel-height;
+    height: root.panel-height;
     background: Tokens.surface-1;
 
     init => { Tokens.dark = root.dark; }

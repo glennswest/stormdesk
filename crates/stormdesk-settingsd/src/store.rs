@@ -215,10 +215,10 @@ mod tests {
     #[test]
     fn round_trip() {
         let mut s = Store::default();
-        s.set("workspaces.count", Value::Int(6)).unwrap();
+        s.set("panel.height", Value::Int(48)).unwrap();
         let text = s.user_toml();
         let mut t = Store::default();
         t.load_user(&text).unwrap();
-        assert_eq!(t.get("workspaces.count").unwrap(), Value::Int(6));
+        assert_eq!(t.get("panel.height").unwrap(), Value::Int(48));
     }
 }
