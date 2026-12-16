@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (fonts without C)
+- **feat:** Slint's font stack no longer uses the fontconfig C library: fontique 0.12.0 is vendored
+  in `vendor/fontique` and patched in, with a Linux backend in Rust that reads the font
+  configuration files (directories, includes, aliases, family match rules, selectfont globs),
+  scans the fonts itself and picks fallback fonts by script coverage. `deny.toml` bans
+  `yeslogic-fontconfig-sys`; #66 reviews the patch when upstream can do without it (#65).
+- **chore:** `cargo xtask check-names` skips upstream files under `vendor/` and checks the files
+  we add there (ADR-0008, #65).
+
 ### 2026-12-16 (window management)
 - **feat:** the compositor has a pointer and keyboard on its seat, fed by the embedding program
   (`State::pointer_motion`, `pointer_button`, `key`; the headless harness through `state_mut`).

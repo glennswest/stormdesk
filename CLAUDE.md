@@ -69,6 +69,9 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done (2026-12-16): #10 (click-to-focus, raising, activation tokens), #11 (move, resize,
   maximize, minimize), with input fed through `State` until #6 brings real devices; #12
   (COMP-009-a headless test), #13 (COMP-010-a; maximized windows follow exclusive zones).
+- Done (2026-12-16): #65 fontconfig half: fontique vendored with a Rust font configuration
+  backend (`vendor/fontique/VENDORED.md`, ADR-0008); #66 reviews it against upstream. The
+  Wayland client C (Slint's winit backend) is still in the graph.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

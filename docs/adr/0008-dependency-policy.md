@@ -30,8 +30,15 @@ not ours to fix.
 - **Duplicates.** Allowed: Slint, winit and Smithay pin their own versions of shared crates
   (calloop, the Wayland client toolkit, bitflags) and we cannot unify them. Bans, sources and
   wildcards still fail.
+- **Vendored patches (#65).** A dependency we must change lives in `vendor/<crate>` with a
+  `VENDORED.md` saying what differs from the published crate, why, and the issue that reviews it
+  against upstream. It is patched in with `[patch.crates-io]` and keeps its own licence. Today one:
+  fontique, whose Linux backend reads the font configuration in Rust instead of through the
+  fontconfig C library. `yeslogic-fontconfig-sys` is banned so the C binding cannot come back
+  through another crate. The name check skips upstream's files there but checks the ones we add.
 
 ## Consequences
 - A new dependency with a licence off the list, an unneeded GPL grant, or a new advisory fails the
   build until it is decided here.
 - An ignored advisory is revisited when its reason stops holding (Slint dropping chrono).
+- A vendored patch is dropped when upstream covers it (#66 for fontique).

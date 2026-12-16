@@ -26,7 +26,9 @@ a headless backend, so there is no session manager or session file until it can 
 | `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
-`xtask/` holds the dev tasks, `wit/` the extension API, `specs/` the behaviour (the source of truth
+`vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the
+font configuration files in Rust instead of through the fontconfig C library; `VENDORED.md` there
+says what changed (#65, ADR-0008). `xtask/` holds the dev tasks, `wit/` the extension API, `specs/` the behaviour (the source of truth
 for what gets built), `docs/adr/` the decisions and `backlog/` the list the issues were seeded from.
 
 ## How it ships
