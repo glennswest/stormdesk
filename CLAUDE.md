@@ -74,7 +74,9 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   Wayland client C (Slint's winit backend) is still in the graph.
 - In progress (2026-12-16): #65 Wayland half. `stormdesk-platform` (ADR-0009) replaces Slint's
   winit backend; the apps switch once its gap issues are done, and deny.toml then bans
-  wayland-sys's C features. Next after it: #7 multi-output (P1, COMP-002/015), then #67 (panel per
+  wayland-sys's C features. Gaps: #69 clipboard done (2026-12-16, COMP-016); #70 input methods,
+  #71 window frame, #72 fractional scale and touch, #73 image cursors and drag-and-drop to go.
+  Owner 2026-12-16: the platform works and is tested before multi-monitor. Next after it: #7 multi-output (P1, COMP-002/015), then #67 (panel per
   output) and #43 (Displays arrangement, admin default).
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
