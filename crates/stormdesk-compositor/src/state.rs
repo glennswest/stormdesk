@@ -27,10 +27,10 @@ use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, Xk
 use smithay::input::pointer::{ButtonEvent, MotionEvent, PointerHandle};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
@@ -925,7 +925,8 @@ impl State {
         // The element location is where the window geometry goes (the space offsets the surface
         // by the geometry's own origin, for client-side shadows). A new window goes on top but
         // does not take focus unless it was activated with a good token (COMP-005).
-        self.space.map_element(window.clone(), (spot.x, spot.y), false);
+        self.space
+            .map_element(window.clone(), (spot.x, spot.y), false);
         let (maximize, focus) = with_wm(&window, |d| {
             (
                 std::mem::take(&mut d.maximize_on_map),
@@ -950,7 +951,10 @@ impl State {
         };
         let size = window.geometry().size;
         let rect = policy::anchor_resized(resize.start, resize.edges, (size.w, size.h));
-        if self.window_rect(window).is_some_and(|r| (r.x, r.y) != (rect.x, rect.y)) {
+        if self
+            .window_rect(window)
+            .is_some_and(|r| (r.x, r.y) != (rect.x, rect.y))
+        {
             self.place_at(window, (rect.x, rect.y));
         }
         let grabbed = self.grab.as_ref().is_some_and(|g| &g.window == window);

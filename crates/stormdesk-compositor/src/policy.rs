@@ -48,7 +48,12 @@ pub const RESIZE_BORDER: i32 = 8;
 /// `window` (outside the window itself). `None` inside the window or beyond the border.
 pub fn border_edges(window: Rect, p: (f64, f64)) -> Option<Edges> {
     let b = RESIZE_BORDER;
-    let outer = Rect::new(window.x - b, window.y - b, window.w + 2 * b, window.h + 2 * b);
+    let outer = Rect::new(
+        window.x - b,
+        window.y - b,
+        window.w + 2 * b,
+        window.h + 2 * b,
+    );
     if !outer.contains(p) || window.contains(p) {
         return None;
     }
@@ -101,7 +106,11 @@ pub fn resize_rect(
 ) -> Rect {
     let limit = |v: i32, lo: i32, hi: i32| {
         let v = v.max(lo.max(MIN_SIZE));
-        if hi > 0 { v.min(hi.max(lo.max(MIN_SIZE))) } else { v }
+        if hi > 0 {
+            v.min(hi.max(lo.max(MIN_SIZE)))
+        } else {
+            v
+        }
     };
     let w = if edges.left {
         start.w - delta.0
@@ -266,8 +275,16 @@ mod tests {
     #[test]
     fn comp_006_border_hit() {
         let w = Rect::new(100, 100, 400, 300);
-        assert_eq!(border_edges(w, (300.0, 250.0)), None, "inside is not border");
-        assert_eq!(border_edges(w, (80.0, 250.0)), None, "beyond 8 px is not border");
+        assert_eq!(
+            border_edges(w, (300.0, 250.0)),
+            None,
+            "inside is not border"
+        );
+        assert_eq!(
+            border_edges(w, (80.0, 250.0)),
+            None,
+            "beyond 8 px is not border"
+        );
         let right = border_edges(w, (503.0, 250.0)).unwrap();
         assert!(right.right && !right.left && !right.top && !right.bottom);
         let corner = border_edges(w, (95.0, 95.0)).unwrap();

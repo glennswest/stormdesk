@@ -87,8 +87,8 @@ impl Headless {
     pub fn new(size: (i32, i32)) -> Result<Self, HeadlessError> {
         let mut display: Display<State> =
             Display::new().map_err(|e| HeadlessError::Setup(e.to_string()))?;
-        let state = State::new(&display.handle(), size)
-            .map_err(|e| HeadlessError::Setup(e.to_string()))?;
+        let state =
+            State::new(&display.handle(), size).map_err(|e| HeadlessError::Setup(e.to_string()))?;
         let event_loop: EventLoop<'static, Compositor> =
             EventLoop::try_new().map_err(|e| HeadlessError::EventLoop(e.to_string()))?;
 

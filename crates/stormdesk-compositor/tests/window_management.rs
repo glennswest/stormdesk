@@ -508,7 +508,8 @@ fn toplevel(app_id: &str, w: u32, h: u32) -> Role {
 
 /// Dispatch for a short while so what clients just sent is handled.
 fn settle(comp: &mut Headless) {
-    comp.run_until(Duration::from_millis(150), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(150), |_| false)
+        .unwrap();
 }
 
 fn window(state: &State, app_id: &str) -> Option<WindowInfo> {
@@ -519,8 +520,10 @@ fn window(state: &State, app_id: &str) -> Option<WindowInfo> {
 }
 
 fn geometry_is(comp: &mut Headless, app_id: &str, want: Rect) -> bool {
-    comp.run_until(LIMIT, |s| window(s, app_id).is_some_and(|w| w.geometry == want))
-        .unwrap()
+    comp.run_until(LIMIT, |s| {
+        window(s, app_id).is_some_and(|w| w.geometry == want)
+    })
+    .unwrap()
 }
 
 fn id(comp: &Headless, app_id: &str) -> u64 {
@@ -553,9 +556,17 @@ fn super_key(comp: &mut Headless, key: u32) {
 /// Two 800×600 windows: A centred at (560, 240), B cascaded on top of it at (592, 272).
 fn two_windows(comp: &mut Headless) -> (Running, Running) {
     let a = start(comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     let b = start(comp, toplevel("org.stormdesk.B", 800, 600));
-    assert!(geometry_is(comp, "org.stormdesk.B", Rect::new(592, 272, 800, 600)));
+    assert!(geometry_is(
+        comp,
+        "org.stormdesk.B",
+        Rect::new(592, 272, 800, 600)
+    ));
     (a, b)
 }
 
@@ -634,7 +645,11 @@ fn comp_005_activation_tokens() {
 fn comp_006_super_drag_moves() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     settle(&mut comp);
     let s = comp.state_mut();
     s.key(KEY_LEFTMETA, true, 1);
@@ -643,7 +658,11 @@ fn comp_006_super_drag_moves() {
     s.pointer_motion((700.0, 350.0), 4);
     s.pointer_button(BTN_LEFT, false, 5);
     s.key(KEY_LEFTMETA, false, 6);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(660, 290, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(660, 290, 800, 600)
+    ));
     settle(&mut comp);
     assert!(!a.pressed_since(), "the client saw a Super+drag press");
     assert_eq!(comp.state().focused(), Some(id(&comp, "org.stormdesk.A")));
@@ -655,7 +674,11 @@ fn comp_006_super_drag_moves() {
 fn comp_006_title_bar_drag_moves() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     a.request(&mut comp, Cmd::OnPress(OnPress::Move));
     let s = comp.state_mut();
     s.pointer_motion((600.0, 250.0), 1);
@@ -663,7 +686,11 @@ fn comp_006_title_bar_drag_moves() {
     a.wait(&mut comp, |r| matches!(r, Report::Pressed));
     settle(&mut comp);
     comp.state_mut().pointer_motion((650.0, 300.0), 3);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(610, 290, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(610, 290, 800, 600)
+    ));
     comp.state_mut().pointer_button(BTN_LEFT, false, 4);
     comp.state_mut().pointer_motion((900.0, 600.0), 5);
     settle(&mut comp);
@@ -689,7 +716,11 @@ fn comp_006_title_bar_drag_moves() {
 fn comp_006_border_resize() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     settle(&mut comp);
 
     // Right border: 1360..1368.
@@ -697,7 +728,11 @@ fn comp_006_border_resize() {
     s.pointer_motion((1363.0, 500.0), 1);
     s.pointer_button(BTN_LEFT, true, 2);
     s.pointer_motion((1463.0, 500.0), 3);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 900, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 900, 600)
+    ));
     comp.state_mut().pointer_button(BTN_LEFT, false, 4);
     settle(&mut comp);
 
@@ -706,7 +741,11 @@ fn comp_006_border_resize() {
     s.pointer_motion((555.0, 500.0), 5);
     s.pointer_button(BTN_LEFT, true, 6);
     s.pointer_motion((505.0, 500.0), 7);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(510, 240, 950, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(510, 240, 950, 600)
+    ));
     comp.state_mut().pointer_button(BTN_LEFT, false, 8);
     settle(&mut comp);
     assert!(!a.pressed_since(), "a border press reached the client");
@@ -719,27 +758,42 @@ fn comp_006_border_resize() {
 fn comp_006_super_right_drag_and_client_resize() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     settle(&mut comp);
     let s = comp.state_mut();
     s.key(KEY_LEFTMETA, true, 1);
     s.pointer_motion((1300.0, 800.0), 2);
     s.pointer_button(BTN_RIGHT, true, 3);
     s.pointer_motion((1350.0, 850.0), 4);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 850, 650)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 850, 650)
+    ));
     let s = comp.state_mut();
     s.pointer_button(BTN_RIGHT, false, 5);
     s.key(KEY_LEFTMETA, false, 6);
     settle(&mut comp);
 
-    a.request(&mut comp, Cmd::OnPress(OnPress::Resize(ResizeEdge::TopLeft)));
+    a.request(
+        &mut comp,
+        Cmd::OnPress(OnPress::Resize(ResizeEdge::TopLeft)),
+    );
     comp.state_mut().pointer_motion((570.0, 250.0), 7);
     comp.state_mut().pointer_button(BTN_LEFT, true, 8);
     a.wait(&mut comp, |r| matches!(r, Report::Pressed));
     settle(&mut comp);
     comp.state_mut().pointer_motion((540.0, 230.0), 9);
     // The bottom-right corner stays at (1410, 890).
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(530, 220, 880, 670)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(530, 220, 880, 670)
+    ));
     comp.state_mut().pointer_button(BTN_LEFT, false, 10);
     settle(&mut comp);
     a.finish();
@@ -756,14 +810,26 @@ fn comp_007_maximize_respects_panel_and_restores() {
             .unwrap()
     );
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 220, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 220, 800, 600)
+    ));
 
     a.request(&mut comp, Cmd::Maximize);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1040)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1040)
+    ));
     assert!(window(comp.state(), "org.stormdesk.A").unwrap().maximized);
 
     a.request(&mut comp, Cmd::Unmaximize);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 220, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 220, 800, 600)
+    ));
     assert!(!window(comp.state(), "org.stormdesk.A").unwrap().maximized);
     a.finish();
     bar.finish();
@@ -775,16 +841,32 @@ fn comp_007_maximize_respects_panel_and_restores() {
 fn comp_007_super_up_and_drag_restore() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     click(&mut comp, (600.0, 300.0));
 
     super_key(&mut comp, KEY_UP);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
     super_key(&mut comp, KEY_DOWN);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
 
     super_key(&mut comp, KEY_UP);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
     // Pointer three quarters across: the 800 px window comes back three quarters under it.
     let s = comp.state_mut();
     s.key(KEY_LEFTMETA, true, 10);
@@ -793,7 +875,11 @@ fn comp_007_super_up_and_drag_restore() {
     s.pointer_motion((1440.0, 110.0), 13);
     s.pointer_button(BTN_LEFT, false, 14);
     s.key(KEY_LEFTMETA, false, 15);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(840, 100, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(840, 100, 800, 600)
+    ));
     assert!(!window(comp.state(), "org.stormdesk.A").unwrap().maximized);
     a.finish();
 }
@@ -818,7 +904,11 @@ fn comp_008_minimize_and_restore() {
     assert_eq!(minimized.len(), 1);
     assert_eq!(minimized[0].id, a_id);
     assert_eq!(minimized[0].geometry, Rect::new(560, 240, 800, 600));
-    assert_eq!(comp.state().focused(), None, "focus moved to a window not acted on");
+    assert_eq!(
+        comp.state().focused(),
+        None,
+        "focus moved to a window not acted on"
+    );
 
     // A click where A was lands on B now.
     click(&mut comp, (1380.0, 860.0));
@@ -831,7 +921,10 @@ fn comp_008_minimize_and_restore() {
     assert_eq!(a_info.geometry, Rect::new(560, 240, 800, 600));
     assert!(a_info.focused);
     assert_eq!(top(comp.state()).as_deref(), Some("org.stormdesk.A"));
-    assert!(!comp.state_mut().activate(9999), "an unknown id was activated");
+    assert!(
+        !comp.state_mut().activate(9999),
+        "an unknown id was activated"
+    );
     a.finish();
     b.finish();
 }
@@ -842,17 +935,37 @@ fn comp_008_minimize_and_restore() {
 fn comp_010_maximized_window_follows_exclusive_zone() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     a.request(&mut comp, Cmd::Maximize);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
 
     let bar = start(&mut comp, Role::BottomBar { height: 40 });
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1040)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1040)
+    ));
     bar.finish();
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(0, 0, 1920, 1080)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
 
     a.request(&mut comp, Cmd::Unmaximize);
-    assert!(geometry_is(&mut comp, "org.stormdesk.A", Rect::new(560, 240, 800, 600)));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
     a.finish();
 }
 
