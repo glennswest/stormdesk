@@ -119,18 +119,26 @@ mod tests {
             if let Ok(q) = quit_rx.try_recv() {
                 break q;
             }
-            assert!(Instant::now() < end && !client.is_finished(), "the platform installs");
+            assert!(
+                Instant::now() < end && !client.is_finished(),
+                "the platform installs"
+            );
             comp.dispatch(Duration::from_millis(10)).unwrap();
         };
 
         let mapped = comp
             .run_until(LIMIT, |s| {
                 s.windows().iter().any(|w| {
-                    w.app_id.as_deref() == Some(APP_ID) && (w.geometry.w, w.geometry.h) == (900, 600)
+                    w.app_id.as_deref() == Some(APP_ID)
+                        && (w.geometry.w, w.geometry.h) == (900, 600)
                 })
             })
             .unwrap();
-        assert!(mapped, "the window maps at 900x600: {:?}", comp.state().windows());
+        assert!(
+            mapped,
+            "the window maps at 900x600: {:?}",
+            comp.state().windows()
+        );
         let w = comp
             .state()
             .windows()
@@ -151,7 +159,10 @@ mod tests {
             }
         };
         wait_page(&mut comp, 0);
-        let row = (f64::from(w.geometry.x) + 100.0, f64::from(w.geometry.y) + 60.0);
+        let row = (
+            f64::from(w.geometry.x) + 100.0,
+            f64::from(w.geometry.y) + 60.0,
+        );
         comp.state_mut().pointer_motion(row, 10);
         comp.state_mut().pointer_button(BTN_LEFT, true, 20);
         comp.state_mut().pointer_button(BTN_LEFT, false, 30);

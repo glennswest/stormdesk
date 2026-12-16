@@ -4616,8 +4616,11 @@ dependencies = [
  "anyhow",
  "slint",
  "slint-build",
+ "stormdesk-compositor",
+ "stormdesk-platform",
  "stormdesk-proto",
  "stormdesk-theme",
+ "wayland-client",
 ]
 
 [[package]]
@@ -4647,6 +4650,7 @@ dependencies = [
  "smithay-client-toolkit 0.20.0",
  "stormdesk-compositor",
  "stormdesk-model",
+ "stormdesk-platform",
  "stormdesk-proto",
  "stormdesk-theme",
  "thiserror 2.0.21",

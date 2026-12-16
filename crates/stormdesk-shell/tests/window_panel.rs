@@ -61,7 +61,11 @@ fn window_panel_on_the_platform() {
         .into_iter()
         .find(|w| w.app_id.as_deref() == Some(APP_ID))
         .unwrap();
-    assert_eq!(w.title.as_deref(), Some("stormdesk panel"), "the panel's title");
+    assert_eq!(
+        w.title.as_deref(),
+        Some("stormdesk panel"),
+        "the panel's title"
+    );
 
     quit.quit();
     let end = Instant::now() + LIMIT;
