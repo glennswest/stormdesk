@@ -51,7 +51,12 @@ fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
     tmp_name.push(name);
     tmp_name.push(format!(".tmp-{}", std::process::id()));
     let tmp = dir.join(tmp_name);
-    fn write_sync_rename(tmp: &Path, path: &Path, dir: &Path, contents: &str) -> std::io::Result<()> {
+    fn write_sync_rename(
+        tmp: &Path,
+        path: &Path,
+        dir: &Path,
+        contents: &str,
+    ) -> std::io::Result<()> {
         let mut f = std::fs::File::create(tmp)?;
         f.write_all(contents.as_bytes())?;
         f.sync_all()?;
@@ -165,10 +170,15 @@ mod tests {
         set_and_persist(&mut st, &file, "workspaces.count", Value::Int(6)).unwrap();
         assert_eq!(st.get("workspaces.count").unwrap(), Value::Int(6));
         let mut reread = store::Store::default();
-        reread.load_user(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        reread
+            .load_user(&std::fs::read_to_string(&file).unwrap())
+            .unwrap();
         assert_eq!(reread.get("workspaces.count").unwrap(), Value::Int(6));
         // No temporary file left behind.
-        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+            1
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

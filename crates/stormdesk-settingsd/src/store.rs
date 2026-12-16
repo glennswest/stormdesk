@@ -72,7 +72,10 @@ fn parse_locked(v: toml::Value) -> Result<Vec<String>, StoreError> {
         .map(|item| match item {
             toml::Value::String(id) if key(&id).is_some() => Ok(id),
             toml::Value::String(id) => Err(StoreError::BadLock(format!("unknown key {id}"))),
-            other => Err(StoreError::BadLock(format!("entry is {}", other.type_str()))),
+            other => Err(StoreError::BadLock(format!(
+                "entry is {}",
+                other.type_str()
+            ))),
         })
         .collect()
 }
