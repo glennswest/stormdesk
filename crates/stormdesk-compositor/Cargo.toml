@@ -8,30 +8,43 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-compositor"
+path = "src/main.rs"
+
 [dependencies]
 stormdesk-proto.workspace = true
+stormdesk-theme.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-smithay = { workspace = true, features = [
-    "wayland_frontend",
-    "desktop",
-    "xwayland",
-    "backend_winit",
-    "backend_drm",
-    "backend_gbm",
-    "backend_egl",
-    "backend_libinput",
-    "backend_session_libseat",
-    "backend_udev",
-    "renderer_glow",
-    "use_system_lib",
-] }
+# The headless core (COMP-001) needs only the Wayland frontend and the desktop helpers. The
+# winit and DRM/KMS backends (#6) add their Smithay features, and the system libraries they need,
+# with the code that uses them.
+smithay = { workspace = true, features = ["wayland_frontend", "desktop"] }
+# COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
+# renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+
+[build-dependencies]
+slint-build.workspace = true
+stormdesk-theme.workspace = true
+
+[dev-dependencies]
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
 
 # ADR-0003: unsafe is allowed only in backend FFI edges, so the crate overrides the workspace lint
-# and each module that does not need it re-forbids it.
+# and each module that does not need it re-forbids it. Slint's generated code carries
+# #[allow(unsafe_code)], which `forbid` would reject.
 [lints.rust]
+warnings = "deny"
 unsafe_code = "deny"
+missing_debug_implementations = "warn"
 
 [lints.clippy]
 unwrap_used = "warn"

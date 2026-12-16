@@ -1,0 +1,14 @@
+//! stormdesk compositor (ADR-0003, specs/compositor.md).
+//!
+//! - [`state`]: the Wayland globals and window policy hooks, independent of any backend.
+//! - [`headless`]: the headless backend and test harness (COMP-001).
+//! - [`policy`], [`supervisor`]: placement, snapping and shell supervision logic.
+//! - [`slint_surface`]: the fallback path that draws shell surfaces inside the compositor (#4).
+//! - [`backend`]: FFI edges, the only place `unsafe` is allowed.
+
+pub mod backend;
+pub mod headless;
+pub mod policy;
+pub mod slint_surface;
+pub mod state;
+pub mod supervisor;

@@ -1,6 +1,5 @@
 //! Shell supervision with backoff (COMP-009).
 #![forbid(unsafe_code)]
-#![allow(dead_code)] // wired into the event loop in E1
 
 use std::time::{Duration, Instant};
 
@@ -17,7 +16,10 @@ pub const MAX_DELAY: Duration = Duration::from_secs(10);
 
 impl Backoff {
     pub fn new() -> Self {
-        Self { attempt: 0, last_start: None }
+        Self {
+            attempt: 0,
+            last_start: None,
+        }
     }
 
     pub fn started(&mut self, now: Instant) {
@@ -26,7 +28,10 @@ impl Backoff {
 
     /// Delay before the next restart after an exit at `now`.
     pub fn next_delay(&mut self, now: Instant) -> Duration {
-        if self.last_start.is_some_and(|s| now.duration_since(s) >= STABLE_AFTER) {
+        if self
+            .last_start
+            .is_some_and(|s| now.duration_since(s) >= STABLE_AFTER)
+        {
             self.attempt = 0;
         }
         let ms = 500u64.saturating_mul(1 << self.attempt.min(16));

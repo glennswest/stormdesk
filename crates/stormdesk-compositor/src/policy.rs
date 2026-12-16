@@ -1,7 +1,6 @@
 //! Window placement policy (COMP-004) and snapping geometry (SNAP-001..003, SNAP-006).
 //! Pure geometry in logical pixels so it is testable without a display.
 #![forbid(unsafe_code)]
-#![allow(dead_code)] // wired into the event loop in E1
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -101,7 +100,10 @@ mod tests {
 
     #[test]
     fn comp_004_a_centred() {
-        assert_eq!(place(USABLE, (800, 600), &[]), Rect::new(560, 220, 800, 600));
+        assert_eq!(
+            place(USABLE, (800, 600), &[]),
+            Rect::new(560, 220, 800, 600)
+        );
     }
 
     #[test]
@@ -119,8 +121,14 @@ mod tests {
 
     #[test]
     fn snap_halves_respect_panel() {
-        assert_eq!(snap_rect(USABLE, Snap::LeftHalf), Rect::new(0, 0, 960, 1040));
-        assert_eq!(snap_rect(USABLE, Snap::BottomRight), Rect::new(960, 520, 960, 520));
+        assert_eq!(
+            snap_rect(USABLE, Snap::LeftHalf),
+            Rect::new(0, 0, 960, 1040)
+        );
+        assert_eq!(
+            snap_rect(USABLE, Snap::BottomRight),
+            Rect::new(960, 520, 960, 520)
+        );
     }
 
     #[test]
