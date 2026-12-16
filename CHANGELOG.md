@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (settingsd review findings)
+- **fix:** an admin file's `locked` must be an array of known setting keys; anything else rejects
+  the file, and an admin file that does not load stops settingsd instead of being skipped, so a
+  broken lock never fails open (#50, finding 0c630255b8be, SET-005). A user file cannot lock keys.
+- **fix:** `Set` changes the live store only after the user file is written: a temporary file in
+  the same directory, synced, renamed over `settings.toml`, directory synced; a failed write
+  leaves value and file unchanged (#51, finding 5fc251858667, SET-003).
+
 ### 2026-12-16
 - **feat:** headless compositor and test harness (#5, COMP-001): `stormdesk-compositor` is a library
   plus binary; `State` holds the compositor, shm, output, seat, xdg-shell and wlr-layer-shell

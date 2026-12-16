@@ -16,6 +16,8 @@ pub enum StoreError {
     Locked(String),
     #[error("parse error: {0}")]
     Parse(String),
+    #[error("`locked` must be an array of setting keys: {0}")]
+    BadLock(String),
 }
 
 fn from_toml(v: &toml::Value) -> Option<Value> {
@@ -35,7 +37,7 @@ fn to_toml(v: &Value) -> toml::Value {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Store {
     admin: BTreeMap<String, Value>,
     locked: BTreeSet<String>,
@@ -59,16 +61,30 @@ fn flatten(prefix: &str, t: &toml::Table, out: &mut Vec<(String, toml::Value)>) 
 
 type Layer = (Vec<(String, Value)>, Vec<String>);
 
-fn parse_layer(text: &str) -> Result<Layer, StoreError> {
+/// The admin layer's `locked` list. Anything but an array of known setting keys is an error: a lock
+/// that silently did nothing would leave the setting user-overridable (fail open).
+fn parse_locked(v: toml::Value) -> Result<Vec<String>, StoreError> {
+    let toml::Value::Array(items) = v else {
+        return Err(StoreError::BadLock(format!("got {}", v.type_str())));
+    };
+    items
+        .into_iter()
+        .map(|item| match item {
+            toml::Value::String(id) if key(&id).is_some() => Ok(id),
+            toml::Value::String(id) => Err(StoreError::BadLock(format!("unknown key {id}"))),
+            other => Err(StoreError::BadLock(format!("entry is {}", other.type_str()))),
+        })
+        .collect()
+}
+
+/// Parse one layer. Only an admin layer may carry `locked`; in a user file it is an unknown key.
+fn parse_layer(text: &str, admin: bool) -> Result<Layer, StoreError> {
     let mut table: toml::Table = text
         .parse()
         .map_err(|e| StoreError::Parse(format!("{e}")))?;
-    let locked = match table.remove("locked") {
-        Some(toml::Value::Array(a)) => a
-            .iter()
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect(),
-        _ => vec![],
+    let locked = match admin.then(|| table.remove("locked")).flatten() {
+        Some(v) => parse_locked(v)?,
+        None => vec![],
     };
     let mut flat = vec![];
     flatten("", &table, &mut flat);
@@ -86,7 +102,7 @@ fn parse_layer(text: &str) -> Result<Layer, StoreError> {
 impl Store {
     /// Load an admin file (`/etc/stormdesk/settings.d/*.toml`). Top-level `locked = [...]` lists keys.
     pub fn load_admin(&mut self, text: &str) -> Result<(), StoreError> {
-        let (values, locked) = parse_layer(text)?;
+        let (values, locked) = parse_layer(text, true)?;
         self.admin.extend(values);
         self.locked.extend(locked);
         Ok(())
@@ -94,7 +110,7 @@ impl Store {
 
     /// Load the user file. Invalid entries reject the whole file so a typo never half-applies.
     pub fn load_user(&mut self, text: &str) -> Result<(), StoreError> {
-        let (values, _) = parse_layer(text)?;
+        let (values, _) = parse_layer(text, false)?;
         self.user = values.into_iter().collect();
         Ok(())
     }
@@ -160,6 +176,30 @@ mod tests {
             s.set("appearance.color-scheme", Value::Str("light".into())),
             Err(StoreError::Locked("appearance.color-scheme".into()))
         );
+    }
+
+    /// Review finding 0c630255b8be: a malformed lock list must not load and leave the key unlocked.
+    #[test]
+    fn set_005_malformed_lock_list_rejected() {
+        for text in [
+            "locked = \"panel.height\"\n[panel]\nheight = 48\n",
+            "locked = [\"panel.height\", 7]\n",
+            "locked = [\"panel.heigth\"]\n",
+        ] {
+            let mut s = Store::default();
+            assert!(
+                matches!(s.load_admin(text), Err(StoreError::BadLock(_))),
+                "{text}"
+            );
+            // Nothing of the rejected file applies.
+            assert_eq!(s.get("panel.height").unwrap(), Value::Int(40));
+        }
+    }
+
+    #[test]
+    fn user_file_cannot_lock() {
+        let mut s = Store::default();
+        assert!(s.load_user("locked = [\"panel.height\"]\n").is_err());
     }
 
     #[test]
