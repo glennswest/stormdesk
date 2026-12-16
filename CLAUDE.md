@@ -61,8 +61,9 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done, Phase 0 / E0 (2026-12-16): #2 cargo-deny policy (ADR-0008), #1 xtask, #4 in-compositor
   Slint fallback (docs/spikes/0002), #3 layer-shell panel (docs/spikes/0001), #5 headless harness.
 - Done (2026-12-16): review findings #50, #51 (settingsd), #52 (desktop-entry locales).
-- Open from the 2026-12-16 docs refresh: #54 (session cannot start), #55 (notifyd capabilities),
-  #56 (nothing reads settings), #57 (bad user settings file overwritten), #58 (compositor socket).
+- Done (2026-12-16): #54 (session binary and file removed until #24), #55 (notifyd capabilities
+  and expiry), #56 (shell follows settingsd; schema trimmed to applied keys), #57 (rejected user
+  file moved aside), #58 (compositor socket, handshake, peer check; compositor launches the shell).
 - Ships as nothing yet: no package or image, and not a stormcentral image component.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today

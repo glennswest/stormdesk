@@ -9,7 +9,6 @@ members = [
     "crates/stormdesk-settings",
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
-    "crates/stormdesk-session",
     "crates/stormdesk-ext-host",
     "xtask",
 ]
@@ -52,7 +51,9 @@ slint = { version = "1.19", default-features = false, features = [
     "accessibility",
 ] }
 slint-build = "1.19"
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+# p2p: the tests serve and call interfaces over a socket pair, with no session bus.
+zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
+futures-util = { version = "0.3", default-features = false }
 unicode-normalization = "0.1"
 sha2 = "0.10"
 walkdir = "2"

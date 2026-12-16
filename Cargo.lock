@@ -4458,6 +4458,7 @@ name = "stormdesk-compositor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rustix 1.1.6",
  "slint",
  "slint-build",
  "smithay",
@@ -4493,6 +4494,7 @@ name = "stormdesk-notifyd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4506,15 +4508,6 @@ dependencies = [
  "postcard",
  "serde",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "stormdesk-session"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -4533,6 +4526,7 @@ name = "stormdesk-settingsd"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "stormdesk-proto",
  "thiserror 2.0.21",
  "tokio",
@@ -4548,6 +4542,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "futures-util",
  "slint",
  "slint-build",
  "smithay-client-toolkit 0.20.0",
@@ -4556,9 +4551,11 @@ dependencies = [
  "stormdesk-proto",
  "stormdesk-theme",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wayland-client",
+ "zbus",
 ]
 
 [[package]]
@@ -5171,6 +5168,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

@@ -9,21 +9,20 @@ A Rust-first, traditional-layout desktop environment for Linux.
 - **License:** MIT (see `LICENSE`; third-party licences enforced by `deny.toml`)
 
 Status: pre-alpha, version 0.1.0. It is not yet a desktop you can log into: the compositor has only
-a headless backend, and `stormdesk-session` does not start a working session (#54). The list above
-is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
+a headless backend, so there is no session manager or session file until it can show one (#6, #24;
+#54). The list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
 
 ## What works today
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones | winit and DRM/KMS (#6), input, focus, move/resize, shell supervision (#12), XWayland |
-| `stormdesk-shell` | A 40 px panel with a menu button, window list and HH:MM clock; the list is empty unless `--demo` | real windows (#14), menu (#28), calendar (#17), tray (#18) |
+| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS (#6), input, focus, move/resize, XWayland; any request on the private socket beyond the handshake (#30) |
+| `stormdesk-shell` | A panel with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page); read-only | reading and writing through settingsd (#42) |
-| `stormdesk-settingsd` | D-Bus `Get`/`Set`, schema validation, admin locks, atomic TOML writes | change signals (#41); no component reads it (#56) |
-| `stormdesk-notifyd` | Accepts, replaces and closes notifications, sanitizes body markup, keeps 200 in memory | popups, actions, expiry, stored history (#35, #36, #55) |
-| `stormdesk-session` | Starts settingsd, compositor and notifyd with the session variables | a usable session (#54), logout, autostart, systemd units (#24, #25) |
+| `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside | picking up edits to the files while it runs |
+| `stormdesk-notifyd` | Accepts, replaces and closes notifications, sanitizes body markup, expires them (5 s by default, never for critical) | popups, actions, icons, history (#35, #36) |
 | `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
-| `stormdesk-proto` | Settings schema; shell and compositor message types and framing | the socket that carries them (#58) |
+| `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
 | `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
@@ -32,8 +31,7 @@ for what gets built), `docs/adr/` the decisions and `backlog/` the list the issu
 
 ## How it ships
 
-It does not ship yet: there is no package, image or install step. `data/stormdesk.desktop` is the
-session file (`Exec=stormdesk-session`); nothing installs it.
+It does not ship yet: there is no package, image, install step or session file (#24).
 
 ## Build
 
@@ -49,12 +47,15 @@ cargo xtask help          # every task
 ## Run
 
 ```
-stormdesk-compositor --backend headless [--socket NAME] [--size WxH]
+stormdesk-compositor --backend headless [--socket NAME] [--size WxH] [--shell PROGRAM]
     # --backend is required; --size defaults to 1920x1080; prints WAYLAND_DISPLAY=<name>
-    # (the socket name is chosen automatically without --socket)
+    # (the socket name is chosen automatically without --socket); needs XDG_RUNTIME_DIR.
+    # --shell launches PROGRAM with WAYLAND_DISPLAY and STORMDESK_COMPOSITOR_SOCKET set, and
+    # restarts it when it exits after 0.5 s, 1 s, 2 s, … up to 10 s (COMP-009)
 stormdesk-shell [--demo] [--dark] [--window]
-    # the panel: a layer-shell surface on the bottom edge where the compositor offers
-    # wlr-layer-shell, a regular window elsewhere or with --window
+    # the panel: a layer-shell surface (bottom edge by default) where the compositor offers
+    # wlr-layer-shell, a regular window elsewhere or with --window; --dark holds until
+    # settingsd's appearance.color-scheme arrives
 stormdesk-settings [--dark]
 stormdesk-settingsd       # session bus
 stormdesk-notifyd         # session bus
@@ -69,20 +70,17 @@ window rather than inside a nested compositor. The daemons, compositor and shell
 settingsd layers, lowest first: the schema default, admin files `/etc/stormdesk/settings.d/*.toml`
 (in name order), then `$XDG_CONFIG_HOME/stormdesk/settings.toml` (`~/.config` if unset). An admin
 file may list keys in a top-level `locked` array, which ignores user values and refuses `Set`. A bad
-admin file stops settingsd; a bad user file is ignored with a warning, and the next `Set` overwrites
-it (#57).
+admin file stops settingsd. A bad user file is moved aside to `settings.toml.rejected-<seconds>`
+with a warning, and settingsd starts from the lower layers, so the next `Set` cannot overwrite it.
 
-| Key | Values | Default |
-|---|---|---|
-| `appearance.color-scheme` | `light`, `dark` | `light` |
-| `appearance.reduce-motion` | boolean | `false` |
-| `panel.height` | 24–64 | `40` |
-| `panel.edge` | `bottom`, `top`, `left`, `right` | `bottom` |
-| `workspaces.count` | 1–16 | `4` |
-| `window-list.all-workspaces` | boolean | `false` |
-| `notifications.do-not-disturb` | boolean | `false` |
+The schema holds only keys a component applies; the shell applies all four as they change:
 
-Changing a key has no visible effect yet (#56).
+| Key | Values | Default | Applied by |
+|---|---|---|---|
+| `appearance.color-scheme` | `light`, `dark` | `light` | the panel's theme |
+| `panel.height` | 24–64 | `40` | the panel's height and exclusive zone |
+| `panel.edge` | `bottom`, `top` | `bottom` | the layer-shell panel's edge |
+| `window-list.all-workspaces` | boolean | `false` | the window list |
 
 ## Interfaces
 
@@ -90,8 +88,12 @@ No network ports. On the session bus:
 
 | Bus name and interface | Object path | Members |
 |---|---|---|
-| `org.stormdesk.Settings1` | `/org/stormdesk/Settings1` | `Get(id) → value`, `Set(id, value)`; values are strings |
-| `org.freedesktop.Notifications` | `/org/freedesktop/Notifications` | `Notify`, `CloseNotification`, `GetCapabilities`, `GetServerInformation`; signals `NotificationClosed` (reason 3 only), `ActionInvoked` (never emitted) |
+| `org.stormdesk.Settings1` | `/org/stormdesk/Settings1` | `Get(id) → value`, `Set(id, value)`, signal `Changed(id, value)` after each stored `Set`; values are strings |
+| `org.freedesktop.Notifications` | `/org/freedesktop/Notifications` | `Notify`, `CloseNotification`, `GetCapabilities` (`body`, `body-markup`, `body-hyperlinks`), `GetServerInformation`; signal `NotificationClosed` (reason 1 expired, 3 closed) |
+
+The compositor serves a private Unix socket at `$XDG_RUNTIME_DIR/stormdesk/compositor.sock`
+(ADR-0006): length-prefixed postcard frames from `stormdesk-proto::ipc`, a `Hello`/`Welcome`
+version handshake, and only processes the compositor launched, as its own user, are let in.
 
 ## Tests
 
@@ -99,7 +101,10 @@ No network ports. On the session bus:
 (`crates/stormdesk-compositor/tests/headless.rs`): real Wayland clients connect to the headless
 compositor over a socket pair, and the tests check placement (COMP-004-a), exclusive zones and
 what the clients drew. The shell's layer-shell panel is tested the same way
-(`crates/stormdesk-shell/tests/layer_shell.rs`). Spike reports are in `docs/spikes/`.
+(`crates/stormdesk-shell/tests/layer_shell.rs`), including settings applied live; the private
+socket in `crates/stormdesk-compositor/tests/ipc.rs` and `crates/stormdesk-shell/tests/compositor_link.rs`.
+D-Bus tests (settingsd, notifyd, the shell's settings follower) run over a socket pair, without a
+session bus. Spike reports are in `docs/spikes/`.
 
 ## Rules
 

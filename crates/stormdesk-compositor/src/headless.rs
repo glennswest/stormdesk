@@ -4,20 +4,32 @@
 //! connect over a Wayland socket ([`Headless::listen`]) or are handed one end of a socket pair
 //! ([`Headless::connect`]); a test then pumps the compositor with [`Headless::run_until`] and
 //! inspects what it did through [`Headless::state`].
+//!
+//! It also serves the private shell socket ([`Headless::serve_ipc`], ADR-0006) and launches and
+//! supervises the shell ([`Headless::launch_shell`], COMP-009).
 #![forbid(unsafe_code)]
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::Display;
 use smithay::wayland::socket::ListeningSocketSource;
+use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use tracing::warn;
 
+use crate::ipc::{self, Next, Peers};
 use crate::state::{ClientState, State};
+use crate::supervisor::{ShellEvent, ShellSupervisor};
+
+/// How often the supervisor checks on the shell.
+const SUPERVISE_EVERY: Duration = Duration::from_millis(100);
 
 /// Errors setting up or running the headless compositor.
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +47,10 @@ pub enum HeadlessError {
 pub struct Compositor {
     pub display: Display<State>,
     pub state: State,
+    /// Who may use the private shell socket, and who is connected.
+    pub peers: Peers,
+    /// Connections accepted on the private socket, waiting to be watched by the event loop.
+    accepted: Vec<(i32, UnixStream)>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -49,6 +65,7 @@ impl std::fmt::Debug for Compositor {
 pub struct Headless {
     event_loop: EventLoop<'static, Compositor>,
     comp: Compositor,
+    ipc_path: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Headless {
@@ -85,7 +102,13 @@ impl Headless {
 
         Ok(Self {
             event_loop,
-            comp: Compositor { display, state },
+            comp: Compositor {
+                display,
+                state,
+                peers: Peers::new(),
+                accepted: Vec::new(),
+            },
+            ipc_path: None,
         })
     }
 
@@ -127,6 +150,7 @@ impl Headless {
         self.event_loop
             .dispatch(Some(timeout), &mut self.comp)
             .map_err(|e| HeadlessError::EventLoop(e.to_string()))?;
+        self.watch_accepted();
         self.comp.state.refresh();
         self.comp.display.flush_clients()?;
         Ok(())
@@ -160,5 +184,117 @@ impl Headless {
 
     pub fn state(&self) -> &State {
         &self.comp.state
+    }
+
+    /// Serve the private shell socket at `path` (ADR-0006; the default is
+    /// [`stormdesk_proto::compositor_socket`]). Only processes allowed with
+    /// [`allow_peer`](Self::allow_peer), which [`launch_shell`](Self::launch_shell) does for the
+    /// shell, can connect.
+    pub fn serve_ipc(&mut self, path: &Path) -> Result<(), HeadlessError> {
+        let listener = ipc::bind(path).map_err(|e| HeadlessError::Setup(e.to_string()))?;
+        self.event_loop
+            .handle()
+            .insert_source(
+                Generic::new(listener, Interest::READ, Mode::Level),
+                move |_, listener, comp| {
+                    loop {
+                        let stream = match listener.as_ref().accept() {
+                            Ok((stream, _)) => stream,
+                            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                            Err(e) => {
+                                warn!(%e, "compositor socket: accept");
+                                break;
+                            }
+                        };
+                        // A refused peer's stream is dropped here, which closes it.
+                        let Some(pid) = ipc::admit(&comp.peers, &stream) else {
+                            continue;
+                        };
+                        if let Err(e) = stream.set_nonblocking(true) {
+                            warn!(%e, "compositor socket: non-blocking");
+                            continue;
+                        }
+                        // Watched after this dispatch (see `watch_accepted`): a callback that
+                        // held the loop's handle would keep the loop alive after it is dropped.
+                        comp.accepted.push((pid, stream));
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
+        self.ipc_path = Some(path.to_path_buf());
+        Ok(())
+    }
+
+    /// Watch the connections the private socket accepted during the last dispatch.
+    fn watch_accepted(&mut self) {
+        for (pid, stream) in std::mem::take(&mut self.comp.accepted) {
+            let mut conn = ipc::Connection::new(pid);
+            let source = Generic::new(stream, Interest::READ, Mode::Level);
+            let added = self
+                .event_loop
+                .handle()
+                .insert_source(source, move |_, stream, comp| {
+                    Ok(match conn.readable(stream.as_ref(), &mut comp.peers) {
+                        Next::Keep => PostAction::Continue,
+                        Next::Close => PostAction::Remove,
+                    })
+                });
+            if let Err(e) = added {
+                let error = e.error;
+                warn!(%error, "compositor socket: watching a connection");
+            }
+        }
+    }
+
+    /// Let process `pid` use the private shell socket.
+    pub fn allow_peer(&mut self, pid: u32) {
+        self.comp.peers.allow(pid);
+    }
+
+    /// Shells connected to the private socket that have completed the handshake.
+    pub fn shell_links(&self) -> usize {
+        self.comp.peers.shells()
+    }
+
+    /// Launch `program args…` as the shell and start it again whenever it exits (COMP-009). Its
+    /// environment gets `WAYLAND_DISPLAY` (when given) and, if [`serve_ipc`](Self::serve_ipc) was
+    /// called first, the private socket's path in [`COMPOSITOR_SOCKET_ENV`]. Each shell process
+    /// may use the private socket while it runs.
+    pub fn launch_shell(
+        &mut self,
+        program: impl Into<OsString>,
+        args: impl IntoIterator<Item = impl Into<OsString>>,
+        wayland_display: Option<&OsStr>,
+    ) -> Result<(), HeadlessError> {
+        let mut env: Vec<(OsString, OsString)> = Vec::new();
+        if let Some(d) = wayland_display {
+            env.push(("WAYLAND_DISPLAY".into(), d.to_os_string()));
+        }
+        if let Some(p) = &self.ipc_path {
+            env.push((COMPOSITOR_SOCKET_ENV.into(), p.clone().into_os_string()));
+        }
+        let mut supervisor = ShellSupervisor::new(program, args, env);
+        self.event_loop
+            .handle()
+            .insert_source(Timer::immediate(), move |_, _, comp| {
+                for event in supervisor.poll(Instant::now()) {
+                    match event {
+                        ShellEvent::Started(pid) => comp.peers.allow(pid),
+                        ShellEvent::Exited(pid) => comp.peers.forget(pid),
+                    }
+                }
+                TimeoutAction::ToDuration(SUPERVISE_EVERY)
+            })
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
+        Ok(())
+    }
+}
+
+impl Drop for Headless {
+    fn drop(&mut self) {
+        if let Some(p) = &self.ipc_path {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }

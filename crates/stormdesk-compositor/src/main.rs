@@ -1,10 +1,13 @@
 //! stormdesk compositor binary (ADR-0003, specs/compositor.md).
 
+use std::path::Path;
+
 use anyhow::{Context, Result, bail};
 use stormdesk_compositor::headless::{DEFAULT_SIZE, Headless};
 use tracing::info;
 
-const USAGE: &str = "stormdesk-compositor --backend headless [--socket NAME] [--size WxH]";
+const USAGE: &str =
+    "stormdesk-compositor --backend headless [--socket NAME] [--size WxH] [--shell PROGRAM]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
@@ -17,6 +20,8 @@ struct Args {
     backend: Backend,
     socket: Option<String>,
     size: (i32, i32),
+    /// The shell to launch and supervise (COMP-009).
+    shell: Option<String>,
 }
 
 fn parse_size(s: &str) -> Result<(i32, i32)> {
@@ -32,6 +37,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
     let mut backend = None;
     let mut socket = None;
     let mut size = DEFAULT_SIZE;
+    let mut shell = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--backend" => {
@@ -42,6 +48,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
             }
             "--socket" => socket = Some(args.next().context("--socket needs a name")?),
             "--size" => size = parse_size(&args.next().context("--size needs WxH")?)?,
+            "--shell" => shell = Some(args.next().context("--shell needs a program")?),
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return Ok(None);
@@ -54,6 +61,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
         backend,
         socket,
         size,
+        shell,
     }))
 }
 
@@ -74,6 +82,12 @@ fn main() -> Result<()> {
         Backend::Headless => {
             let mut comp = Headless::new(args.size)?;
             let name = comp.listen(args.socket.as_deref())?;
+            let runtime =
+                std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
+            comp.serve_ipc(&stormdesk_proto::compositor_socket(Path::new(&runtime)))?;
+            if let Some(shell) = &args.shell {
+                comp.launch_shell(shell, std::iter::empty::<&str>(), Some(&name))?;
+            }
             // The one line on stdout: what a client sets WAYLAND_DISPLAY to.
             println!("WAYLAND_DISPLAY={}", name.to_string_lossy());
             comp.run()?;
@@ -92,12 +106,14 @@ mod tests {
 
     #[test]
     fn headless_with_socket_and_size() {
-        let a = args("--backend headless --socket wl-test --size 1280x720")
+        let a = args("--backend headless --socket wl-test --size 1280x720 --shell stormdesk-shell")
             .unwrap()
             .unwrap();
         assert_eq!(a.backend, Backend::Headless);
         assert_eq!(a.socket.as_deref(), Some("wl-test"));
         assert_eq!(a.size, (1280, 720));
+        assert_eq!(a.shell.as_deref(), Some("stormdesk-shell"));
+        assert!(args("--backend headless --shell").is_err());
     }
 
     #[test]

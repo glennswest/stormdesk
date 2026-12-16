@@ -10,3 +10,12 @@ pub const PROTO_VERSION: u32 = 1;
 
 /// Socket path relative to `$XDG_RUNTIME_DIR`.
 pub const COMPOSITOR_SOCKET: &str = "stormdesk/compositor.sock";
+
+/// The compositor sets this to its socket's full path in the environment of the shell it launches,
+/// so the shell finds the socket of the compositor that started it.
+pub const COMPOSITOR_SOCKET_ENV: &str = "STORMDESK_COMPOSITOR_SOCKET";
+
+/// The default socket path for a runtime directory: `<runtime_dir>/stormdesk/compositor.sock`.
+pub fn compositor_socket(runtime_dir: &std::path::Path) -> std::path::PathBuf {
+    runtime_dir.join(COMPOSITOR_SOCKET)
+}

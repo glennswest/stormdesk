@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (session, notifications, settings, shell socket)
+- **BREAKING:** `stormdesk-session` and `data/stormdesk.desktop` are removed: the session could not
+  start (the compositor has only a headless backend) and come back with #24 once it can (#54).
+- **fix:** notifyd advertises only `body`, `body-markup` and `body-hyperlinks`, no longer actions,
+  icons or persistence it does not have, and drops the never-emitted `ActionInvoked`; it expires
+  notifications per `expire_timeout` and NOTIF-003 (5 s default, critical never) with
+  `NotificationClosed` reason 1, and a replaced notification keeps its new timeout (#55).
+- **feat:** settingsd emits `Changed(id, value)` after each stored `Set`; the shell reads its
+  settings from settingsd and follows `Changed`: theme, panel height and edge (layer surface
+  re-anchored and resized live), window list across workspaces (#56).
+- **BREAKING:** the schema holds only keys a component applies: `appearance.reduce-motion`,
+  `workspaces.count` and `notifications.do-not-disturb` are removed until their features exist, and
+  `panel.edge` accepts only `bottom` and `top` until the panel has a vertical layout (#56).
+- **fix:** settingsd moves a user settings file it rejects to `settings.toml.rejected-<seconds>`
+  before anything can write over it, and stops if it cannot (#57).
+- **feat:** the compositor serves the private shell socket (ADR-0006) with the `Hello`/`Welcome`
+  handshake and a peer-credential check (only processes it launched, as its user), launches the
+  shell with `--shell` and restarts it with the COMP-009 backoff; the shell connects to it (#58).
+
 ### 2026-12-16 (docs refresh)
 - **docs:** README states what each crate does today, how it ships (it does not yet), the
   command lines, settings keys and defaults, and the D-Bus interfaces; CLAUDE.md, PLAN.md and

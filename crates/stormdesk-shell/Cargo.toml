@@ -28,6 +28,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # PANEL-001: the panel as a wlr-layer-shell surface.
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
+# #56: follow stormdesk-settingsd over D-Bus, on a thread with its own runtime.
+zbus.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

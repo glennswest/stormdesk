@@ -1,4 +1,8 @@
 //! Shell ↔ compositor messages, framed as a little-endian u32 length followed by a postcard body.
+//!
+//! The shell opens with `Hello { proto_version }`; the compositor answers
+//! `Welcome { proto_version }` with its own version and closes the connection when they differ or
+//! when the first message is not `Hello` (ADR-0006).
 
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -115,9 +119,57 @@ pub fn read_frame<R: Read, T: for<'de> Deserialize<'de>>(r: &mut R) -> Result<T,
     Ok(postcard::from_bytes(&body)?)
 }
 
+/// Take one complete frame off the front of `buf`, for readers that collect bytes as they arrive
+/// (a non-blocking socket). `Ok(None)` means the frame is not all there yet.
+pub fn take_frame<T: for<'de> Deserialize<'de>>(
+    buf: &mut Vec<u8>,
+) -> Result<Option<T>, FrameError> {
+    let Some(len) = buf.get(..4) else {
+        return Ok(None);
+    };
+    let len = u32::from_le_bytes([len[0], len[1], len[2], len[3]]) as usize;
+    if len > MAX_FRAME {
+        return Err(FrameError::TooLarge(len));
+    }
+    let Some(body) = buf.get(4..4 + len) else {
+        return Ok(None);
+    };
+    let msg = postcard::from_bytes(body)?;
+    buf.drain(..4 + len);
+    Ok(Some(msg))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn take_frame_waits_for_whole_frames() {
+        let mut wire = Vec::new();
+        write_frame(&mut wire, &ShellToCompositor::Hello { proto_version: 1 }).unwrap();
+        write_frame(&mut wire, &ShellToCompositor::SwitcherCancel).unwrap();
+        let mut buf = Vec::new();
+        let mut got = Vec::new();
+        for b in wire {
+            buf.push(b);
+            while let Some(m) = take_frame::<ShellToCompositor>(&mut buf).unwrap() {
+                got.push(m);
+            }
+        }
+        assert_eq!(
+            got,
+            [
+                ShellToCompositor::Hello { proto_version: 1 },
+                ShellToCompositor::SwitcherCancel
+            ]
+        );
+        assert!(buf.is_empty());
+        let mut big = ((MAX_FRAME as u32) + 1).to_le_bytes().to_vec();
+        assert!(matches!(
+            take_frame::<ShellToCompositor>(&mut big),
+            Err(FrameError::TooLarge(_))
+        ));
+    }
 
     #[test]
     fn frame_round_trip() {
