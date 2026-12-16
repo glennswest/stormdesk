@@ -33,6 +33,18 @@ Display windows, route input, and enforce window-management policy for a traditi
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
 output under the pointer.
+**COMP-005-a** — Given two overlapping windows and focus on neither, when the user clicks the
+lower one, then it has keyboard focus and is on top; a window opened after that does not take focus.
+**COMP-005-b** — Given window A focused by a click, when A passes B an activation token asked for
+with that click's serial, then B takes focus; a token asked for without a serial, or with the serial
+of an older click, moves nothing.
+**COMP-006-a** — Given an 800×600 window, when the user Super+drags it by (100, 50), then it moves by
+(100, 50) and the client sees no press; when the user drags its left border 50 px left, then its
+right edge stays put and it is 50 px wider.
+**COMP-007-a** — Given a focused window, when the user presses Super+Up, then it fills the usable
+area; Super+Down, or its unmaximize request, restores the geometry it had before.
+**COMP-008-a** — Given a focused window, when it is minimized, then it is not shown and nothing has
+focus; when the window list activates it, then it is shown where it was, focused and on top.
 **COMP-009-a** — Given a running session with two client windows, when the shell process is killed,
 then a new shell appears within 2 s and both windows remain mapped with unchanged geometry.
 **COMP-010-a** — Given a 40 px bottom panel with exclusive zone, when a window is maximized, then its
