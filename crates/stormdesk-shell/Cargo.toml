@@ -8,23 +8,41 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-shell"
+path = "src/main.rs"
+
 [dependencies]
 stormdesk-model.workspace = true
 stormdesk-proto.workspace = true
+stormdesk-theme.workspace = true
 slint.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# PANEL-001: the panel as a wlr-layer-shell surface.
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
 stormdesk-theme.workspace = true
 
+[dev-dependencies]
+# The headless compositor is the test harness for the layer-shell panel (COMP-001).
+stormdesk-compositor.workspace = true
+
 # Slint's generated code carries #[allow(unsafe_code)], which `forbid` rejects. `deny` still blocks
 # any unsafe we write ourselves.
 [lints.rust]
+warnings = "deny"
 unsafe_code = "deny"
+missing_debug_implementations = "warn"
 
 [lints.clippy]
 unwrap_used = "warn"

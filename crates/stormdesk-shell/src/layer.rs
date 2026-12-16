@@ -1,0 +1,449 @@
+//! The panel as a wlr-layer-shell surface (PANEL-001; spike #3).
+//!
+//! Slint has no layer-shell backend, so the shell brings its own Slint platform: Slint's software
+//! renderer draws the panel into a [`MinimalSoftwareWindow`], and this module puts each frame in a
+//! wl_shm buffer on a layer surface anchored to the bottom edge, 40 logical px tall, with an
+//! exclusive zone of the same height. Pointer input from the compositor goes back to Slint as
+//! window events.
+//!
+//! Slint's platform is per thread: [`run`] installs this module's platform on the calling thread,
+//! so it must run on a thread that has not used Slint yet.
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use slint::platform::software_renderer::{
+    MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
+};
+use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
+use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
+use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
+use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::shell::WaylandSurface;
+use smithay_client_toolkit::shell::wlr_layer::{
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+    LayerSurfaceConfigure,
+};
+use smithay_client_toolkit::shm::slot::SlotPool;
+use smithay_client_toolkit::shm::{Shm, ShmHandler};
+use smithay_client_toolkit::{
+    delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
+    delegate_seat, delegate_shm, registry_handlers,
+};
+use tracing::{debug, warn};
+use wayland_client::globals::registry_queue_init;
+use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use wayland_client::{Connection, QueueHandle};
+
+use crate::panel::{self, PanelOptions};
+
+/// The layer-shell namespace of the panel surface.
+pub const NAMESPACE: &str = "stormdesk-panel";
+
+/// Errors running the panel on layer-shell.
+#[derive(Debug, thiserror::Error)]
+pub enum LayerError {
+    /// The compositor does not offer zwlr_layer_shell_v1; the caller can fall back to a window.
+    #[error("the compositor does not offer wlr-layer-shell")]
+    NoLayerShell,
+    #[error("wayland: {0}")]
+    Wayland(String),
+    #[error("slint: {0}")]
+    Slint(#[from] PlatformError),
+    #[error("this thread already has a Slint platform")]
+    PlatformAlreadySet,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+fn wl(e: impl std::fmt::Display) -> LayerError {
+    LayerError::Wayland(e.to_string())
+}
+
+/// Slint platform whose one window is the layer surface's.
+struct LayerPlatform {
+    window: Rc<MinimalSoftwareWindow>,
+    start: Instant,
+}
+
+impl Platform for LayerPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(self.window.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.start.elapsed()
+    }
+}
+
+/// Linux input event codes (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE) as Slint buttons.
+pub fn slint_button(code: u32) -> PointerEventButton {
+    match code {
+        0x110 => PointerEventButton::Left,
+        0x111 => PointerEventButton::Right,
+        0x112 => PointerEventButton::Middle,
+        _ => PointerEventButton::Other,
+    }
+}
+
+/// A Wayland pointer event as the Slint window event it means.
+pub fn slint_event(position: (f64, f64), kind: &PointerEventKind) -> WindowEvent {
+    let position = LogicalPosition::new(position.0 as f32, position.1 as f32);
+    match kind {
+        PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+            WindowEvent::PointerMoved { position }
+        }
+        PointerEventKind::Leave { .. } => WindowEvent::PointerExited,
+        PointerEventKind::Press { button, .. } => WindowEvent::PointerPressed {
+            position,
+            button: slint_button(*button),
+        },
+        PointerEventKind::Release { button, .. } => WindowEvent::PointerReleased {
+            position,
+            button: slint_button(*button),
+        },
+        // Wayland scrolls down with positive values; Slint scrolls the content down with
+        // positive deltas, which is scrolling up.
+        PointerEventKind::Axis {
+            horizontal,
+            vertical,
+            ..
+        } => WindowEvent::PointerScrolled {
+            position,
+            delta_x: -horizontal.absolute as f32,
+            delta_y: -vertical.absolute as f32,
+        },
+    }
+}
+
+struct PanelSurface {
+    registry_state: RegistryState,
+    output_state: OutputState,
+    seat_state: SeatState,
+    shm: Shm,
+    pool: SlotPool,
+    layer: LayerSurface,
+    window: Rc<MinimalSoftwareWindow>,
+    pixels: Vec<PremultipliedRgbaColor>,
+    size: (u32, u32),
+    configured: bool,
+    closed: bool,
+    pointer: Option<wl_pointer::WlPointer>,
+}
+
+impl PanelSurface {
+    /// Draw a frame if Slint has something new, and commit it.
+    fn draw(&mut self) {
+        let (w, h) = self.size;
+        if !self.configured || w == 0 || h == 0 {
+            return;
+        }
+        self.pixels
+            .resize(w as usize * h as usize, PremultipliedRgbaColor::default());
+        let pixels = &mut self.pixels;
+        let drawn = self.window.draw_if_needed(|renderer| {
+            let _ = renderer.render(pixels.as_mut_slice(), w as usize);
+        });
+        if !drawn {
+            return;
+        }
+        let (Ok(wi), Ok(hi)) = (i32::try_from(w), i32::try_from(h)) else {
+            return;
+        };
+        let (buffer, canvas) =
+            match self
+                .pool
+                .create_buffer(wi, hi, wi * 4, wl_shm::Format::Argb8888)
+            {
+                Ok(b) => b,
+                Err(e) => {
+                    warn!(%e, "no buffer for the panel frame");
+                    return;
+                }
+            };
+        // wl_shm ARGB8888 is premultiplied 0xAARRGGBB, stored little-endian: B, G, R, A.
+        for (dst, px) in canvas
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(self.pixels.iter())
+        {
+            dst.copy_from_slice(&[px.blue, px.green, px.red, px.alpha]);
+        }
+        let surface = self.layer.wl_surface();
+        surface.damage_buffer(0, 0, wi, hi);
+        if let Err(e) = buffer.attach_to(surface) {
+            warn!(?e, "attaching the panel frame");
+            return;
+        }
+        self.layer.commit();
+    }
+
+    fn dispatch_to_slint(&self, event: WindowEvent) {
+        if let Err(e) = self.window.window().dispatch_event_with_result(event) {
+            warn!(%e, "panel input");
+        }
+    }
+}
+
+/// Run the panel on `conn` as a layer surface until the compositor closes it or `stop` is set.
+///
+/// Installs a Slint platform on this thread (see the module docs).
+pub fn run(
+    conn: Connection,
+    opts: PanelOptions,
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<(), LayerError> {
+    let (globals, queue) = registry_queue_init::<PanelSurface>(&conn).map_err(wl)?;
+    let qh = queue.handle();
+    let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| LayerError::NoLayerShell)?;
+    let compositor = CompositorState::bind(&globals, &qh).map_err(wl)?;
+    let shm = Shm::bind(&globals, &qh).map_err(wl)?;
+
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(LayerPlatform {
+        window: window.clone(),
+        start: Instant::now(),
+    }))
+    .map_err(|_| LayerError::PlatformAlreadySet)?;
+    let panel = panel::build(opts)?;
+    panel.show()?;
+
+    // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height.
+    let height = stormdesk_theme::PANEL_HEIGHT;
+    let layer = layer_shell.create_layer_surface(
+        &qh,
+        compositor.create_surface(&qh),
+        Layer::Top,
+        Some(NAMESPACE),
+        None,
+    );
+    layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+    layer.set_size(0, height);
+    layer.set_exclusive_zone(i32::try_from(height).unwrap_or(i32::MAX));
+    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+    // The first commit carries no buffer; the compositor answers with the size to draw at.
+    layer.commit();
+
+    let mut surface = PanelSurface {
+        registry_state: RegistryState::new(&globals),
+        output_state: OutputState::new(&globals, &qh),
+        seat_state: SeatState::new(&globals, &qh),
+        pool: SlotPool::new(1920 * height as usize * 4, &shm).map_err(wl)?,
+        shm,
+        layer,
+        window,
+        pixels: Vec::new(),
+        size: (0, 0),
+        configured: false,
+        closed: false,
+        pointer: None,
+    };
+
+    let mut event_loop: EventLoop<PanelSurface> = EventLoop::try_new().map_err(wl)?;
+    WaylandSource::new(conn.clone(), queue)
+        .insert(event_loop.handle())
+        .map_err(|e| wl(e.error))?;
+
+    while !surface.closed && !stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+        slint::platform::update_timers_and_animations();
+        surface.draw();
+        conn.flush().map_err(wl)?;
+        let wait = slint::platform::duration_until_next_timer_update()
+            .unwrap_or(Duration::from_secs(1))
+            .min(Duration::from_millis(100));
+        event_loop.dispatch(Some(wait), &mut surface).map_err(wl)?;
+    }
+    drop(panel);
+    debug!("panel layer surface done");
+    Ok(())
+}
+
+impl CompositorHandler for PanelSurface {
+    fn scale_factor_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: i32,
+    ) {
+        // Fractional and integer output scales arrive with COMP-002 (#7); the panel draws at 1.
+    }
+    fn transform_changed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: wl_output::Transform,
+    ) {
+    }
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn surface_enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+    fn surface_leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_surface::WlSurface,
+        _: &wl_output::WlOutput,
+    ) {
+    }
+}
+
+impl OutputHandler for PanelSurface {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.output_state
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+}
+
+impl LayerShellHandler for PanelSurface {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
+        self.closed = true;
+    }
+
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &LayerSurface,
+        configure: LayerSurfaceConfigure,
+        _: u32,
+    ) {
+        let (w, h) = configure.new_size;
+        let h = if h == 0 {
+            stormdesk_theme::PANEL_HEIGHT
+        } else {
+            h
+        };
+        if w == 0 {
+            // Anchored left and right, so the compositor picks the width; 0 means it has not.
+            return;
+        }
+        if (w, h) != self.size || !self.configured {
+            self.size = (w, h);
+            self.configured = true;
+            self.window.set_size(PhysicalSize::new(w, h));
+            self.window.request_redraw();
+        }
+    }
+}
+
+impl SeatHandler for PanelSurface {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(
+        &mut self,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            match self.seat_state.get_pointer(qh, &seat) {
+                Ok(p) => self.pointer = Some(p),
+                Err(e) => warn!(%e, "no pointer for the panel"),
+            }
+        }
+    }
+    fn remove_capability(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer
+            && let Some(p) = self.pointer.take()
+        {
+            p.release();
+        }
+    }
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for PanelSurface {
+    fn pointer_frame(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_pointer::WlPointer,
+        events: &[PointerEvent],
+    ) {
+        for e in events {
+            if &e.surface != self.layer.wl_surface() {
+                continue;
+            }
+            self.dispatch_to_slint(slint_event(e.position, &e.kind));
+        }
+    }
+}
+
+impl ShmHandler for PanelSurface {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+impl ProvidesRegistryState for PanelSurface {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry_state
+    }
+    registry_handlers![OutputState, SeatState];
+}
+
+delegate_compositor!(PanelSurface);
+delegate_output!(PanelSurface);
+delegate_shm!(PanelSurface);
+delegate_seat!(PanelSurface);
+delegate_pointer!(PanelSurface);
+delegate_layer!(PanelSurface);
+delegate_registry!(PanelSurface);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_buttons() {
+        assert_eq!(slint_button(0x110), PointerEventButton::Left);
+        assert_eq!(slint_button(0x111), PointerEventButton::Right);
+        assert_eq!(slint_button(0x112), PointerEventButton::Middle);
+        assert_eq!(slint_button(0x113), PointerEventButton::Other);
+    }
+
+    #[test]
+    fn press_and_release_keep_position_and_button() {
+        let press = PointerEventKind::Press {
+            time: 0,
+            button: 0x110,
+            serial: 1,
+        };
+        assert_eq!(
+            slint_event((12.0, 20.0), &press),
+            WindowEvent::PointerPressed {
+                position: LogicalPosition::new(12.0, 20.0),
+                button: PointerEventButton::Left,
+            }
+        );
+        let leave = PointerEventKind::Leave { serial: 2 };
+        assert_eq!(slint_event((0.0, 0.0), &leave), WindowEvent::PointerExited);
+    }
+}
