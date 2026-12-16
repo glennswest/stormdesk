@@ -290,7 +290,10 @@ fn a_window_on_the_platform() {
     client.click(word);
     client.click(word);
     let selected = client.selection(SelectionTarget::Primary, |t| t == "pasted");
-    assert_eq!(selected, "pasted", "the selected word is the primary selection");
+    assert_eq!(
+        selected, "pasted",
+        "the selected word is the primary selection"
+    );
 
     // And a middle click pastes the primary selection where it clicks: at the end here.
     client

@@ -43,7 +43,6 @@ use smithay::wayland::compositor::{
     with_states,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
-use smithay::wayland::selection::{SelectionHandler, SelectionTarget};
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
     request_data_device_client_selection, set_data_device_focus, set_data_device_selection,
@@ -52,6 +51,7 @@ use smithay::wayland::selection::primary_selection::{
     PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
     set_primary_focus, set_primary_selection,
 };
+use smithay::wayland::selection::{SelectionHandler, SelectionTarget};
 use smithay::wayland::shell::wlr_layer::{
     Anchor, ExclusiveZone, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
     WlrLayerShellHandler, WlrLayerShellState,
@@ -1158,7 +1158,10 @@ impl State {
     /// Hold `text` as the clipboard (or the primary selection) itself, and offer it to the
     /// focused client (#69).
     pub fn set_selection_text(&mut self, target: SelectionTarget, text: &str) {
-        let types = SELECTION_TEXT_TYPES.iter().map(|t| (*t).to_owned()).collect();
+        let types = SELECTION_TEXT_TYPES
+            .iter()
+            .map(|t| (*t).to_owned())
+            .collect();
         let text: Arc<str> = text.into();
         match target {
             SelectionTarget::Clipboard => {
@@ -1173,7 +1176,10 @@ impl State {
     /// Ask the client that holds the clipboard (or the primary selection) for its text as UTF-8.
     /// It writes to the returned pipe once the request has been sent (the next dispatch). `None`
     /// when no client holds it or it has no UTF-8 text.
-    pub fn request_selection_text(&mut self, target: SelectionTarget) -> Option<std::io::PipeReader> {
+    pub fn request_selection_text(
+        &mut self,
+        target: SelectionTarget,
+    ) -> Option<std::io::PipeReader> {
         let (reader, writer) = std::io::pipe().ok()?;
         let mime = SELECTION_TEXT_TYPES[0].to_owned();
         let sent = match target {

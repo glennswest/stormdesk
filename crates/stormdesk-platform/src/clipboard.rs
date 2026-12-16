@@ -14,7 +14,9 @@ use std::time::Duration;
 use slint::platform::Clipboard;
 use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
 use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
-use smithay_client_toolkit::data_device_manager::data_source::{CopyPasteSource, DataSourceHandler};
+use smithay_client_toolkit::data_device_manager::data_source::{
+    CopyPasteSource, DataSourceHandler,
+};
 use smithay_client_toolkit::data_device_manager::{DataDeviceManagerState, WritePipe};
 use smithay_client_toolkit::primary_selection::PrimarySelectionManagerState;
 use smithay_client_toolkit::primary_selection::device::{
@@ -266,7 +268,11 @@ impl DataSourceHandler for App {
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
         let mut clipboard = self.shared.clipboard.borrow_mut();
-        if clipboard.copied.as_ref().is_some_and(|(s, _)| s.inner() == source) {
+        if clipboard
+            .copied
+            .as_ref()
+            .is_some_and(|(s, _)| s.inner() == source)
+        {
             clipboard.copied = None;
         }
         source.destroy();
@@ -309,7 +315,11 @@ impl PrimarySelectionSourceHandler for App {
         source: &ZwpPrimarySelectionSourceV1,
     ) {
         let mut clipboard = self.shared.clipboard.borrow_mut();
-        if clipboard.selected.as_ref().is_some_and(|(s, _)| s.inner() == source) {
+        if clipboard
+            .selected
+            .as_ref()
+            .is_some_and(|(s, _)| s.inner() == source)
+        {
             clipboard.selected = None;
         }
         source.destroy();
@@ -329,7 +339,11 @@ mod tests {
             best_type(&offered).as_deref(),
             Some("text/plain;charset=utf-8")
         );
-        assert_eq!(best_type(&["image/png".to_owned()]), None, "no text, no paste");
+        assert_eq!(
+            best_type(&["image/png".to_owned()]),
+            None,
+            "no text, no paste"
+        );
     }
 
     #[test]
