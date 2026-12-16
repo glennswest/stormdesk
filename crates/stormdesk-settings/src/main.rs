@@ -1,7 +1,17 @@
 //! stormdesk settings app. Status: page list (SET-001) and schema-driven key listing (SET-002) with
 //! defaults; reading/writing through settingsd over D-Bus is E8 work.
 
-slint::include_modules!();
+mod ui {
+    // Generated from ui/settings.slint by build.rs.
+    #![allow(
+        clippy::all,
+        clippy::unwrap_used,
+        clippy::expect_used,
+        missing_debug_implementations
+    )]
+    slint::include_modules!();
+}
+use ui::*;
 
 use slint::{ModelRc, SharedString, VecModel};
 use stormdesk_proto::settings::{KEYS, Value};

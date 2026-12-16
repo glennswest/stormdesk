@@ -2,14 +2,27 @@
 
 [graph]
 all-features = true
+# We ship for Linux only; other platforms' dependencies are not ours to vet.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [advisories]
 version = 2
 yanked = "deny"
+# Each ignore names why and when it goes (ADR-0008).
+ignore = [
+    # chrono is unmaintained, not vulnerable. Slint's core depends on it, so it stays while we use
+    # Slint; the shell's own clock uses it through the same crate.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; required by Slint (i-slint-core)" },
+]
 
 [licenses]
 version = 2
 confidence-threshold = 0.9
+# The allowlist is policy (ADR-0008), not an inventory: a licence we accept but no dependency uses
+# today (MPL-2.0 for the browser, ADR-0007) is not a warning. An exception is per crate and must be
+# used: one that matches nothing fails.
+unused-allowed-license = "allow"
+unused-license-exception = "deny"
 allow = [
     "MIT",
     "MIT-0",
@@ -28,18 +41,12 @@ allow = [
 ]
 
 # ADR-0002: Slint used under its GPL-3.0-only option for open-source distribution.
-# Every Slint runtime crate carries the same triple licence; list each explicitly. Regenerate with:
-#   cargo metadata --format-version 1 | jq -r '.packages[] | select(.license|test("Slint")) | .name'
-[[licenses.exceptions]]
-crate = "i-slint-backend-linuxkms"
-allow = ["GPL-3.0-only"]
-
+# Every Slint crate carries the same licence choice (GPL-3.0-only OR LicenseRef-Slint-…); each is
+# listed explicitly. cargo-deny fails on a Slint crate with no entry and on an entry that matches
+# nothing; `cargo xtask check-deny-slint` (part of `cargo xtask ci`) fails on an entry that is not
+# for a Slint crate or allows anything but GPL-3.0-only.
 [[licenses.exceptions]]
 crate = "i-slint-backend-selector"
-allow = ["GPL-3.0-only"]
-
-[[licenses.exceptions]]
-crate = "i-slint-backend-testing"
 allow = ["GPL-3.0-only"]
 
 [[licenses.exceptions]]
@@ -67,10 +74,6 @@ crate = "i-slint-renderer-femtovg"
 allow = ["GPL-3.0-only"]
 
 [[licenses.exceptions]]
-crate = "i-slint-renderer-skia"
-allow = ["GPL-3.0-only"]
-
-[[licenses.exceptions]]
 crate = "i-slint-renderer-software"
 allow = ["GPL-3.0-only"]
 
@@ -87,7 +90,9 @@ crate = "slint-macros"
 allow = ["GPL-3.0-only"]
 
 [bans]
-multiple-versions = "warn"
+# Slint, winit and Smithay each pin their own versions of shared crates (calloop, the Wayland
+# client toolkit, bitflags, …); we cannot unify them, so duplicates are allowed (ADR-0008).
+multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 

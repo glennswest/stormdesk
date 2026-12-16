@@ -1,56 +1,103 @@
-//! Dev tasks: `cargo xtask <ci|check-names|check-colours|run-nested>`.
+//! Dev tasks: `cargo xtask <task>`. `cargo xtask help` lists them.
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The cargo-deny release the build installs and `ci` expects (scripts/build.sh).
+const CARGO_DENY_VERSION: &str = "0.22.3";
+
+const USAGE: &str = "\
+usage: cargo xtask <task>
+
+  ci                   everything the build checks: stubs, names, colours, Slint licence
+                       exceptions, rustfmt, clippy, tests, cargo-deny
+  check-names          no denylisted third-party names in the tree (ADR-0005)
+  check-colours        no literal colours in .slint files (THEME-003)
+  check-stubs          no stub markers outside tests (scripts/check-stubs.sh)
+  check-deny-slint     deny.toml grants GPL-3.0-only to Slint crates and nothing else (ADR-0002)
+  run-nested           run the panel with sample windows in a window of the current session
+  help                 this text";
+
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf).unwrap_or_default()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
 }
 
 fn cargo(args: &[&str]) -> Result<()> {
-    let st = Command::new(env!("CARGO")).args(args).current_dir(root()).status()?;
+    println!("==> cargo {}", args.join(" "));
+    let st = Command::new(env!("CARGO"))
+        .args(args)
+        .current_dir(root())
+        .status()?;
     if !st.success() {
         bail!("cargo {} failed", args.join(" "));
     }
     Ok(())
 }
 
+/// Directories never scanned: build output, VCS data, scratch.
+fn skipped_dir(name: &str) -> bool {
+    matches!(name, "target" | ".git" | "tmp")
+}
+
 fn text_files() -> impl Iterator<Item = PathBuf> {
     walkdir::WalkDir::new(root())
         .into_iter()
-        .filter_entry(|e| {
-            let n = e.file_name().to_string_lossy();
-            !(n == "target" || n == ".git")
-        })
+        .filter_entry(|e| !skipped_dir(&e.file_name().to_string_lossy()))
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
         .filter(|p| {
-            p.file_name().is_none_or(|n| n != "name-denylist.sha256" && n != "Cargo.lock")
+            p.file_name()
+                .is_none_or(|n| n != "name-denylist.sha256" && n != "Cargo.lock")
         })
+}
+
+fn sha256_hex(word: &str) -> String {
+    Sha256::digest(word.to_lowercase().as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Lines of `text` that contain a word whose hash is in `deny`, 1-based.
+fn denylisted_lines(text: &str, deny: &HashSet<&str>) -> Vec<usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            line.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .any(|w| deny.contains(sha256_hex(w).as_str()))
+        })
+        .map(|(n, _)| n + 1)
+        .collect()
+}
+
+fn parse_denylist(list: &str) -> HashSet<&str> {
+    list.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
 }
 
 /// ADR-0005: fail if any word in the tree hashes to a denylisted name.
 fn check_names() -> Result<()> {
     let list = std::fs::read_to_string(root().join("scripts/name-denylist.sha256"))
         .context("read denylist")?;
-    let deny: HashSet<&str> =
-        list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    let deny = parse_denylist(&list);
     let mut hits = 0;
     for path in text_files() {
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        for (n, line) in text.lines().enumerate() {
-            for word in line.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
-                let h = Sha256::digest(word.to_lowercase().as_bytes());
-                let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
-                if deny.contains(hex.as_str()) {
-                    println!("{}:{}: denylisted name", path.display(), n + 1);
-                    hits += 1;
-                }
-            }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for n in denylisted_lines(&text, &deny) {
+            println!("{}:{n}: denylisted name", path.display());
+            hits += 1;
         }
     }
     if hits > 0 {
@@ -60,14 +107,19 @@ fn check_names() -> Result<()> {
     Ok(())
 }
 
+/// Whether a line of a .slint file has a literal colour outside a comment.
+fn has_literal_colour(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    code.contains('#') || code.contains("rgb(") || code.contains("rgba(")
+}
+
 /// THEME-003: no literal colours in .slint files (tokens only).
 fn check_colours() -> Result<()> {
     let mut hits = 0;
     for path in text_files().filter(|p| p.extension().is_some_and(|e| e == "slint")) {
         let text = std::fs::read_to_string(&path)?;
         for (n, line) in text.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            if code.contains('#') || code.contains("rgb(") || code.contains("rgba(") {
+            if has_literal_colour(line) {
                 println!("{}:{}: literal colour", path.display(), n + 1);
                 hits += 1;
             }
@@ -80,31 +132,237 @@ fn check_colours() -> Result<()> {
     Ok(())
 }
 
+/// No stubs (stormcentral#1455): the shared sweep script, so the build and the nightly sweep agree.
+fn check_stubs() -> Result<()> {
+    let st = Command::new("bash")
+        .arg(root().join("scripts/check-stubs.sh"))
+        .arg(root())
+        .status()
+        .context("run scripts/check-stubs.sh")?;
+    if !st.success() {
+        bail!("stub markers found");
+    }
+    Ok(())
+}
+
+/// Licence strings of every package in Cargo.lock, by crate name.
+fn licences(metadata: &serde_json::Value) -> HashMap<String, String> {
+    metadata["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            Some((
+                p["name"].as_str()?.to_string(),
+                p["license"].as_str()?.to_string(),
+            ))
+        })
+        .collect()
+}
+
+/// The licence exceptions in deny.toml: crate name and the licences granted to it.
+fn exceptions(deny: &toml::Table) -> Vec<(String, Vec<String>)> {
+    deny.get("licenses")
+        .and_then(|l| l.get("exceptions"))
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            let name = e
+                .get("crate")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default();
+            let allow = e
+                .get("allow")
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect();
+            (name.to_string(), allow)
+        })
+        .collect()
+}
+
+/// What is wrong with the exceptions: ADR-0002 allows only GPL-3.0-only, and only for crates that
+/// offer Slint's licence choice. cargo-deny itself fails an exception that matches no crate
+/// (`unused-license-exception = "deny"`) and a Slint crate that has none.
+fn exception_problems(
+    exceptions: &[(String, Vec<String>)],
+    licences: &HashMap<String, String>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, allow) in exceptions {
+        if allow.iter().any(|l| l != "GPL-3.0-only") || allow.is_empty() {
+            problems.push(format!(
+                "{name}: an exception may allow only GPL-3.0-only, not {allow:?}"
+            ));
+        }
+        match licences.get(name) {
+            Some(l) if l.contains("LicenseRef-Slint") => {}
+            Some(l) => problems.push(format!("{name}: not a Slint crate (licence {l})")),
+            None => problems.push(format!("{name}: not in Cargo.lock")),
+        }
+    }
+    problems
+}
+
+/// ADR-0002: Slint is used under GPL-3.0-only, granted crate by crate in deny.toml, and to nothing
+/// else.
+fn check_deny_slint() -> Result<()> {
+    let out = Command::new(env!("CARGO"))
+        .args(["metadata", "--locked", "--format-version", "1"])
+        .current_dir(root())
+        .output()
+        .context("cargo metadata")?;
+    if !out.status.success() {
+        bail!(
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let metadata: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let deny: toml::Table = toml::from_str(&std::fs::read_to_string(root().join("deny.toml"))?)?;
+    let ex = exceptions(&deny);
+    let problems = exception_problems(&ex, &licences(&metadata));
+    for p in &problems {
+        println!("deny.toml: {p}");
+    }
+    if !problems.is_empty() {
+        bail!("deny.toml grants GPL-3.0-only beyond Slint (ADR-0002)");
+    }
+    println!("check-deny-slint: ok ({} Slint exceptions)", ex.len());
+    Ok(())
+}
+
+fn cargo_deny() -> Result<()> {
+    let found = Command::new(env!("CARGO"))
+        .args(["deny", "--version"])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !found {
+        bail!(
+            "cargo-deny is required: cargo install --locked cargo-deny@{CARGO_DENY_VERSION} \
+             (scripts/build.sh does this on the build VM)"
+        );
+    }
+    cargo(&["deny", "--locked", "check"])
+}
+
+fn ci() -> Result<()> {
+    check_stubs()?;
+    check_names()?;
+    check_colours()?;
+    check_deny_slint()?;
+    cargo(&["fmt", "--all", "--check"])?;
+    // Clippy checks (metadata only); the tests compile everything once (stormcentral#1814).
+    cargo(&[
+        "clippy",
+        "--locked",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ])?;
+    cargo(&["test", "--locked", "--workspace"])?;
+    cargo_deny()
+}
+
 fn main() -> Result<()> {
     let task = std::env::args().nth(1).unwrap_or_default();
     match task.as_str() {
-        "ci" => {
-            cargo(&["fmt", "--all", "--check"])?;
-            cargo(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])?;
-            cargo(&["test", "--workspace"])?;
-            check_names()?;
-            check_colours()?;
-            if Command::new("cargo-deny").arg("--version").output().is_ok() {
-                cargo(&["deny", "check"])?;
-            } else {
-                println!("cargo-deny not installed; skipping (CI installs it)");
-            }
-            Ok(())
-        }
+        "ci" => ci(),
         "check-names" => check_names(),
         "check-colours" => check_colours(),
-        "run-nested" => {
-            // E1: the compositor starts the shell itself; until then run the shell demo directly.
-            cargo(&["run", "-p", "stormdesk-shell", "--", "--demo"])
+        "check-stubs" => check_stubs(),
+        "check-deny-slint" => check_deny_slint(),
+        // The compositor's nested (winit) backend is #6; until it lands the panel runs as a
+        // regular window, which needs no compositor of ours.
+        "run-nested" => cargo(&["run", "-p", "stormdesk-shell", "--", "--window", "--demo"]),
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            Ok(())
         }
         _ => {
-            eprintln!("usage: cargo xtask <ci|check-names|check-colours|run-nested>");
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn denylist_matches_whole_words_case_insensitively() {
+        let h = sha256_hex("forbidden");
+        let deny: HashSet<&str> = [h.as_str()].into_iter().collect();
+        assert_eq!(
+            denylisted_lines("fine\nthe FORBIDDEN word\nforbiddenness", &deny),
+            vec![2]
+        );
+    }
+
+    #[test]
+    fn denylist_file_ignores_comments_and_blanks() {
+        let list = "# comment\n\nabc\n  def  \n";
+        let d = parse_denylist(list);
+        assert!(d.contains("abc") && d.contains("def") && d.len() == 2);
+    }
+
+    #[test]
+    fn literal_colours() {
+        assert!(has_literal_colour("background: #fff;"));
+        assert!(has_literal_colour("color: rgba(0,0,0,1);"));
+        assert!(!has_literal_colour(
+            "background: Tokens.surface-1; // was #fff"
+        ));
+    }
+
+    #[test]
+    fn scratch_and_build_dirs_are_skipped() {
+        assert!(skipped_dir("target") && skipped_dir(".git") && skipped_dir("tmp"));
+        assert!(!skipped_dir("crates"));
+    }
+
+    #[test]
+    fn exceptions_only_grant_gpl_to_slint_crates() {
+        let metadata = serde_json::json!({"packages": [
+            {"name": "slint", "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0"},
+            {"name": "serde", "license": "MIT OR Apache-2.0"},
+        ]});
+        let lic = licences(&metadata);
+        let deny: toml::Table = toml::from_str(
+            "[[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"GPL-3.0-only\"]\n\
+             [[licenses.exceptions]]\ncrate = \"serde\"\nallow = [\"GPL-3.0-only\"]\n\
+             [[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"AGPL-3.0-only\"]\n\
+             [[licenses.exceptions]]\ncrate = \"gone\"\nallow = [\"GPL-3.0-only\"]\n",
+        )
+        .unwrap();
+        let p = exception_problems(&exceptions(&deny), &lic);
+        assert_eq!(p.len(), 3, "{p:?}");
+        assert!(p[0].starts_with("serde: not a Slint crate"));
+        assert!(p[1].starts_with("slint: an exception may allow only GPL-3.0-only"));
+        assert!(p[2].starts_with("gone: not in Cargo.lock"));
+    }
+
+    #[test]
+    fn build_script_pins_the_same_cargo_deny() {
+        let script = std::fs::read_to_string(root().join("scripts/build.sh")).unwrap();
+        assert!(script.contains(&format!("CARGO_DENY_VERSION={CARGO_DENY_VERSION}")));
+    }
+
+    /// The real deny.toml parses and grants GPL-3.0-only to Slint itself.
+    #[test]
+    fn repo_deny_toml_parses() {
+        let deny: toml::Table =
+            toml::from_str(&std::fs::read_to_string(root().join("deny.toml")).unwrap()).unwrap();
+        let ex = exceptions(&deny);
+        assert!(
+            ex.iter()
+                .any(|(c, a)| c == "slint" && a == &["GPL-3.0-only"])
+        );
     }
 }

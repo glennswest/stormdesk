@@ -55,7 +55,14 @@ impl Server {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     async fn get_capabilities(&self) -> Vec<&'static str> {
-        vec!["body", "body-markup", "body-hyperlinks", "actions", "icon-static", "persistence"]
+        vec![
+            "body",
+            "body-markup",
+            "body-hyperlinks",
+            "actions",
+            "icon-static",
+            "persistence",
+        ]
     }
 
     #[allow(clippy::too_many_arguments)]

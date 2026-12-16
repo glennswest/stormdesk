@@ -78,16 +78,27 @@ impl Manifest {
             return Err(ManifestError::ApiVersion(raw.api_version));
         }
         if raw.id.split('.').count() < 3
-            || !raw.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+            || !raw
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
         {
             return Err(ManifestError::BadId(raw.id));
         }
         let capabilities = raw
             .capabilities
             .iter()
-            .map(|c| Capability::parse(c).ok_or_else(|| ManifestError::UnknownCapability(c.clone())))
+            .map(|c| {
+                Capability::parse(c).ok_or_else(|| ManifestError::UnknownCapability(c.clone()))
+            })
             .collect::<Result<_, _>>()?;
-        Ok(Self { id: raw.id, name: raw.name, version: raw.version, kind: raw.kind, capabilities })
+        Ok(Self {
+            id: raw.id,
+            name: raw.name,
+            version: raw.version,
+            kind: raw.kind,
+            capabilities,
+        })
     }
 }
 
@@ -113,7 +124,11 @@ impl Grants {
     }
 
     pub fn check(&self, cap: &Capability) -> Access {
-        if self.0.contains(cap) { Access::Allowed } else { Access::Denied }
+        if self.0.contains(cap) {
+            Access::Allowed
+        } else {
+            Access::Denied
+        }
     }
 }
 

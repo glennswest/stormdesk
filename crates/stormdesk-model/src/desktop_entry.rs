@@ -34,7 +34,11 @@ pub enum ParseError {
 }
 
 fn split_list(v: &str) -> Vec<String> {
-    v.split(';').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()
+    v.split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
 }
 
 impl DesktopEntry {
@@ -72,10 +76,10 @@ impl DesktopEntry {
                 if let Some(v) = kv.get(format!("{key}[{loc}]").as_str()) {
                     return Some((*v).to_string());
                 }
-                if let Some(lang) = loc.split(['_', '.', '@']).next() {
-                    if let Some(v) = kv.get(format!("{key}[{lang}]").as_str()) {
-                        return Some((*v).to_string());
-                    }
+                if let Some(lang) = loc.split(['_', '.', '@']).next()
+                    && let Some(v) = kv.get(format!("{key}[{lang}]").as_str())
+                {
+                    return Some((*v).to_string());
                 }
             }
             kv.get(key).map(|v| (*v).to_string())
@@ -87,7 +91,9 @@ impl DesktopEntry {
             id: id.to_string(),
             name: localized("Name").ok_or(ParseError::NoName)?,
             generic_name: localized("GenericName"),
-            keywords: localized("Keywords").map(|v| split_list(&v)).unwrap_or_default(),
+            keywords: localized("Keywords")
+                .map(|v| split_list(&v))
+                .unwrap_or_default(),
             categories: list("Categories"),
             exec: kv.get("Exec").map(|v| (*v).to_string()),
             icon: kv.get("Icon").map(|v| (*v).to_string()),
@@ -174,6 +180,9 @@ Name=New Window
     #[test]
     fn rejects_non_application() {
         let t = "[Desktop Entry]\nType=Link\nName=x\n";
-        assert_eq!(DesktopEntry::parse("x", t, None), Err(ParseError::NotApplication));
+        assert_eq!(
+            DesktopEntry::parse("x", t, None),
+            Err(ParseError::NotApplication)
+        );
     }
 }

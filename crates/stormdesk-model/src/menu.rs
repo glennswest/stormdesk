@@ -64,7 +64,10 @@ impl Category {
 
 /// Lowercase, strip accents (MENU-005: case- and accent-insensitive).
 pub fn fold(s: &str) -> String {
-    s.nfd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase).collect()
+    s.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Match quality, best first. Ordering of variants is the ranking.
@@ -83,7 +86,10 @@ fn rank_text(hay: &str, needle: &str) -> Option<MatchRank> {
     if hay.starts_with(needle) {
         return Some(MatchRank::Prefix);
     }
-    if hay.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(needle)) {
+    if hay
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| w.starts_with(needle))
+    {
         return Some(MatchRank::WordPrefix);
     }
     if hay.contains(needle) {
@@ -91,7 +97,10 @@ fn rank_text(hay: &str, needle: &str) -> Option<MatchRank> {
     }
     // Fuzzy: all needle chars appear in order.
     let mut it = hay.chars();
-    needle.chars().all(|n| it.any(|h| h == n)).then_some(MatchRank::Fuzzy)
+    needle
+        .chars()
+        .all(|n| it.any(|h| h == n))
+        .then_some(MatchRank::Fuzzy)
 }
 
 #[derive(Debug, Clone)]
@@ -116,10 +125,17 @@ impl MenuIndex {
                 fields.extend(entry.generic_name.as_deref().map(fold));
                 fields.extend(entry.keywords.iter().map(|k| fold(k)));
                 fields.extend(entry.exec_basename().map(fold));
-                Indexed { category: Category::from_xdg(&entry.categories), entry, fields }
+                Indexed {
+                    category: Category::from_xdg(&entry.categories),
+                    entry,
+                    fields,
+                }
             })
             .collect();
-        Self { items, launches: HashMap::new() }
+        Self {
+            items,
+            launches: HashMap::new(),
+        }
     }
 
     pub fn record_launch(&mut self, id: &str) {
@@ -128,8 +144,12 @@ impl MenuIndex {
 
     /// Entries in a category, sorted by name.
     pub fn in_category(&self, cat: Category) -> Vec<&DesktopEntry> {
-        let mut v: Vec<_> =
-            self.items.iter().filter(|i| i.category == cat).map(|i| &i.entry).collect();
+        let mut v: Vec<_> = self
+            .items
+            .iter()
+            .filter(|i| i.category == cat)
+            .map(|i| &i.entry)
+            .collect();
         v.sort_by_key(|e| fold(&e.name));
         v
     }
@@ -213,11 +233,20 @@ mod tests {
     #[test]
     fn menu_006_2000_entries_fast() {
         let idx = MenuIndex::new((0..2000).map(|i| {
-            entry(&format!("app{i}"), &format!("Application {i}"), &["tool", "utility"], &[])
+            entry(
+                &format!("app{i}"),
+                &format!("Application {i}"),
+                &["tool", "utility"],
+                &[],
+            )
         }));
         let t = std::time::Instant::now();
         let _ = idx.search("ap1");
         // Debug builds are slow; the release benchmark target is 16 ms.
-        assert!(t.elapsed().as_millis() < 200, "search took {:?}", t.elapsed());
+        assert!(
+            t.elapsed().as_millis() < 200,
+            "search took {:?}",
+            t.elapsed()
+        );
     }
 }

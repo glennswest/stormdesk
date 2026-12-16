@@ -19,6 +19,7 @@ stormdesk-theme.workspace = true
 
 # Slint's generated code carries #[allow(unsafe_code)]; see stormdesk-shell.
 [lints.rust]
+warnings = "deny"
 unsafe_code = "deny"
 
 [lints.clippy]

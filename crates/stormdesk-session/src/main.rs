@@ -5,8 +5,11 @@
 use std::process::{Child, Command};
 
 /// SESS-002: start order. The compositor launches the shell itself (COMP-009).
-pub const START_ORDER: &[&str] =
-    &["stormdesk-settingsd", "stormdesk-compositor", "stormdesk-notifyd"];
+pub const START_ORDER: &[&str] = &[
+    "stormdesk-settingsd",
+    "stormdesk-compositor",
+    "stormdesk-notifyd",
+];
 
 /// SESS-003: variables exported to every child and to the activation environment.
 pub fn session_env() -> Vec<(&'static str, &'static str)> {
@@ -33,7 +36,10 @@ fn main() -> anyhow::Result<()> {
         children.push((*bin, spawn(bin)?));
     }
     // The session lives as long as the compositor.
-    if let Some((_, c)) = children.iter_mut().find(|(b, _)| *b == "stormdesk-compositor") {
+    if let Some((_, c)) = children
+        .iter_mut()
+        .find(|(b, _)| *b == "stormdesk-compositor")
+    {
         let status = c.wait()?;
         tracing::info!(?status, "compositor exited; ending session");
     }

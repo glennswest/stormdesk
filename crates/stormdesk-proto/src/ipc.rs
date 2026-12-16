@@ -25,12 +25,24 @@ pub enum SnapTarget {
 /// Messages sent by the shell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ShellToCompositor {
-    Hello { proto_version: u32 },
-    SwitcherSelect { window: WindowId },
+    Hello {
+        proto_version: u32,
+    },
+    SwitcherSelect {
+        window: WindowId,
+    },
     SwitcherCancel,
-    SwitchWorkspace { workspace: WorkspaceId },
-    MoveWindowToWorkspace { window: WindowId, workspace: WorkspaceId },
-    Snap { window: WindowId, target: SnapTarget },
+    SwitchWorkspace {
+        workspace: WorkspaceId,
+    },
+    MoveWindowToWorkspace {
+        window: WindowId,
+        workspace: WorkspaceId,
+    },
+    Snap {
+        window: WindowId,
+        target: SnapTarget,
+    },
     ShowOverview,
     ShowWindowSpread,
 }
@@ -38,13 +50,25 @@ pub enum ShellToCompositor {
 /// Messages sent by the compositor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum CompositorToShell {
-    Welcome { proto_version: u32 },
+    Welcome {
+        proto_version: u32,
+    },
     /// SWITCH-007: compositor owns the key grab; shell renders.
-    SwitcherOpen { windows_mru: Vec<WindowId>, selected: usize },
-    SwitcherMove { selected: usize },
+    SwitcherOpen {
+        windows_mru: Vec<WindowId>,
+        selected: usize,
+    },
+    SwitcherMove {
+        selected: usize,
+    },
     SwitcherClose,
-    WorkspaceChanged { current: WorkspaceId, count: u16 },
-    HotCorner { action: HotCornerAction },
+    WorkspaceChanged {
+        current: WorkspaceId,
+        count: u16,
+    },
+    HotCorner {
+        action: HotCornerAction,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

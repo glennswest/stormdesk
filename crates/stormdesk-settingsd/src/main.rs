@@ -38,13 +38,16 @@ fn parse_for(id: &str, raw: &str) -> Option<Value> {
 impl Service {
     async fn get(&self, id: &str) -> fdo::Result<String> {
         let s = self.store.lock().await;
-        s.get(id).map(|v| render(&v)).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))
+        s.get(id)
+            .map(|v| render(&v))
+            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))
     }
 
     async fn set(&self, id: &str, value: &str) -> fdo::Result<()> {
         let v = parse_for(id, value).ok_or_else(|| fdo::Error::InvalidArgs(id.into()))?;
         let mut s = self.store.lock().await;
-        s.set(id, v).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
+        s.set(id, v)
+            .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
         if let Some(dir) = self.user_file.parent() {
             std::fs::create_dir_all(dir).map_err(|e| fdo::Error::IOError(e.to_string()))?;
         }
@@ -71,20 +74,26 @@ async fn main() -> anyhow::Result<()> {
     if let Ok(rd) = std::fs::read_dir("/etc/stormdesk/settings.d") {
         let mut files: Vec<_> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
         files.sort();
-        for f in files.iter().filter(|p| p.extension().is_some_and(|e| e == "toml")) {
+        for f in files
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        {
             if let Err(e) = st.load_admin(&std::fs::read_to_string(f)?) {
                 tracing::warn!(file = %f.display(), %e, "ignoring admin settings file");
             }
         }
     }
     let user_file = config_home().join("stormdesk/settings.toml");
-    if let Ok(text) = std::fs::read_to_string(&user_file) {
-        if let Err(e) = st.load_user(&text) {
-            tracing::warn!(%e, "user settings invalid; using defaults");
-        }
+    if let Ok(text) = std::fs::read_to_string(&user_file)
+        && let Err(e) = st.load_user(&text)
+    {
+        tracing::warn!(%e, "user settings invalid; using defaults");
     }
 
-    let svc = Service { store: Arc::new(Mutex::new(st)), user_file };
+    let svc = Service {
+        store: Arc::new(Mutex::new(st)),
+        user_file,
+    };
     let _conn = zbus::connection::Builder::session()?
         .name("org.stormdesk.Settings1")?
         .serve_at("/org/stormdesk/Settings1", svc)?

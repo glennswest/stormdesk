@@ -76,8 +76,12 @@ impl WindowList {
         order
             .into_iter()
             .map(|app| {
-                let windows: Vec<&Window> =
-                    self.mru.iter().filter(visible).filter(|w| w.app_id == app).collect();
+                let windows: Vec<&Window> = self
+                    .mru
+                    .iter()
+                    .filter(visible)
+                    .filter(|w| w.app_id == app)
+                    .collect();
                 Group {
                     app_id: app,
                     urgent: windows.iter().any(|w| w.urgent),

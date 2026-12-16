@@ -27,6 +27,7 @@ rust-version = "1.90"
 stormdesk-proto = { path = "crates/stormdesk-proto", version = "0.1.0" }
 stormdesk-model = { path = "crates/stormdesk-model", version = "0.1.0" }
 stormdesk-theme = { path = "crates/stormdesk-theme", version = "0.1.0" }
+stormdesk-compositor = { path = "crates/stormdesk-compositor", version = "0.1.0" }
 
 # common
 anyhow = "1"
@@ -40,14 +41,29 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 
 # desktop
 smithay = { version = "0.7", default-features = false }
-slint = "1.19"
+# Slint's defaults without `system-tray`: that feature makes the process a tray *item* (and pulls an
+# Unlicense crate); the shell *hosts* the tray (PANEL-004). ADR-0008.
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+] }
 slint-build = "1.19"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 unicode-normalization = "0.1"
 sha2 = "0.10"
 walkdir = "2"
+serde_json = "1"
+# Wayland client side: the shell's layer-shell panel (PANEL-001) and the compositor's test clients.
+smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
+wayland-client = "0.31"
 
 [workspace.lints.rust]
+# Zero build warnings (stormcentral#193): every warning fails the build.
+warnings = "deny"
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 

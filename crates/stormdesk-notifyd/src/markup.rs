@@ -3,7 +3,9 @@
 const ALLOWED: &[&str] = &["b", "i", "u"];
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Returns a body containing only allowed tags; other tags are dropped, text is kept and escaped.
@@ -35,18 +37,26 @@ fn filter_tag(tag: &str) -> String {
         Some(r) => (true, r),
         None => (false, t),
     };
-    let name = name_part.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    let name = name_part
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if ALLOWED.contains(&name.as_str()) {
-        return if closing { format!("</{name}>") } else { format!("<{name}>") };
+        return if closing {
+            format!("</{name}>")
+        } else {
+            format!("<{name}>")
+        };
     }
     if name == "a" {
         if closing {
             return "</a>".into();
         }
-        if let Some(href) = attr(name_part, "href") {
-            if href.starts_with("https://") || href.starts_with("http://") {
-                return format!("<a href=\"{}\">", escape(&href).replace('"', "&quot;"));
-            }
+        if let Some(href) = attr(name_part, "href")
+            && (href.starts_with("https://") || href.starts_with("http://"))
+        {
+            return format!("<a href=\"{}\">", escape(&href).replace('"', "&quot;"));
         }
         return "<a>".into();
     }

@@ -45,7 +45,11 @@ pub struct Store {
 /// Flatten `[panel] height = 40` into `panel.height`.
 fn flatten(prefix: &str, t: &toml::Table, out: &mut Vec<(String, toml::Value)>) {
     for (k, v) in t {
-        let full = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+        let full = if prefix.is_empty() {
+            k.clone()
+        } else {
+            format!("{prefix}.{k}")
+        };
         match v {
             toml::Value::Table(inner) => flatten(&full, inner, out),
             other => out.push((full, other.clone())),
@@ -56,11 +60,14 @@ fn flatten(prefix: &str, t: &toml::Table, out: &mut Vec<(String, toml::Value)>) 
 type Layer = (Vec<(String, Value)>, Vec<String>);
 
 fn parse_layer(text: &str) -> Result<Layer, StoreError> {
-    let mut table: toml::Table = text.parse().map_err(|e| StoreError::Parse(format!("{e}")))?;
+    let mut table: toml::Table = text
+        .parse()
+        .map_err(|e| StoreError::Parse(format!("{e}")))?;
     let locked = match table.remove("locked") {
-        Some(toml::Value::Array(a)) => {
-            a.iter().filter_map(|v| v.as_str().map(String::from)).collect()
-        }
+        Some(toml::Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect(),
         _ => vec![],
     };
     let mut flat = vec![];
@@ -68,7 +75,9 @@ fn parse_layer(text: &str) -> Result<Layer, StoreError> {
     let mut out = vec![];
     for (id, tv) in flat {
         let k = key(&id).ok_or_else(|| StoreError::UnknownKey(id.clone()))?;
-        let v = from_toml(&tv).filter(|v| k.accepts(v)).ok_or(StoreError::Invalid(id.clone()))?;
+        let v = from_toml(&tv)
+            .filter(|v| k.accepts(v))
+            .ok_or(StoreError::Invalid(id.clone()))?;
         out.push((id, v));
     }
     Ok((out, locked))
@@ -92,10 +101,10 @@ impl Store {
 
     pub fn get(&self, id: &str) -> Result<Value, StoreError> {
         let k = key(id).ok_or_else(|| StoreError::UnknownKey(id.into()))?;
-        if !self.locked.contains(id) {
-            if let Some(v) = self.user.get(id) {
-                return Ok(v.clone());
-            }
+        if !self.locked.contains(id)
+            && let Some(v) = self.user.get(id)
+        {
+            return Ok(v.clone());
         }
         Ok(self.admin.get(id).cloned().unwrap_or_else(k.default))
     }
@@ -141,8 +150,12 @@ mod tests {
             "locked = [\"appearance.color-scheme\"]\n[appearance]\ncolor-scheme = \"dark\"\n",
         )
         .unwrap();
-        s.load_user("[appearance]\ncolor-scheme = \"light\"\n").unwrap();
-        assert_eq!(s.get("appearance.color-scheme").unwrap(), Value::Str("dark".into()));
+        s.load_user("[appearance]\ncolor-scheme = \"light\"\n")
+            .unwrap();
+        assert_eq!(
+            s.get("appearance.color-scheme").unwrap(),
+            Value::Str("dark".into())
+        );
         assert_eq!(
             s.set("appearance.color-scheme", Value::Str("light".into())),
             Err(StoreError::Locked("appearance.color-scheme".into()))
