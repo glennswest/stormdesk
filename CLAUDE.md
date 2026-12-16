@@ -60,6 +60,7 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 
 - Done, Phase 0 / E0 (2026-12-16): #2 cargo-deny policy (ADR-0008), #1 xtask, #4 in-compositor
   Slint fallback (docs/spikes/0002), #3 layer-shell panel (docs/spikes/0001), #5 headless harness.
+- Done (2026-12-16): review findings #50, #51 (settingsd), #52 (desktop-entry locales).
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

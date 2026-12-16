@@ -43,6 +43,7 @@ fn split_list(v: &str) -> Vec<String> {
 
 impl DesktopEntry {
     /// Parse `text` as the entry with desktop-file ID `id` (e.g. `org.example.Editor.desktop`).
+    /// Localized keys are matched to `locale` in the order [`locale_suffixes`] gives.
     pub fn parse(id: &str, text: &str, locale: Option<&str>) -> Result<Self, ParseError> {
         let mut in_main = false;
         let mut seen_main = false;
@@ -71,18 +72,13 @@ impl DesktopEntry {
             return Err(ParseError::NotApplication);
         }
 
+        let suffixes = locale.map(locale_suffixes).unwrap_or_default();
         let localized = |key: &str| -> Option<String> {
-            if let Some(loc) = locale {
-                if let Some(v) = kv.get(format!("{key}[{loc}]").as_str()) {
-                    return Some((*v).to_string());
-                }
-                if let Some(lang) = loc.split(['_', '.', '@']).next()
-                    && let Some(v) = kv.get(format!("{key}[{lang}]").as_str())
-                {
-                    return Some((*v).to_string());
-                }
-            }
-            kv.get(key).map(|v| (*v).to_string())
+            suffixes
+                .iter()
+                .find_map(|s| kv.get(format!("{key}[{s}]").as_str()))
+                .or_else(|| kv.get(key))
+                .map(|v| (*v).to_string())
         };
         let flag = |key: &str| kv.get(key).is_some_and(|v| *v == "true");
         let list = |key: &str| kv.get(key).map(|v| split_list(v)).unwrap_or_default();
@@ -128,6 +124,39 @@ impl DesktopEntry {
     }
 }
 
+/// The `[locale]` suffixes to try for a POSIX locale `lang_COUNTRY.ENCODING@MODIFIER`, most specific
+/// first, as the Desktop Entry Specification's localized-keys rules give them: the encoding is
+/// dropped, then `lang_COUNTRY@MODIFIER`, `lang_COUNTRY`, `lang@MODIFIER`, `lang`. The unlocalized
+/// key comes after all of them.
+pub fn locale_suffixes(locale: &str) -> Vec<String> {
+    let (rest, modifier) = match locale.split_once('@') {
+        Some((r, m)) if !m.is_empty() => (r, Some(m)),
+        Some((r, _)) => (r, None),
+        None => (locale, None),
+    };
+    let rest = rest.split('.').next().unwrap_or(rest);
+    let (lang, country) = match rest.split_once('_') {
+        Some((l, c)) if !c.is_empty() => (l, Some(c)),
+        Some((l, _)) => (l, None),
+        None => (rest, None),
+    };
+    if lang.is_empty() || lang == "C" || lang == "POSIX" {
+        return vec![];
+    }
+    let mut out = Vec::with_capacity(4);
+    if let (Some(c), Some(m)) = (country, modifier) {
+        out.push(format!("{lang}_{c}@{m}"));
+    }
+    if let Some(c) = country {
+        out.push(format!("{lang}_{c}"));
+    }
+    if let Some(m) = modifier {
+        out.push(format!("{lang}@{m}"));
+    }
+    out.push(lang.to_string());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +183,35 @@ Name=New Window
         assert_eq!(e.keywords, vec!["notepad", "text"]);
         assert_eq!(e.categories, vec!["Utility", "TextEditor"]);
         assert_eq!(e.exec_basename(), Some("editor"));
+    }
+
+    #[test]
+    fn locale_suffix_order() {
+        assert_eq!(locale_suffixes("de_DE.UTF-8"), ["de_DE", "de"]);
+        assert_eq!(
+            locale_suffixes("sr_RS.UTF-8@latin"),
+            ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]
+        );
+        assert_eq!(locale_suffixes("ca@valencia"), ["ca@valencia", "ca"]);
+        assert_eq!(locale_suffixes("fr"), ["fr"]);
+        assert!(locale_suffixes("C.UTF-8").is_empty());
+        assert!(locale_suffixes("POSIX").is_empty());
+    }
+
+    /// Review finding 5de40de5ecbf: the country-specific key wins over the language-only key for an
+    /// encoded locale.
+    #[test]
+    fn localized_name_prefers_country_for_encoded_locale() {
+        let text = "[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\n\
+                    Name[de_DE]=Dateien (DE)\nName[sr@latin]=Datoteke\n";
+        let name = |loc: &str| {
+            let entry = DesktopEntry::parse("f.desktop", text, Some(loc));
+            entry.unwrap().name
+        };
+        assert_eq!(name("de_DE.UTF-8"), "Dateien (DE)");
+        assert_eq!(name("de_AT.UTF-8"), "Dateien");
+        assert_eq!(name("sr_RS.UTF-8@latin"), "Datoteke");
+        assert_eq!(name("ja_JP.UTF-8"), "Files");
     }
 
     #[test]

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (desktop-entry locales)
+- **fix:** localized desktop-entry keys follow the Desktop Entry Specification's matching order:
+  the locale's encoding is dropped and `lang_COUNTRY@MODIFIER`, `lang_COUNTRY`, `lang@MODIFIER`,
+  `lang` are tried before the plain key, so `de_DE.UTF-8` finds `Name[de_DE]` (#52, finding
+  5de40de5ecbf). `C`/`POSIX` use the plain key.
+
 ### 2026-12-16 (settingsd review findings)
 - **fix:** an admin file's `locked` must be an array of known setting keys; anything else rejects
   the file, and an admin file that does not load stops settingsd instead of being skipped, so a
