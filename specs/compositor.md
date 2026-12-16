@@ -29,6 +29,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-012 | MUST | M1 | XWayland started lazily on first X11 client. |
 | COMP-013 | SHOULD | M2 | Open/close/minimize animations ≤ 200 ms, disabled when the reduce-motion setting is on. |
 | COMP-014 | MUST | M2 | Keyboard shortcuts configurable through settingsd; defaults in `settings.md`. |
+| COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
 
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
@@ -49,3 +50,10 @@ focus; when the window list activates it, then it is shown where it was, focused
 then a new shell appears within 2 s and both windows remain mapped with unchanged geometry.
 **COMP-010-a** — Given a 40 px bottom panel with exclusive zone, when a window is maximized, then its
 height equals output height minus 40 logical px.
+**COMP-015-a** — Given two 1920×1080 outputs arranged side by side, when the pointer moves right
+past the first output's right edge, then it is on the second output; past the second's right edge,
+it stays at that edge.
+**COMP-015-b** — Given two outputs side by side, when a window is dragged by its move grab from
+the first to the second, then it is shown on the second output with its size unchanged.
+**COMP-015-c** — Given an administrator default that puts the second monitor above the first, when
+both are connected and the user has no saved arrangement, then the second output is above.
