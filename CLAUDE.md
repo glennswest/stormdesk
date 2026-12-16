@@ -42,9 +42,13 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
 - Errors: `thiserror` in libraries, `anyhow` in binaries. Logging: `tracing`.
 - Every issue's acceptance criteria become tests. Model logic: unit tests. Compositor: headless tests
   using the Smithay test backend. UI: Slint testing backend.
-- Run `cargo xtask ci` before declaring done. Green CI is required, not optional.
+- `cargo xtask ci` is the build (stormcentral's `sc-build` runs it on a fresh build VM; there is no GitHub Actions). It runs **once per batch, after the code**, and it never blocks a push or the batch: a failure comes back as a `build-failure` issue, fixed first in the next batch.
 
-## Issue workflow
+## Issue workflow (stormcentral fleet rules, owner 2026-12-16)
 
-- Branch `issue-<n>-<slug>`. One issue per PR. PR body links the spec section and lists tests added.
-- Reviewer role checks: spec conformance, clean-room rules, licence, boundaries, tests.
+These override anything above that says branch, PR or green CI first.
+
+- **Push to `main`, routinely.** Commit and push after every logical unit of work, and **at least every hour** while coding (a `WIP: <date time CT> — <what>` commit on `wip/<lane>-…` when mid-task; merged to main at the batch's end). The checkout is ephemeral: only what is pushed exists. No feature branches held for review, no PR gate; a spec change is a commit on `main` with its issue number, in the same push as the code that needs it.
+- **Code first, build and test second.** Work every issue of the batch to code-complete, then one `sc-build` for the batch and one test round. The build and its tests are validation that runs after the batch; they never block it and never gate a push. Never fix→build→test one line at a time.
+- One issue per commit where it can be; the message names the issue (`feat(shell): panel zone layout (#12)`).
+- Reviewer role checks the same things as before: spec conformance, clean-room rules, licence, boundaries, tests.
