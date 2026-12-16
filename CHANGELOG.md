@@ -14,6 +14,10 @@
   geometry by its unmaximize request, Super+Down or dragging it; minimize by a client's request,
   restored by `State::activate`. Maximized windows follow exclusive-zone changes (#11,
   COMP-006..008, COMP-010-a).
+- **feat:** maximized windows refit when a layer surface's exclusive zone appears, changes or
+  goes away (#13, COMP-010); `Headless::shell_pid` names the running shell, and the COMP-009-a
+  headless test kills it with two windows open: a new shell links within 2 s and the windows
+  keep their geometry (#12).
 - **fix:** a new window is placed by its window geometry: a client whose geometry starts inside
   its surface (client-side shadows) was placed off by that offset (#11).
 

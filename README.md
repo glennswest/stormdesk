@@ -102,7 +102,8 @@ version handshake, and only processes the compositor launched, as its own user, 
 compositor over a socket pair, and the tests check placement (COMP-004-a), exclusive zones and
 what the clients drew. `crates/stormdesk-compositor/tests/window_management.rs` feeds the
 compositor pointer and keyboard input and checks focus, stacking, activation tokens, move, resize,
-maximize (COMP-010-a) and minimize (COMP-005..008). The shell's layer-shell panel is tested the same way
+maximize (COMP-010-a) and minimize (COMP-005..008), and kills the launched shell with windows
+open (COMP-009-a). The shell's layer-shell panel is tested the same way
 (`crates/stormdesk-shell/tests/layer_shell.rs`), including settings applied live; the private
 socket in `crates/stormdesk-compositor/tests/ipc.rs` and `crates/stormdesk-shell/tests/compositor_link.rs`.
 D-Bus tests (settingsd, notifyd, the shell's settings follower) run over a socket pair, without a
