@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (window management)
+- **feat:** the compositor has a pointer and keyboard on its seat, fed by the embedding program
+  (`State::pointer_motion`, `pointer_button`, `key`; the headless harness through `state_mut`).
+  A press on a window focuses and raises it; new windows open on top without focus; focus moves
+  otherwise only for an xdg-activation token asked for with the serial of the user's latest
+  input, or `State::activate` (#10, COMP-005).
+- **feat:** move with Super+drag or a client's move request (its title bar), resize from the 8 px
+  border, Super+right-drag or a client's resize request, keeping the edges not dragged in place;
+  maximize into the usable area by a client's request or Super+Up, and restore the previous
+  geometry by its unmaximize request, Super+Down or dragging it; minimize by a client's request,
+  restored by `State::activate`. Maximized windows follow exclusive-zone changes (#11,
+  COMP-006..008, COMP-010-a).
+- **fix:** a new window is placed by its window geometry: a client whose geometry starts inside
+  its surface (client-side shadows) was placed off by that offset (#11).
+
 ### 2026-12-16 (vertical panel)
 - **feat:** `panel.edge` accepts `left` and `right` again: the panel lays out top to bottom, the
   layer surface is anchored to the full height with the panel's width as its exclusive zone, and

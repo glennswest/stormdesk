@@ -16,7 +16,7 @@ a headless backend, so there is no session manager or session file until it can 
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS (#6), input, focus, move/resize, XWayland; any request on the private socket beyond the handshake (#30) |
+| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
 | `stormdesk-shell` | A panel with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page); read-only | reading and writing through settingsd (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside | picking up edits to the files while it runs |
@@ -100,7 +100,9 @@ version handshake, and only processes the compositor launched, as its own user, 
 `cargo test --workspace` includes the headless compositor harness
 (`crates/stormdesk-compositor/tests/headless.rs`): real Wayland clients connect to the headless
 compositor over a socket pair, and the tests check placement (COMP-004-a), exclusive zones and
-what the clients drew. The shell's layer-shell panel is tested the same way
+what the clients drew. `crates/stormdesk-compositor/tests/window_management.rs` feeds the
+compositor pointer and keyboard input and checks focus, stacking, activation tokens, move, resize,
+maximize (COMP-010-a) and minimize (COMP-005..008). The shell's layer-shell panel is tested the same way
 (`crates/stormdesk-shell/tests/layer_shell.rs`), including settings applied live; the private
 socket in `crates/stormdesk-compositor/tests/ipc.rs` and `crates/stormdesk-shell/tests/compositor_link.rs`.
 D-Bus tests (settingsd, notifyd, the shell's settings follower) run over a socket pair, without a

@@ -66,6 +66,8 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   file moved aside), #58 (compositor socket, handshake, peer check; compositor launches the shell).
 - Ships as nothing yet: no package or image, and not a stormcentral image component.
 - Done (2026-12-16): #63 (panel on the left or right edge, vertical layout).
+- Done (2026-12-16): #10 (click-to-focus, raising, activation tokens), #11 (move, resize,
+  maximize, minimize), with input fed through `State` until #6 brings real devices.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).
