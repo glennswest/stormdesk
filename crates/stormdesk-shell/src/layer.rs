@@ -80,14 +80,18 @@ pub fn settings_channel() -> (SettingsSender, SettingsReceiver) {
     channel::channel()
 }
 
-/// Anchor, size and exclusive zone for `settings`: full width along the edge, the panel's height.
+/// Anchor, size and exclusive zone for `settings`: the full length of the edge, and the panel's
+/// height across it (its width on a left or right edge, PANEL-006).
 fn place(layer: &LayerSurface, settings: &ShellSettings) {
-    let edge = match settings.edge {
-        Edge::Bottom => Anchor::BOTTOM,
-        Edge::Top => Anchor::TOP,
+    let h = settings.panel_height;
+    let (anchor, size) = match settings.edge {
+        Edge::Bottom => (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, h)),
+        Edge::Top => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, h)),
+        Edge::Left => (Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, (h, 0)),
+        Edge::Right => (Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, (h, 0)),
     };
-    layer.set_anchor(edge | Anchor::LEFT | Anchor::RIGHT);
-    layer.set_size(0, settings.panel_height);
+    layer.set_anchor(anchor);
+    layer.set_size(size.0, size.1);
     layer.set_exclusive_zone(i32::try_from(settings.panel_height).unwrap_or(i32::MAX));
 }
 
@@ -376,14 +380,15 @@ impl LayerShellHandler for PanelSurface {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        let (w, h) = configure.new_size;
-        let h = if h == 0 {
-            self.settings.panel_height
-        } else {
-            h
+        // Along the edge the compositor picks the length (0 means it has not yet); across it the
+        // panel's height applies if the compositor leaves it to us.
+        let across = self.settings.panel_height;
+        let (w, h) = match configure.new_size {
+            (0, h) if self.settings.edge.is_vertical() => (across, h),
+            (w, 0) if !self.settings.edge.is_vertical() => (w, across),
+            size => size,
         };
-        if w == 0 {
-            // Anchored left and right, so the compositor picks the width; 0 means it has not.
+        if w == 0 || h == 0 {
             return;
         }
         if (w, h) != self.size || !self.configured {

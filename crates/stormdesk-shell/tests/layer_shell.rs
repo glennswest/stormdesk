@@ -163,3 +163,53 @@ fn settings_apply_live() {
     assert_eq!(l.exclusive_zone, 48);
     assert_eq!(usable, Rect::new(0, 48, 1920, 1032));
 }
+
+/// Checks a left or right panel's frame: 40 px wide and full height, with the buttons stacked at
+/// the top (something drawn below the menu button) and the background spacer below them.
+fn assert_vertical_frame(l: &LayerInfo) {
+    let frame = l.buffer.as_ref().unwrap();
+    assert_eq!((frame.width, frame.height), (40, 1080));
+    assert!(
+        (48..300).any(|y| frame.argb(20, y) != Some(0xffff_ffff)),
+        "no window-list buttons below the menu button"
+    );
+    assert_eq!(frame.argb(20, 700), Some(0xffff_ffff), "spacer");
+}
+
+/// PANEL-006 (#63): a left panel runs the full height, 40 px wide, and reserves its width.
+#[test]
+fn panel_006_left_edge() {
+    let mut run = Running::start(ShellSettings {
+        edge: Edge::Left,
+        ..ShellSettings::default()
+    });
+    let (l, usable) = run.wait_for(|_| true);
+    run.stop();
+    assert_eq!(l.geometry, Rect::new(0, 0, 40, 1080));
+    assert!(l.anchor.left && l.anchor.top && l.anchor.bottom && !l.anchor.right);
+    assert_eq!(l.exclusive_zone, 40);
+    assert_eq!(usable, Rect::new(40, 0, 1880, 1080));
+    assert_vertical_frame(&l);
+}
+
+/// PANEL-006 (#63): a change to the right edge applies live.
+#[test]
+fn panel_006_right_edge_live() {
+    let mut run = Running::start(ShellSettings::default());
+    run.wait_for(|_| true);
+    run.settings
+        .send(ShellSettings {
+            edge: Edge::Right,
+            ..ShellSettings::default()
+        })
+        .unwrap();
+    let (l, usable) = run.wait_for(|l| {
+        l.geometry == Rect::new(1880, 0, 40, 1080)
+            && l.buffer.as_ref().is_some_and(|b| b.height == 1080)
+    });
+    run.stop();
+    assert!(l.anchor.right && l.anchor.top && l.anchor.bottom && !l.anchor.left);
+    assert_eq!(l.exclusive_zone, 40);
+    assert_eq!(usable, Rect::new(0, 0, 1880, 1080));
+    assert_vertical_frame(&l);
+}

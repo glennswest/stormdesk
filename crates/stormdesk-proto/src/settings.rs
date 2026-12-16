@@ -89,8 +89,7 @@ pub const KEYS: &[Key] = &[
     },
     Key {
         id: "panel.edge",
-        // Left and right need a vertical panel layout, which the panel does not have yet.
-        kind: Kind::Choice(&["bottom", "top"]),
+        kind: Kind::Choice(&["bottom", "top", "left", "right"]),
         default: || Value::Str("bottom".into()),
         description: "Screen edge the panel is attached to",
     },
@@ -136,7 +135,8 @@ mod tests {
         }
         let edge = key("panel.edge").unwrap();
         assert_eq!(edge.parse("top"), Some(Value::Str("top".into())));
-        assert_eq!(edge.parse("left"), None);
+        assert_eq!(edge.parse("left"), Some(Value::Str("left".into())));
+        assert_eq!(edge.parse("middle"), None);
         assert_eq!(key("panel.height").unwrap().parse("abc"), None);
     }
 }

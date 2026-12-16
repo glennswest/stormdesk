@@ -73,8 +73,9 @@ impl PanelHandle {
         self.panel.show()
     }
 
-    /// Apply settings (#56): theme, height and which windows the list shows. The screen edge is
-    /// the layer surface's business (`crate::layer`).
+    /// Apply settings (#56): theme, height, which windows the list shows, and a vertical layout
+    /// for a left or right edge (PANEL-006). Where the surface sits is the layer surface's
+    /// business (`crate::layer`).
     pub fn apply(&self, settings: &ShellSettings) {
         apply(&self.panel, &self.windows, settings);
     }
@@ -100,6 +101,7 @@ const SETTINGS_POLL: Duration = Duration::from_millis(200);
 fn apply(panel: &Panel, windows: &WindowListState, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
     panel.set_panel_height(settings.panel_height as f32);
+    panel.set_vertical(settings.edge.is_vertical());
     if windows.all_workspaces.replace(settings.all_workspaces) != settings.all_workspaces {
         windows.refresh();
     }

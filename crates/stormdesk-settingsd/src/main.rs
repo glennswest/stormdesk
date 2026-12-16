@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(get("panel.edge").await.unwrap(), "bottom");
         assert!(
             proxy
-                .call::<_, _, ()>("Set", &("panel.edge", "left"))
+                .call::<_, _, ()>("Set", &("panel.edge", "middle"))
                 .await
                 .is_err()
         );

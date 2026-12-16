@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (vertical panel)
+- **feat:** `panel.edge` accepts `left` and `right` again: the panel lays out top to bottom, the
+  layer surface is anchored to the full height with the panel's width as its exclusive zone, and
+  a change applies live (#63, PANEL-006).
+
 ### 2026-12-16 (session, notifications, settings, shell socket)
 - **BREAKING:** `stormdesk-session` and `data/stormdesk.desktop` are removed: the session could not
   start (the compositor has only a headless backend) and come back with #24 once it can (#54).

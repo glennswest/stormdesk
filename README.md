@@ -78,8 +78,8 @@ The schema holds only keys a component applies; the shell applies all four as th
 | Key | Values | Default | Applied by |
 |---|---|---|---|
 | `appearance.color-scheme` | `light`, `dark` | `light` | the panel's theme |
-| `panel.height` | 24–64 | `40` | the panel's height and exclusive zone |
-| `panel.edge` | `bottom`, `top` | `bottom` | the layer-shell panel's edge |
+| `panel.height` | 24–64 | `40` | the panel's height (its width on a left or right edge) and exclusive zone |
+| `panel.edge` | `bottom`, `top`, `left`, `right` | `bottom` | the layer-shell panel's edge; left and right lay the panel out top to bottom |
 | `window-list.all-workspaces` | boolean | `false` | the window list |
 
 ## Interfaces

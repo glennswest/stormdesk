@@ -78,7 +78,7 @@ async fn reads_stored_settings_then_follows_changes() {
         .await
         .unwrap();
     // A value the schema refuses changes nothing; the next good one comes through.
-    Stored::changed(iface.signal_emitter(), "panel.edge", "left")
+    Stored::changed(iface.signal_emitter(), "panel.edge", "middle")
         .await
         .unwrap();
     Stored::changed(iface.signal_emitter(), "panel.height", "48")

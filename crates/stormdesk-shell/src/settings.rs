@@ -15,6 +15,15 @@ use tracing::{debug, warn};
 pub enum Edge {
     Bottom,
     Top,
+    Left,
+    Right,
+}
+
+impl Edge {
+    /// Left and right panels lay out top to bottom (PANEL-006).
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
 }
 
 /// What the shell applies, with the schema's defaults until settingsd says otherwise.
@@ -75,7 +84,12 @@ impl ShellSettings {
                 }
             }
             ("panel.edge", Value::Str(s)) => {
-                self.edge = if s == "top" { Edge::Top } else { Edge::Bottom }
+                self.edge = match s.as_str() {
+                    "top" => Edge::Top,
+                    "left" => Edge::Left,
+                    "right" => Edge::Right,
+                    _ => Edge::Bottom,
+                }
             }
             ("window-list.all-workspaces", Value::Bool(b)) => self.all_workspaces = *b,
             _ => {}
@@ -181,7 +195,13 @@ mod tests {
         assert!(s.apply("panel.edge", "top"));
         assert_eq!(s.edge, Edge::Top);
         assert!(!s.apply("panel.edge", "top"), "no change");
-        assert!(!s.apply("panel.edge", "left"), "refused by the schema");
+        assert!(!s.apply("panel.edge", "middle"), "refused by the schema");
+        assert!(s.apply("panel.edge", "left"));
+        assert_eq!(s.edge, Edge::Left);
+        assert!(s.apply("panel.edge", "right"));
+        assert_eq!(s.edge, Edge::Right);
+        assert!(s.edge.is_vertical() && !Edge::Top.is_vertical());
+        assert!(s.apply("panel.edge", "top"));
         assert!(s.apply("panel.height", "32"));
         assert_eq!(s.panel_height, 32);
         assert!(!s.apply("panel.height", "200"));

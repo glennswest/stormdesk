@@ -75,8 +75,10 @@ component PanelButton inherits Rectangle {
 
 export component Panel inherits Window {
     in property <bool> dark;
-    // panel.height from settingsd (#56).
+    // panel.height from settingsd (#56): the panel's height, or its width when vertical.
     in property <length> panel-height: Tokens.panel-height;
+    // PANEL-006: on a left or right edge the zones run top to bottom.
+    in property <bool> vertical;
     in property <string> clock: "--:--";
     in property <[GroupItem]> groups;
     callback menu-clicked();
@@ -85,14 +87,15 @@ export component Panel inherits Window {
     callback clock-clicked();
 
     title: "stormdesk panel";
-    preferred-width: 1280px;
-    height: root.panel-height;
+    // The platform sets the real size; these are what a regular window opens at.
+    preferred-width: root.vertical ? root.panel-height : 1280px;
+    preferred-height: root.vertical ? 720px : root.panel-height;
     background: Tokens.surface-1;
 
     init => { Tokens.dark = root.dark; }
     changed dark => { Tokens.dark = root.dark; }
 
-    HorizontalLayout {
+    if !root.vertical: HorizontalLayout {
         padding: Tokens.space-1;
         spacing: Tokens.space-1;
 
@@ -116,6 +119,38 @@ export component Panel inherits Window {
         PanelButton {
             label: root.clock;
             min-width: Tokens.panel-height * 2;
+            clicked => { root.clock-clicked(); }
+        }
+    }
+
+    if root.vertical: VerticalLayout {
+        padding: Tokens.space-1;
+        spacing: Tokens.space-1;
+
+        PanelButton {
+            label: "Menu";
+            min-width: 0px;
+            min-height: root.panel-height;
+            clicked => { root.menu-clicked(); }
+        }
+
+        for g in root.groups: PanelButton {
+            label: g.label;
+            active: g.focused;
+            urgent: g.urgent;
+            count: g.count;
+            min-width: 0px;
+            min-height: root.panel-height;
+            clicked => { root.group-clicked(g.app-id); }
+            middle-clicked => { root.group-middle-clicked(g.app-id); }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        PanelButton {
+            label: root.clock;
+            min-width: 0px;
+            min-height: root.panel-height;
             clicked => { root.clock-clicked(); }
         }
     }
