@@ -29,4 +29,6 @@ iced is MIT, used in production by another Rust desktop, less designer-oriented.
 
 ## Consequences
 - A toolkit swap costs the view layer only (estimated 20–30% of shell code).
-- CI's cargo-deny allowlist includes the Slint licence expression explicitly.
+- CI's cargo-deny allowlist includes the Slint licence expression explicitly (ADR-0008).
+- The compositor also links Slint, for the in-compositor fallback path (docs/spikes/0002), so its
+  binary is distributed under the same GPL-3.0-only option.

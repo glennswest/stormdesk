@@ -33,17 +33,35 @@ backlog/                 epics and tasks, importable as GitHub issues
 
 ## Build
 
-System packages (Debian/Ubuntu names):
+The build is `scripts/build.sh`: it installs the pinned cargo-deny and runs `cargo xtask ci`.
+stormcentral runs it on a fresh build VM (`sc-build scripts/build.sh`).
 
 ```
-libudev-dev libinput-dev libseat-dev libgbm-dev libxkbcommon-dev libwayland-dev
-libdrm-dev libegl-dev libdbus-1-dev libfontconfig-dev
+cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
+cargo xtask run-nested    # the panel with sample windows, in a window of your current session
+cargo xtask help          # every task
 ```
 
+## Run
+
 ```
-cargo xtask ci            # fmt, clippy, tests, deny, name check
-cargo xtask run-nested    # compositor in a window on your current session, shell inside it
+stormdesk-compositor --backend headless [--socket NAME] [--size WxH]
+    # a compositor with one virtual output and no rendering; prints WAYLAND_DISPLAY=<name>
+stormdesk-shell [--demo] [--dark] [--window]
+    # the panel: a layer-shell surface on the bottom edge where the compositor offers
+    # wlr-layer-shell, a regular window elsewhere or with --window
 ```
+
+The compositor's winit and DRM/KMS backends are #6. Until then `run-nested` shows the panel as a
+window rather than inside a nested compositor.
+
+## Tests
+
+`cargo test --workspace` includes the headless compositor harness
+(`crates/stormdesk-compositor/tests/headless.rs`): real Wayland clients connect to the headless
+compositor over a socket pair, and the tests check placement (COMP-004-a), exclusive zones and
+what the clients drew. The shell's layer-shell panel is tested the same way
+(`crates/stormdesk-shell/tests/layer_shell.rs`). Spike reports are in `docs/spikes/`.
 
 ## Rules
 
