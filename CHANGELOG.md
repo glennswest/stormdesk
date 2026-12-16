@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (Wayland without C, step one)
+- **feat:** `stormdesk-platform`, a Slint platform on the Rust Wayland client with no C libraries
+  (ADR-0009, #65). Windows are xdg-shell toplevels drawn by Slint's software renderer into wl_shm
+  buffers. It handles pointer input, and keyboards read with kbvm, a Rust XKB implementation, with
+  modifiers and repeat. It sets cursor shapes where the compositor offers them. Screen readers
+  reach the windows over AT-SPI through accesskit. It is tested against the headless compositor.
+  The apps keep Slint's winit backend until the platform covers everything they use from it.
+- **spec:** PANEL-009, one panel per output (#67); COMP-015 and SET-006, one desktop across
+  monitors, arranged by the user or an administrator default (#7, #43).
+
 ### 2026-12-16 (fonts without C)
 - **feat:** Slint's font stack no longer uses the fontconfig C library: fontique 0.12.0 is vendored
   in `vendor/fontique` and patched in, with a Linux backend in Rust that reads the font

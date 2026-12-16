@@ -24,6 +24,7 @@ a headless backend, so there is no session manager or session file until it can 
 | `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
 | `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
 | `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
+| `stormdesk-platform` | Slint platform on the Rust Wayland client (no C): windows, pointer, keyboard (kbvm), cursor shapes, screen readers (accesskit) | used by the apps once it replaces Slint's winit backend (#65) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the

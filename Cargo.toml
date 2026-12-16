@@ -5,6 +5,7 @@ members = [
     "crates/stormdesk-model",
     "crates/stormdesk-theme",
     "crates/stormdesk-compositor",
+    "crates/stormdesk-platform",
     "crates/stormdesk-shell",
     "crates/stormdesk-settings",
     "crates/stormdesk-settingsd",
@@ -43,7 +44,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 # desktop
 smithay = { version = "0.7", default-features = false }
 # Slint's defaults without `system-tray`: that feature makes the process a tray *item* (and pulls an
-# Unlicense crate); the shell *hosts* the tray (PANEL-004). ADR-0008.
+# Unlicense crate); the shell *hosts* the tray (PANEL-004). ADR-0008. The winit backend (with the C
+# Wayland library under it) stays until stormdesk-platform replaces it (ADR-0009, #65).
 slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",

@@ -22,7 +22,7 @@ not ours to fix.
   only be granted to Slint, crate by crate.
 - **Slint features.** The workspace enables Slint's defaults except `system-tray`, which makes a
   process a tray item and brings an Unlicense crate. The shell hosts the tray (PANEL-004); it is
-  not an item.
+  not an item. The winit backend goes when `stormdesk-platform` replaces it (ADR-0009).
 - **Targets.** The graph is checked for the Linux targets we ship (x86_64, aarch64).
 - **Advisories.** Vulnerabilities, unmaintained crates and yanked versions fail. An advisory is
   ignored only with a `reason` naming why it cannot be fixed here; today one: chrono is

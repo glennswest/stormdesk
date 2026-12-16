@@ -1,0 +1,43 @@
+[package]
+name = "stormdesk-platform"
+description = "Slint platform for stormdesk's windows, on the Rust Wayland client with no C libraries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Under Slint's GPL-3.0-only option, as for the shell (ADR-0002). The software renderer draws into
+# shared-memory buffers; no GPU stack.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+# The window adapter hooks Slint keeps out of its public API (cursor changes, focus changes, the
+# items' accessible properties). Pinned to the exact version `slint` itself pins (ADR-0009). Image
+# decoding (SVG included) is on, for the icons Slint's own widgets embed.
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["std", "image-decoders", "svg"] }
+# The Rust Wayland client, without its C-library mode or the xkbcommon keyboard (ADR-0009).
+smithay-client-toolkit.workspace = true
+wayland-client.workspace = true
+# Keyboard maps in Rust (XKB keymaps from the compositor).
+kbvm = { version = "0.2", default-features = false }
+# Screen readers: the accessibility tree, published on the AT-SPI bus over zbus (Rust).
+accesskit = "0.25"
+accesskit_unix = "0.24"
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The headless compositor is the test harness: real Wayland, real windows (COMP-001).
+stormdesk-compositor.workspace = true
+
+# The tests' Slint code carries #[allow(unsafe_code)], which `forbid` rejects; the library forbids
+# unsafe itself.
+[lints.rust]
+warnings = "deny"
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

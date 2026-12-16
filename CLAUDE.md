@@ -72,6 +72,10 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done (2026-12-16): #65 fontconfig half: fontique vendored with a Rust font configuration
   backend (`vendor/fontique/VENDORED.md`, ADR-0008); #66 reviews it against upstream. The
   Wayland client C (Slint's winit backend) is still in the graph.
+- In progress (2026-12-16): #65 Wayland half. `stormdesk-platform` (ADR-0009) replaces Slint's
+  winit backend; the apps switch once its gap issues are done, and deny.toml then bans
+  wayland-sys's C features. Next after it: #7 multi-output (P1, COMP-002/015), then #67 (panel per
+  output) and #43 (Displays arrangement, admin default).
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).
