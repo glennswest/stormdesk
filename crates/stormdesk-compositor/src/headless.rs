@@ -1,6 +1,7 @@
 //! Headless backend and test harness (COMP-001).
 //!
-//! Runs the compositor core with one virtual output and no rendering or input devices. Clients
+//! Runs the compositor core with one virtual output and no rendering or input devices: a test
+//! feeds input through [`Headless::state_mut`]. Clients
 //! connect over a Wayland socket ([`Headless::listen`]) or are handed one end of a socket pair
 //! ([`Headless::connect`]); a test then pumps the compositor with [`Headless::run_until`] and
 //! inspects what it did through [`Headless::state`].
@@ -84,7 +85,8 @@ impl Headless {
     pub fn new(size: (i32, i32)) -> Result<Self, HeadlessError> {
         let mut display: Display<State> =
             Display::new().map_err(|e| HeadlessError::Setup(e.to_string()))?;
-        let state = State::new(&display.handle(), size);
+        let state = State::new(&display.handle(), size)
+            .map_err(|e| HeadlessError::Setup(e.to_string()))?;
         let event_loop: EventLoop<'static, Compositor> =
             EventLoop::try_new().map_err(|e| HeadlessError::EventLoop(e.to_string()))?;
 
@@ -184,6 +186,13 @@ impl Headless {
 
     pub fn state(&self) -> &State {
         &self.comp.state
+    }
+
+    /// The compositor state, to feed it input ([`State::pointer_motion`], [`State::pointer_button`],
+    /// [`State::key`]) or act for the window list ([`State::activate`]). What it sends clients
+    /// goes out on the next dispatch.
+    pub fn state_mut(&mut self) -> &mut State {
+        &mut self.comp.state
     }
 
     /// Serve the private shell socket at `path` (ADR-0006; the default is
