@@ -9,7 +9,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 - Wayland core; xdg-shell (stable); wlr-layer-shell-unstable-v1; xdg-decoration-unstable-v1;
   ext-foreign-toplevel-list-v1; wlr-foreign-toplevel-management-unstable-v1; ext-session-lock-v1;
   ext-idle-notify-v1; ext-image-copy-capture-v1; xdg-activation-v1; fractional-scale-v1;
-  cursor-shape-v1; viewporter; linux-dmabuf-v1; presentation-time.
+  cursor-shape-v1; viewporter; linux-dmabuf-v1; presentation-time; primary-selection-unstable-v1.
 - XWayland for X11 clients.
 
 ## Requirements
@@ -30,6 +30,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-013 | SHOULD | M2 | Open/close/minimize animations ≤ 200 ms, disabled when the reduce-motion setting is on. |
 | COMP-014 | MUST | M2 | Keyboard shortcuts configurable through settingsd; defaults in `settings.md`. |
 | COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
+| COMP-016 | MUST | M1 | Clipboard and primary selection (wl_data_device, primary-selection): a client with keyboard focus sets them; only the focused client is offered them, so another client's copy is read when it pastes. (#69) |
 
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
@@ -57,3 +58,7 @@ it stays at that edge.
 the first to the second, then it is shown on the second output with its size unchanged.
 **COMP-015-c** — Given an administrator default that puts the second monitor above the first, when
 both are connected and the user has no saved arrangement, then the second output is above.
+**COMP-016-a** — Given a focused Slint window with text, when the user selects all and presses
+Ctrl+C, then the clipboard holds the text; when the clipboard holds other text and the user presses
+Ctrl+V, the window receives it. A double-click on a word makes it the primary selection, and a
+middle click pastes the primary selection.

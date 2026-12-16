@@ -17,7 +17,9 @@
 #![forbid(unsafe_code)]
 
 use std::cell::RefCell;
-use std::sync::LazyLock;
+use std::io::Write;
+use std::os::fd::OwnedFd;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use smithay::backend::input::{ButtonState, KeyState};
@@ -41,6 +43,15 @@ use smithay::wayland::compositor::{
     with_states,
 };
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
+use smithay::wayland::selection::{SelectionHandler, SelectionTarget};
+use smithay::wayland::selection::data_device::{
+    ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+    request_data_device_client_selection, set_data_device_focus, set_data_device_selection,
+};
+use smithay::wayland::selection::primary_selection::{
+    PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
+    set_primary_focus, set_primary_selection,
+};
 use smithay::wayland::shell::wlr_layer::{
     Anchor, ExclusiveZone, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
     WlrLayerShellHandler, WlrLayerShellState,
@@ -54,8 +65,9 @@ use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_compositor, delegate_layer_shell, delegate_output, delegate_seat, delegate_shm,
-    delegate_xdg_activation, delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_layer_shell, delegate_output,
+    delegate_primary_selection, delegate_seat, delegate_shm, delegate_xdg_activation,
+    delegate_xdg_shell,
 };
 use tracing::{debug, warn};
 
@@ -202,6 +214,9 @@ pub struct State {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<State>,
     pub xdg_activation_state: XdgActivationState,
+    /// The clipboard and the primary selection (#69): offered to the client with keyboard focus.
+    pub data_device_state: DataDeviceState,
+    pub primary_selection_state: PrimarySelectionState,
     /// The one seat, with a pointer and a keyboard the backend feeds.
     pub seat: Seat<State>,
     pointer: PointerHandle<State>,
@@ -245,6 +260,8 @@ impl State {
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
         let xdg_activation_state = XdgActivationState::new::<Self>(dh);
+        let data_device_state = DataDeviceState::new::<Self>(dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let pointer = seat.add_pointer();
@@ -287,6 +304,8 @@ impl State {
             output_manager_state,
             seat_state,
             xdg_activation_state,
+            data_device_state,
+            primary_selection_state,
             seat,
             pointer,
             keyboard,
@@ -1100,6 +1119,88 @@ impl SeatHandler for State {
     fn seat_state(&mut self) -> &mut SeatState<Self> {
         &mut self.seat_state
     }
+
+    /// The clipboard follows keyboard focus: only the focused client is offered the selection.
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        let dh = &self.display_handle;
+        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
+        set_data_device_focus(dh, seat, client.clone());
+        set_primary_focus(dh, seat, client);
+    }
+}
+
+impl SelectionHandler for State {
+    /// The text of a selection the compositor holds itself.
+    type SelectionUserData = Arc<str>;
+
+    fn send_selection(
+        &mut self,
+        _ty: SelectionTarget,
+        _mime_type: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        text: &Arc<str>,
+    ) {
+        // On a thread, so a client that reads slowly cannot hold up the compositor.
+        let text = text.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = std::fs::File::from(fd).write_all(text.as_bytes()) {
+                warn!(%e, "sending the selection");
+            }
+        });
+    }
+}
+
+/// The text types a selection the compositor holds is offered in.
+const SELECTION_TEXT_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
+
+impl State {
+    /// Hold `text` as the clipboard (or the primary selection) itself, and offer it to the
+    /// focused client (#69).
+    pub fn set_selection_text(&mut self, target: SelectionTarget, text: &str) {
+        let types = SELECTION_TEXT_TYPES.iter().map(|t| (*t).to_owned()).collect();
+        let text: Arc<str> = text.into();
+        match target {
+            SelectionTarget::Clipboard => {
+                set_data_device_selection(&self.display_handle, &self.seat, types, text);
+            }
+            SelectionTarget::Primary => {
+                set_primary_selection(&self.display_handle, &self.seat, types, text);
+            }
+        }
+    }
+
+    /// Ask the client that holds the clipboard (or the primary selection) for its text as UTF-8.
+    /// It writes to the returned pipe once the request has been sent (the next dispatch). `None`
+    /// when no client holds it or it has no UTF-8 text.
+    pub fn request_selection_text(&mut self, target: SelectionTarget) -> Option<std::io::PipeReader> {
+        let (reader, writer) = std::io::pipe().ok()?;
+        let mime = SELECTION_TEXT_TYPES[0].to_owned();
+        let sent = match target {
+            SelectionTarget::Clipboard => {
+                request_data_device_client_selection(&self.seat, mime, writer.into()).is_ok()
+            }
+            SelectionTarget::Primary => {
+                request_primary_client_selection(&self.seat, mime, writer.into()).is_ok()
+            }
+        };
+        sent.then_some(reader)
+    }
+}
+
+impl DataDeviceHandler for State {
+    fn data_device_state(&self) -> &DataDeviceState {
+        &self.data_device_state
+    }
+}
+
+impl ClientDndGrabHandler for State {}
+impl ServerDndGrabHandler for State {}
+
+impl PrimarySelectionHandler for State {
+    fn primary_selection_state(&self) -> &PrimarySelectionState {
+        &self.primary_selection_state
+    }
 }
 
 impl XdgShellHandler for State {
@@ -1336,5 +1437,7 @@ delegate_xdg_activation!(State);
 delegate_shm!(State);
 delegate_output!(State);
 delegate_seat!(State);
+delegate_data_device!(State);
+delegate_primary_selection!(State);
 delegate_xdg_shell!(State);
 delegate_layer_shell!(State);

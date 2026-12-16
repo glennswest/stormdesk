@@ -1,13 +1,13 @@
 //! stormdesk-platform against the headless compositor: a Slint window opens as a toplevel at its
-//! preferred size, takes clicks and typing (with Shift and key repeat), and goes away when the
-//! event loop ends.
+//! preferred size, takes clicks and typing (with Shift and key repeat), copies and pastes through
+//! the clipboard and the primary selection, and goes away when the event loop ends.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
-use stormdesk_compositor::headless::Headless;
+use stormdesk_compositor::headless::{Headless, SelectionTarget};
 use stormdesk_compositor::state::WindowInfo;
 use stormdesk_platform::QuitHandle;
 use wayland_client::Connection;
@@ -17,6 +17,10 @@ const APP_ID: &str = "platform-test";
 
 // Linux input event codes.
 const BTN_LEFT: u32 = 0x110;
+const BTN_MIDDLE: u32 = 0x112;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_C: u32 = 46;
+const KEY_V: u32 = 47;
 const KEY_LEFTSHIFT: u32 = 42;
 const KEY_H: u32 = 35;
 const KEY_I: u32 = 23;
@@ -136,13 +140,41 @@ impl Client {
     }
 
     fn click(&mut self, at: (f64, f64)) {
+        self.click_with(BTN_LEFT, at);
+    }
+
+    fn click_with(&mut self, button: u32, at: (f64, f64)) {
         let t = self.tick();
         self.comp.state_mut().pointer_motion(at, t);
         let t = self.tick();
-        self.comp.state_mut().pointer_button(BTN_LEFT, true, t);
+        self.comp.state_mut().pointer_button(button, true, t);
         let t = self.tick();
-        self.comp.state_mut().pointer_button(BTN_LEFT, false, t);
+        self.comp.state_mut().pointer_button(button, false, t);
         self.comp.dispatch(Duration::from_millis(10)).unwrap();
+    }
+
+    /// Ctrl and `code`, pressed and released.
+    fn ctrl(&mut self, code: u32) {
+        self.key(KEY_LEFTCTRL, true);
+        self.key(code, true);
+        self.key(code, false);
+        self.key(KEY_LEFTCTRL, false);
+    }
+
+    /// Serve the client until the selection it holds on `target` satisfies `want`.
+    fn selection(&mut self, target: SelectionTarget, want: impl Fn(&str) -> bool) -> String {
+        let end = Instant::now() + LIMIT;
+        loop {
+            let text = self
+                .comp
+                .selection_text(target, Duration::from_secs(2))
+                .unwrap();
+            if let Some(text) = text.filter(|t| want(t)) {
+                return text;
+            }
+            assert!(Instant::now() < end, "the client's {target:?} selection");
+            self.comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
     }
 
     fn key(&mut self, code: u32, pressed: bool) {
@@ -233,6 +265,40 @@ fn a_window_on_the_platform() {
         text.starts_with("Hi") && text[2..].chars().all(|c| c == 'a'),
         "only the held key repeats: {text:?}"
     );
+
+    // Copy: Ctrl+A selects all of it and Ctrl+C puts it on the clipboard, for the compositor to
+    // read (#69).
+    client.ctrl(KEY_A);
+    client.ctrl(KEY_C);
+    let copied = client.selection(SelectionTarget::Clipboard, |t| t.len() >= 5);
+    assert!(
+        copied.starts_with("Hi") && copied[2..].chars().all(|c| c == 'a'),
+        "the clipboard holds the text: {copied:?}"
+    );
+
+    // Paste: with the clipboard holding "pasted", Ctrl+A and Ctrl+V replace the text with it.
+    client
+        .comp
+        .state_mut()
+        .set_selection_text(SelectionTarget::Clipboard, "pasted");
+    client.ctrl(KEY_A);
+    client.ctrl(KEY_V);
+    client.wait_for(|e| *e == Event::Edited("pasted".into()));
+
+    // Primary selection: a double-click selects the word, which becomes the primary selection.
+    let word = (f64::from(g.x) + 10.0, f64::from(g.y) + 108.0);
+    client.click(word);
+    client.click(word);
+    let selected = client.selection(SelectionTarget::Primary, |t| t == "pasted");
+    assert_eq!(selected, "pasted", "the selected word is the primary selection");
+
+    // And a middle click pastes the primary selection where it clicks: at the end here.
+    client
+        .comp
+        .state_mut()
+        .set_selection_text(SelectionTarget::Primary, " middle");
+    client.click_with(BTN_MIDDLE, (f64::from(g.x) + 290.0, f64::from(g.y) + 108.0));
+    client.wait_for(|e| *e == Event::Edited("pasted middle".into()));
 
     // The toplevel goes away when the event loop ends.
     let comp = client.finish();

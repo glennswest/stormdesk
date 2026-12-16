@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::{OsStr, OsString};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +21,7 @@ use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::Display;
+pub use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::socket::ListeningSocketSource;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use tracing::warn;
@@ -184,6 +185,35 @@ impl Headless {
     pub fn run(&mut self) -> Result<(), HeadlessError> {
         loop {
             self.dispatch(Duration::from_secs(1))?;
+        }
+    }
+
+    /// The text of the clipboard (or the primary selection) a client holds: asks it, serving it
+    /// until it has written all of it or `limit` has passed (#69).
+    pub fn selection_text(
+        &mut self,
+        target: SelectionTarget,
+        limit: Duration,
+    ) -> Result<Option<String>, HeadlessError> {
+        let Some(mut reader) = self.comp.state.request_selection_text(target) else {
+            return Ok(None);
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = tx.send(reader.read_to_string(&mut text).map(|_| text));
+        });
+        let end = Instant::now() + limit;
+        loop {
+            match rx.try_recv() {
+                Ok(read) => return Ok(read.ok()),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(None),
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+            if Instant::now() >= end {
+                return Ok(None);
+            }
+            self.dispatch(Duration::from_millis(10))?;
         }
     }
 

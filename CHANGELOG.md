@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (clipboard)
+- **feat:** clipboard and primary selection (COMP-016, #69). The compositor offers wl_data_device
+  and primary selection to the client with keyboard focus. stormdesk-platform copies and pastes
+  through both: Ctrl+C/Ctrl+V and select-to-copy, middle-click-to-paste in Slint text fields.
+  A paste waits at most a second for the source.
+
 ### 2026-12-16 (Wayland without C, step one)
 - **feat:** `stormdesk-platform`, a Slint platform on the Rust Wayland client with no C libraries
   (ADR-0009, #65). Windows are xdg-shell toplevels drawn by Slint's software renderer into wl_shm

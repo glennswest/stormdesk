@@ -10,7 +10,8 @@
 //! - its size (configure), its scale (preferred buffer scale), and close requests;
 //! - pointer motion, buttons and scrolling;
 //! - keyboard focus, keys with repeat at the compositor's rate, and modifiers;
-//! - cursor shapes, where the compositor offers wp_cursor_shape_v1.
+//! - cursor shapes, where the compositor offers wp_cursor_shape_v1;
+//! - the clipboard and the primary selection, for copy and paste (`clipboard`).
 //!
 //! Screen readers see each window's accessible items on the AT-SPI bus, and can focus, press,
 //! change and expand them (`access`).
@@ -23,6 +24,7 @@
 #![cfg_attr(test, deny(unsafe_code))]
 
 mod access;
+mod clipboard;
 mod keys;
 mod window;
 
@@ -32,7 +34,7 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use slint::platform::{EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::platform::{Clipboard, EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{EventLoopError, LogicalPosition, PlatformError, SharedString};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
@@ -51,8 +53,9 @@ use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::xdg::window::{Window as XdgWindow, WindowConfigure, WindowHandler};
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
-    delegate_compositor, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
-    delegate_shm, delegate_xdg_shell, delegate_xdg_window, registry_handlers,
+    delegate_compositor, delegate_data_device, delegate_output, delegate_pointer,
+    delegate_primary_selection, delegate_registry, delegate_seat, delegate_shm, delegate_xdg_shell,
+    delegate_xdg_window, registry_handlers,
 };
 use tracing::{debug, warn};
 use wayland_client::globals::registry_queue_init;
@@ -94,6 +97,7 @@ pub(crate) struct Shared {
     pointer: RefCell<PointerFocus>,
     pub(crate) proxy: Proxy,
     next_window: std::cell::Cell<u64>,
+    clipboard: RefCell<clipboard::Clipboards>,
 }
 
 /// The pointer, and the surface it is over since which enter.
@@ -398,6 +402,20 @@ impl Platform for WaylandPlatform {
     fn duration_since_start(&self) -> Duration {
         self.start.elapsed()
     }
+
+    fn set_clipboard_text(&self, text: &str, clipboard: Clipboard) {
+        self.shared
+            .clipboard
+            .borrow_mut()
+            .set(&self.shared.qh, text, &clipboard);
+        if let Err(e) = self.conn.flush() {
+            warn!(%e, "copy");
+        }
+    }
+
+    fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
+        self.shared.clipboard.borrow().text(&self.conn, &clipboard)
+    }
 }
 
 /// How long the loop waits between frames while something animates.
@@ -453,6 +471,7 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         pointer: RefCell::new(PointerFocus::default()),
         proxy: proxy.clone(),
         next_window: std::cell::Cell::new(0),
+        clipboard: RefCell::new(clipboard::Clipboards::bind(&globals, &qh)),
     });
 
     let app = App {
@@ -565,6 +584,7 @@ impl SeatHandler for App {
     ) {
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = Some(seat.get_keyboard(qh, ()));
+            self.shared.clipboard.borrow_mut().add_seat(qh, &seat);
         }
         if capability == Capability::Pointer && self.shared.pointer.borrow().pointer.is_none() {
             match self.seat_state.get_pointer(qh, &seat) {
@@ -628,6 +648,9 @@ impl PointerHandler for App {
                 continue;
             };
             match e.kind {
+                PointerEventKind::Press { serial, .. } => {
+                    self.shared.clipboard.borrow_mut().input(serial);
+                }
                 PointerEventKind::Enter { serial } => {
                     let mut focus = self.shared.pointer.borrow_mut();
                     focus.surface = Some(e.surface.clone());
@@ -671,7 +694,10 @@ impl Dispatch<WlKeyboard, ()> for App {
                     Err(e) => warn!(%e, "the compositor's keymap"),
                 }
             }
-            wl_keyboard::Event::Enter { surface, .. } => {
+            wl_keyboard::Event::Enter {
+                surface, serial, ..
+            } => {
+                app.shared.clipboard.borrow_mut().input(serial);
                 if let Some(w) = app.shared.window_for(&surface) {
                     app.key_focus = Some(Rc::downgrade(&w));
                     w.dispatch(WindowEvent::WindowActiveChanged(true));
@@ -686,8 +712,13 @@ impl Dispatch<WlKeyboard, ()> for App {
                 }
                 app.key_focus = None;
             }
-            wl_keyboard::Event::Key { key, state, .. } => match state {
-                WEnum::Value(KeyState::Pressed) => app.key(key, true),
+            wl_keyboard::Event::Key {
+                key, state, serial, ..
+            } => match state {
+                WEnum::Value(KeyState::Pressed) => {
+                    app.shared.clipboard.borrow_mut().input(serial);
+                    app.key(key, true);
+                }
                 WEnum::Value(KeyState::Released) => app.key(key, false),
                 _ => {}
             },
@@ -732,6 +763,8 @@ delegate_pointer!(App);
 delegate_xdg_shell!(App);
 delegate_xdg_window!(App);
 delegate_registry!(App);
+delegate_data_device!(App);
+delegate_primary_selection!(App);
 
 #[cfg(test)]
 mod tests {
