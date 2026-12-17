@@ -1,7 +1,12 @@
 //! Design tokens (THEME-001). Single source of truth: Slint, GTK and Qt outputs are generated from
 //! these values, never written by hand.
+//!
+//! THEME-002: a light and a dark variant ([`LIGHT`], [`DARK`]), an accent chosen from eight
+//! presets ([`AccentPreset`]) or any custom colour ([`Accent::Custom`], fitted by
+//! [`fit_accent`]), and the WCAG 2.2 AA pairs every palette must meet ([`contrast_pairs`]).
 
 use std::fmt::Write as _;
+use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
@@ -13,6 +18,14 @@ impl Rgb {
 
     pub fn to_hex(self) -> String {
         format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
+    }
+
+    /// `self` mixed toward `other` by `num / den` (0 = `self`, 1 = `other`), per sRGB channel.
+    pub fn mix(self, other: Rgb, num: u16, den: u16) -> Rgb {
+        let d = u32::from(den.max(1));
+        let n = u32::from(num).min(d);
+        let ch = |a: u8, b: u8| ((u32::from(a) * (d - n) + u32::from(b) * n + d / 2) / d) as u8;
+        Rgb(ch(self.0, other.0), ch(self.1, other.1), ch(self.2, other.2))
     }
 
     /// WCAG 2.2 relative luminance.
@@ -62,7 +75,7 @@ pub const LIGHT: Palette = Palette {
     text_disabled: Rgb::hex(0x8f8f88),
     accent: Rgb::hex(0x2a6f62),
     accent_text: Rgb::hex(0xffffff),
-    success: Rgb::hex(0x2e7d32),
+    success: Rgb::hex(0x276b2b),
     warning: Rgb::hex(0x8a5a00),
     error: Rgb::hex(0xb3261e),
     focus_ring: Rgb::hex(0x2a6f62),
@@ -79,12 +92,296 @@ pub const DARK: Palette = Palette {
     text_secondary: Rgb::hex(0xb0b1ac),
     text_disabled: Rgb::hex(0x76776f),
     accent: Rgb::hex(0x5fbfa9),
-    accent_text: Rgb::hex(0x0e1a17),
+    accent_text: Rgb::hex(0x101113),
     success: Rgb::hex(0x7cc882),
     warning: Rgb::hex(0xe0b24f),
     error: Rgb::hex(0xf2867d),
     focus_ring: Rgb::hex(0x5fbfa9),
 };
+
+/// Light or dark variant (THEME-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    Light,
+    Dark,
+}
+
+impl Variant {
+    pub const ALL: [Variant; 2] = [Variant::Light, Variant::Dark];
+
+    /// The variant's palette with its default accent.
+    pub const fn base(self) -> Palette {
+        match self {
+            Variant::Light => LIGHT,
+            Variant::Dark => DARK,
+        }
+    }
+}
+
+/// The eight accent presets (THEME-002). Each has its own value for the light and the dark
+/// variant, chosen so every pair in [`contrast_pairs`] meets its minimum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccentPreset {
+    Teal,
+    Blue,
+    Indigo,
+    Violet,
+    Magenta,
+    Red,
+    Orange,
+    Green,
+}
+
+impl AccentPreset {
+    pub const ALL: [AccentPreset; 8] = [
+        AccentPreset::Teal,
+        AccentPreset::Blue,
+        AccentPreset::Indigo,
+        AccentPreset::Violet,
+        AccentPreset::Magenta,
+        AccentPreset::Red,
+        AccentPreset::Orange,
+        AccentPreset::Green,
+    ];
+
+    /// The default accent.
+    pub const DEFAULT: AccentPreset = AccentPreset::Teal;
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            AccentPreset::Teal => "teal",
+            AccentPreset::Blue => "blue",
+            AccentPreset::Indigo => "indigo",
+            AccentPreset::Violet => "violet",
+            AccentPreset::Magenta => "magenta",
+            AccentPreset::Red => "red",
+            AccentPreset::Orange => "orange",
+            AccentPreset::Green => "green",
+        }
+    }
+
+    /// The accent colour in `variant`.
+    pub const fn color(self, variant: Variant) -> Rgb {
+        let (light, dark) = match self {
+            AccentPreset::Teal => (0x2a6f62, 0x5fbfa9),
+            AccentPreset::Blue => (0x2f5fb3, 0x7aa7f0),
+            AccentPreset::Indigo => (0x4b4fb8, 0x9a9cf2),
+            AccentPreset::Violet => (0x7445a8, 0xc09ae8),
+            AccentPreset::Magenta => (0xa33a7a, 0xee8cc4),
+            AccentPreset::Red => (0xb03a2e, 0xf28b80),
+            AccentPreset::Orange => (0x9a4f00, 0xf0a050),
+            AccentPreset::Green => (0x2b7035, 0x7fcf88),
+        };
+        match variant {
+            Variant::Light => Rgb::hex(light),
+            Variant::Dark => Rgb::hex(dark),
+        }
+    }
+}
+
+/// The user's accent choice: a preset, or any colour (THEME-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accent {
+    Preset(AccentPreset),
+    Custom(Rgb),
+}
+
+impl Default for Accent {
+    fn default() -> Self {
+        Accent::Preset(AccentPreset::DEFAULT)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AccentParseError {
+    #[error("unknown accent {0:?}: expected a preset name or #rrggbb")]
+    Unknown(String),
+}
+
+impl FromStr for Accent {
+    type Err = AccentParseError;
+
+    /// A preset name (`"teal"`) or a custom colour (`"#3a7bd5"`).
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
+        if let Some(p) = AccentPreset::ALL.into_iter().find(|p| p.name() == s) {
+            return Ok(Accent::Preset(p));
+        }
+        let bad = || AccentParseError::Unknown(s.to_owned());
+        let hex = s.strip_prefix('#').ok_or_else(bad)?;
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(bad());
+        }
+        let v = u32::from_str_radix(hex, 16).map_err(|_| bad())?;
+        Ok(Accent::Custom(Rgb::hex(v)))
+    }
+}
+
+impl std::fmt::Display for Accent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Accent::Preset(p) => f.write_str(p.name()),
+            Accent::Custom(c) => f.write_str(&c.to_hex()),
+        }
+    }
+}
+
+/// The palette for `variant` with `accent` applied. The focus ring follows the accent. A custom
+/// accent is fitted to the variant by [`fit_accent`], so the result always meets
+/// [`contrast_pairs`].
+pub fn palette(variant: Variant, accent: Accent) -> Palette {
+    let mut p = variant.base();
+    let a = match accent {
+        Accent::Preset(preset) => preset.color(variant),
+        Accent::Custom(c) => fit_accent(variant, c),
+    };
+    p.accent = a;
+    p.focus_ring = a;
+    p
+}
+
+/// Adjust a custom accent to `variant`: unchanged when it already meets every accent pair of
+/// [`contrast_pairs`], else mixed toward black (light variant) or white (dark variant) in the
+/// smallest step that does. Black and white meet them, so this always ends.
+pub fn fit_accent(variant: Variant, color: Rgb) -> Rgb {
+    let target = match variant {
+        Variant::Light => Rgb(0, 0, 0),
+        Variant::Dark => Rgb(255, 255, 255),
+    };
+    let base = variant.base();
+    for step in 0..=255u16 {
+        let c = color.mix(target, step, 255);
+        let mut p = base;
+        p.accent = c;
+        p.focus_ring = c;
+        if contrast_failures(&p).is_empty() {
+            return c;
+        }
+    }
+    target
+}
+
+/// One text/background (or indicator/background) pair and the WCAG 2.2 AA minimum it must meet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContrastPair {
+    pub what: &'static str,
+    pub surface: usize,
+    pub fg: Rgb,
+    pub bg: Rgb,
+    pub min: f64,
+}
+
+impl ContrastPair {
+    pub fn ratio(&self) -> f64 {
+        self.fg.contrast(self.bg)
+    }
+}
+
+/// Every pair a palette is used in, with its minimum (THEME-002):
+/// - primary and secondary text on surfaces 0–3: 4.5 (SC 1.4.3, normal text);
+/// - accent, success, warning and error, used as text on surfaces 0–2: 4.5;
+/// - accent-text on accent: 4.5;
+/// - the focus ring on surfaces 0–3: 3 (SC 1.4.11, non-text contrast).
+///
+/// Surface 3 is the pressed/hovered control level and carries only primary and secondary text.
+/// Disabled text is exempt (SC 1.4.3 excludes inactive components). `surface` is the surface
+/// level, or `usize::MAX` for accent-text on accent.
+pub fn contrast_pairs(p: &Palette) -> Vec<ContrastPair> {
+    let mut v = Vec::new();
+    for (i, bg) in p.surface.iter().copied().enumerate() {
+        let mut add = |what, fg, min| {
+            v.push(ContrastPair {
+                what,
+                surface: i,
+                fg,
+                bg,
+                min,
+            });
+        };
+        add("text-primary", p.text_primary, 4.5);
+        add("text-secondary", p.text_secondary, 4.5);
+        add("focus-ring", p.focus_ring, 3.0);
+        if i < 3 {
+            add("accent", p.accent, 4.5);
+            add("success", p.success, 4.5);
+            add("warning", p.warning, 4.5);
+            add("error", p.error, 4.5);
+        }
+    }
+    v.push(ContrastPair {
+        what: "accent-text on accent",
+        surface: usize::MAX,
+        fg: p.accent_text,
+        bg: p.accent,
+        min: 4.5,
+    });
+    v
+}
+
+/// The pairs of [`contrast_pairs`] that miss their minimum.
+pub fn contrast_failures(p: &Palette) -> Vec<ContrastPair> {
+    contrast_pairs(p)
+        .into_iter()
+        .filter(|c| c.ratio() < c.min)
+        .collect()
+}
+
+/// An elevation shadow (THEME-001): a black drop shadow `offset_y` px down, `blur` px wide, at
+/// `alpha` opacity (0–255). Level 0 is flat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shadow {
+    pub offset_y: u32,
+    pub blur: u32,
+    pub alpha: u8,
+}
+
+/// Elevation levels 0–3 on the light variant.
+pub const ELEVATION_LIGHT: [Shadow; 4] = [
+    Shadow {
+        offset_y: 0,
+        blur: 0,
+        alpha: 0,
+    },
+    Shadow {
+        offset_y: 1,
+        blur: 3,
+        alpha: 0x29,
+    },
+    Shadow {
+        offset_y: 3,
+        blur: 8,
+        alpha: 0x2e,
+    },
+    Shadow {
+        offset_y: 8,
+        blur: 24,
+        alpha: 0x38,
+    },
+];
+
+/// Elevation levels 0–3 on the dark variant: darker, since dark surfaces show less of a shadow.
+pub const ELEVATION_DARK: [Shadow; 4] = [
+    Shadow {
+        offset_y: 0,
+        blur: 0,
+        alpha: 0,
+    },
+    Shadow {
+        offset_y: 1,
+        blur: 3,
+        alpha: 0x66,
+    },
+    Shadow {
+        offset_y: 3,
+        blur: 8,
+        alpha: 0x73,
+    },
+    Shadow {
+        offset_y: 8,
+        blur: 24,
+        alpha: 0x8c,
+    },
+];
 
 pub const SPACING: [u32; 7] = [2, 4, 8, 12, 16, 24, 32];
 pub const RADII: [u32; 3] = [4, 6, 10];
@@ -151,6 +448,26 @@ pub fn slint_tokens() -> String {
     for (i, v) in MOTION_MS.iter().enumerate() {
         let _ = writeln!(s, "    out property <duration> motion-{i}: {v}ms;");
     }
+    for (i, (l, d)) in ELEVATION_LIGHT.iter().zip(ELEVATION_DARK.iter()).enumerate() {
+        let _ = writeln!(
+            s,
+            "    out property <length> shadow-offset-{i}: dark ? {}px : {}px;",
+            d.offset_y,
+            l.offset_y
+        );
+        let _ = writeln!(
+            s,
+            "    out property <length> shadow-blur-{i}: dark ? {}px : {}px;",
+            d.blur,
+            l.blur
+        );
+        let _ = writeln!(
+            s,
+            "    out property <color> shadow-color-{i}: dark ? #000000{:02x} : #000000{:02x};",
+            d.alpha,
+            l.alpha
+        );
+    }
     let _ = writeln!(
         s,
         "    out property <length> panel-height: {PANEL_HEIGHT}px;"
@@ -186,31 +503,153 @@ pub fn gtk_colors(p: &Palette) -> String {
 mod tests {
     use super::*;
 
-    /// THEME-002: every text/background pair we use meets WCAG AA (4.5:1 normal text,
-    /// 3:1 for focus indicators against the surfaces they sit on).
+    fn assert_meets(name: &str, p: &Palette) {
+        let mut msg = String::new();
+        for c in contrast_failures(p) {
+            let (what, surface, ratio, min) = (c.what, c.surface, c.ratio(), c.min);
+            msg.push_str(&format!("; {what} on surface-{surface}: {ratio:.2} < {min}"));
+        }
+        assert!(msg.is_empty(), "{name}{msg}");
+    }
+
+    /// THEME-002: both variants, as shipped, meet WCAG 2.2 AA on every pair.
     #[test]
     fn theme_002_contrast() {
-        for (name, p) in [("light", LIGHT), ("dark", DARK)] {
-            for (i, bg) in p.surface.iter().enumerate().take(3) {
-                for (role, fg, min) in [
-                    ("primary", p.text_primary, 4.5),
-                    ("secondary", p.text_secondary, 4.5),
-                    ("focus", p.focus_ring, 3.0),
-                ] {
-                    let c = fg.contrast(*bg);
-                    assert!(c >= min, "{name} {role} on surface-{i}: {c:.2} < {min}");
+        assert_meets("light", &LIGHT);
+        assert_meets("dark", &DARK);
+        // The variants' own accents are the default preset's.
+        for v in Variant::ALL {
+            assert_eq!(palette(v, Accent::default()).accent, v.base().accent);
+        }
+    }
+
+    /// THEME-002: every one of the eight presets, in both variants, meets every pair unchanged.
+    #[test]
+    fn theme_002_presets_contrast() {
+        assert_eq!(AccentPreset::ALL.len(), 8);
+        for preset in AccentPreset::ALL {
+            for v in Variant::ALL {
+                let p = palette(v, Accent::Preset(preset));
+                assert_eq!(p.accent, preset.color(v));
+                assert_eq!(p.focus_ring, p.accent);
+                assert_meets(&format!("{v:?} {}", preset.name()), &p);
+                // A preset is already fitted: fitting leaves it as it is.
+                assert_eq!(fit_accent(v, preset.color(v)), preset.color(v));
+            }
+        }
+    }
+
+    /// THEME-002: the presets are eight distinct colours in each variant.
+    #[test]
+    fn theme_002_presets_distinct() {
+        for v in Variant::ALL {
+            for (i, a) in AccentPreset::ALL.iter().enumerate() {
+                for b in &AccentPreset::ALL[i + 1..] {
+                    assert_ne!(a.color(v), b.color(v), "{v:?} {a:?} = {b:?}");
+                    assert_ne!(a.name(), b.name());
                 }
             }
-            let c = p.accent_text.contrast(p.accent);
-            assert!(c >= 4.5, "{name} accent-text on accent: {c:.2}");
+        }
+    }
+
+    /// THEME-002: any custom accent, after fitting, meets every pair in both variants. Sweeps the
+    /// RGB cube in steps of 17 (16^3 colours, black and white included).
+    #[test]
+    fn theme_002_custom_contrast() {
+        for r in (0..=255u8).step_by(17) {
+            for g in (0..=255u8).step_by(17) {
+                for b in (0..=255u8).step_by(17) {
+                    for v in Variant::ALL {
+                        let p = palette(v, Accent::Custom(Rgb(r, g, b)));
+                        assert_meets(&format!("{v:?} custom {}", Rgb(r, g, b).to_hex()), &p);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A custom accent that already meets the pairs is used as chosen; one that does not is
+    /// darkened (light) or lightened (dark), keeping its hue's direction.
+    #[test]
+    fn theme_002_custom_fitting() {
+        let ok = AccentPreset::Blue.color(Variant::Light);
+        assert_eq!(fit_accent(Variant::Light, ok), ok);
+        let pale = Rgb::hex(0xffd0d0);
+        let fitted = fit_accent(Variant::Light, pale);
+        assert!(fitted.luminance() < pale.luminance());
+        assert!(fitted.0 > fitted.2, "still reddish: {}", fitted.to_hex());
+        let deep = Rgb::hex(0x200060);
+        let fitted = fit_accent(Variant::Dark, deep);
+        assert!(fitted.luminance() > deep.luminance());
+        assert!(fitted.2 > fitted.1, "still bluish: {}", fitted.to_hex());
+    }
+
+    #[test]
+    fn accent_parse_and_display() {
+        for preset in AccentPreset::ALL {
+            let a: Accent = preset.name().parse().unwrap();
+            assert_eq!(a, Accent::Preset(preset));
+            assert_eq!(a.to_string(), preset.name());
+        }
+        let a: Accent = "#3A7bd5".parse().unwrap();
+        assert_eq!(a, Accent::Custom(Rgb::hex(0x3a7bd5)));
+        assert_eq!(a.to_string(), "#3a7bd5");
+        for bad in ["", "tea", "#12345", "#1234567", "3a7bd5", "#3a7bdz"] {
+            assert!(bad.parse::<Accent>().is_err(), "{bad:?} parsed");
+        }
+        assert_eq!(Accent::default(), Accent::Preset(AccentPreset::Teal));
+    }
+
+    #[test]
+    fn mix_ends() {
+        let a = Rgb::hex(0x204080);
+        assert_eq!(a.mix(Rgb(255, 255, 255), 0, 255), a);
+        assert_eq!(a.mix(Rgb(255, 255, 255), 255, 255), Rgb(255, 255, 255));
+        assert_eq!(Rgb(0, 0, 0).mix(Rgb(255, 255, 255), 1, 2), Rgb(128, 128, 128));
+    }
+
+    /// THEME-001: the token set is complete, in the spec's values.
+    #[test]
+    fn theme_001_tokens() {
+        assert_eq!(SPACING, [2, 4, 8, 12, 16, 24, 32]);
+        assert_eq!(RADII, [4, 6, 10]);
+        assert_eq!(TYPE_SCALE, [11, 13, 15, 20, 28]);
+        assert_eq!(MOTION_MS, [100, 150, 200, 250]);
+        for e in [ELEVATION_LIGHT, ELEVATION_DARK] {
+            assert_eq!((e[0].offset_y, e[0].blur, e[0].alpha), (0, 0, 0));
+            for w in e.windows(2) {
+                assert!(w[1].offset_y > w[0].offset_y && w[1].blur > w[0].blur);
+                assert!(w[1].alpha > w[0].alpha);
+            }
         }
     }
 
     #[test]
     fn slint_tokens_has_no_gaps() {
         let s = slint_tokens();
-        assert!(s.contains("surface-3"));
-        assert!(s.contains("motion-3"));
+        for name in [
+            "surface-0",
+            "surface-3",
+            "text-primary",
+            "text-secondary",
+            "text-disabled",
+            "accent",
+            "accent-text",
+            "success",
+            "warning",
+            "error",
+            "focus-ring",
+            "space-6",
+            "radius-2",
+            "font-4",
+            "motion-3",
+            "shadow-offset-3",
+            "shadow-blur-3",
+            "shadow-color-3",
+        ] {
+            assert!(s.contains(&format!(" {name}:")), "missing {name}");
+        }
+        assert!(s.contains("shadow-color-1: dark ? #00000066 : #00000029;"));
         assert!(s.ends_with("}\n"));
     }
 }
