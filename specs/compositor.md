@@ -37,6 +37,12 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-019 | MUST | M1 | Scales: every surface is told the output's scale, fractional ones included (fractional-scale-v1), and is shown at its logical size through a viewport; a client draws scale × logical pixels. Touch: the seat has a touch device, and a tap reaches the surface under it as a press and release. (#72) |
 | COMP-020 | MUST | M1 | Cursors and drag-and-drop: a client sets the pointer's cursor by name (cursor-shape-v1) or as an image surface. A drag (wl_data_device) carries text and file lists from one client's surface to another's, which may accept a copy, a move or a link; the source hears which. (#73) On a compositor without cursor-shape-v1, stormdesk's windows show named cursors from the user's cursor theme, or a plain arrow of their own where the theme has none. (#76) |
 
+## Client errors
+A client request that the protocol makes an error is answered with that error for that client;
+it never stops the compositor. Smithay 0.7.0 panics on two (#59): a `wl_shm_pool.resize` to 0 or
+less, and a `wl_subsurface.place_above`/`place_below` naming the subsurface itself. The compositor
+answers those with `wl_shm.invalid_fd` and `wl_subsurface.bad_surface` before Smithay sees them.
+
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
 output under the pointer.

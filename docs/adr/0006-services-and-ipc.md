@@ -10,7 +10,9 @@ Status: Accepted
 - Shell↔compositor features not covered by Wayland protocols use a Unix socket at
   `$XDG_RUNTIME_DIR/stormdesk/compositor.sock`, length-prefixed postcard frames, types in
   `stormdesk-proto::ipc`, with a `Hello { proto_version }` handshake. Peer credentials are checked;
-  only processes the compositor launched may connect.
+  only processes the compositor launched may connect. After the handshake the compositor sends the
+  window list's feed (every toplevel and the focused one) whenever it changes, and the shell sends the
+  window list's requests (activate, minimize, close); `PROTO_VERSION` 2.
 
 ## Consequences
 - Third-party tools work through standard interfaces; private IPC can change freely between releases.
