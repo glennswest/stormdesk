@@ -83,10 +83,11 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done (2026-12-17): #7 multi-output (COMP-002, COMP-015): outputs added and removed while
   running, arrangement files (user, administrator, side by side), pointer across shared edges,
   windows between outputs and back on after changes, per-output usable area and scale, the
-  panel at its output's scale on the primary. Next: #67 (a panel per output) and #43 (Displays
-  page writing `displays.toml`).
+  panel at its output's scale on the primary.
 - Done (2026-12-17): #37 theme tokens (THEME-001, THEME-002): eight accent presets, custom accent
   fitting, elevation shadows, WCAG pair test. Selecting an accent waits for the Appearance page.
+- Done (2026-12-17): #67 a panel per output (PANEL-010); #43 Displays page (SET-006) over
+  wlr-output-management, writing `displays.toml`, which the compositor reads again on change.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

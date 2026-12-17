@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (a panel per monitor, Displays page)
+- **feat:** a panel on every output (PANEL-010, #67), sized to it and drawn at its scale; one is
+  added when an output appears and removed when it goes.
+- **feat:** the Displays page (SET-006, #43): monitors drawn to scale and dragged into place
+  (snapped edge to edge, the desktop kept in one piece), with a mode, refresh rate and scale each
+  and a primary. Apply tries it out; it is reverted after 15 s unless kept. Keeping saves it for
+  that set of monitors in `~/.config/stormdesk/displays.toml`; a new primary takes effect then.
+- **feat:** the compositor offers wlr-output-management (version 3): each monitor's identity,
+  modes, mode, position and scale, and applying a configuration of them (COMP-015, #43). It reads
+  the arrangement files again when they change. Modes carry refresh rates; arrangements may save
+  one (`refresh`, millihertz).
+- **refactor:** the arrangements file format moved to `stormdesk-proto::displays`, shared by the
+  compositor and the settings app.
+
 ### 2026-12-17 (theme tokens and contrast)
 - **feat:** accent presets and custom accents (THEME-002, #37). `stormdesk-theme` has eight
   accent presets (teal, the default, blue, indigo, violet, magenta, red, orange, green), each with
