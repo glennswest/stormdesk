@@ -1,7 +1,7 @@
 // Settings app (specs/settings.md). Pages are listed in SET-001; keys come from the typed schema.
 
 import { Tokens } from "tokens.slint";
-import { Button, ComboBox, ListView } from "std-widgets.slint";
+import { Button, ComboBox } from "widgets.slint";
 
 export struct KeyRow {
     id: string,
@@ -41,6 +41,13 @@ export component SettingsWindow inherits Window {
     // Where the monitor canvas is in the window, for tests that drag monitors on it.
     out property <length> canvas-x: canvas.absolute-position.x;
     out property <length> canvas-y: canvas.absolute-position.y;
+    // Where the Apply button and the scale choice are, for tests that press them.
+    out property <length> apply-x: apply.absolute-position.x;
+    out property <length> apply-y: apply.absolute-position.y;
+    out property <length> scale-x: scale-box.absolute-position.x;
+    out property <length> scale-y: scale-box.absolute-position.y;
+    out property <length> scale-height: scale-box.height;
+    out property <length> scale-item-height: scale-box.item-height;
     callback monitor-selected(int);
     // A monitor dropped with its top left at (x, y) on the canvas.
     callback monitor-dropped(int, length, length);
@@ -63,8 +70,10 @@ export component SettingsWindow inherits Window {
         Rectangle {
             width: 220px;
             background: Tokens.surface-2;
-            ListView {
+            Flickable {
+                content-height: root.pages.length * Tokens.panel-height;
                 for page[i] in root.pages: Rectangle {
+                    y: i * Tokens.panel-height;
                     height: Tokens.panel-height;
                     background: i == root.current-page ? Tokens.surface-3 : transparent;
                     Text {
@@ -171,7 +180,7 @@ export component SettingsWindow inherits Window {
                 HorizontalLayout {
                     spacing: Tokens.space-4;
                     Text { text: "Scale"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
-                    ComboBox {
+                    scale-box := ComboBox {
                         model: root.scales;
                         current-index: root.scale-index;
                         selected => { root.scale-chosen(self.current-index); }
@@ -184,7 +193,7 @@ export component SettingsWindow inherits Window {
                         enabled: !root.selected-primary;
                         clicked => { root.make-primary(); }
                     }
-                    Button {
+                    apply := Button {
                         text: "Apply";
                         enabled: root.can-apply;
                         clicked => { root.apply-displays(); }

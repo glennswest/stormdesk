@@ -394,6 +394,18 @@ pub const MOTION_MS: [u32; 4] = [100, 150, 200, 250];
 pub const PANEL_HEIGHT: u32 = 40;
 pub const FONT_FAMILY: &str = "Inter, Noto Sans, sans-serif";
 
+/// THEME-003: the widgets shell and settings use in place of a toolkit style, drawn only from
+/// [`slint_tokens`]. They import `tokens.slint` from the same directory.
+pub const SLINT_WIDGETS: &str = include_str!("../ui/widgets.slint");
+
+/// Write `tokens.slint` and `widgets.slint` into `dir`, for a build script to put on Slint's
+/// include path.
+pub fn write_slint_theme(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("tokens.slint"), slint_tokens())?;
+    std::fs::write(dir.join("widgets.slint"), SLINT_WIDGETS)
+}
+
 /// THEME-003: generate the Slint `Tokens` global. Shell and settings build scripts write this to
 /// `OUT_DIR/tokens.slint` and import it; `.slint` files must not contain literal colours.
 pub fn slint_tokens() -> String {
@@ -485,22 +497,88 @@ pub fn slint_tokens() -> String {
     s
 }
 
-/// THEME-004: GTK colour definitions for third-party apps (`@define-color` lines).
+/// THEME-004: the first line of every file written from the tokens for other toolkits. A writer
+/// replaces only a file that is absent or starts with this line, never one the user wrote.
+pub const EXPORT_MARKER: &str = "Written by stormdesk from its theme tokens; edits are replaced.";
+
+/// THEME-004: GTK colour definitions for third-party apps, as a `gtk.css` for GTK 3 and 4: the
+/// named colours of the newer style (`accent_bg_color`, `window_bg_color`, …) and of the older
+/// one (`theme_bg_color`, `theme_selected_bg_color`, …), all from the palette.
 pub fn gtk_colors(p: &Palette) -> String {
+    let named = [
+        ("accent_color", p.accent),
+        ("accent_bg_color", p.accent),
+        ("accent_fg_color", p.accent_text),
+        ("window_bg_color", p.surface[0]),
+        ("window_fg_color", p.text_primary),
+        ("view_bg_color", p.surface[1]),
+        ("view_fg_color", p.text_primary),
+        ("headerbar_bg_color", p.surface[2]),
+        ("headerbar_fg_color", p.text_primary),
+        ("card_bg_color", p.surface[1]),
+        ("card_fg_color", p.text_primary),
+        ("popover_bg_color", p.surface[1]),
+        ("popover_fg_color", p.text_primary),
+        ("dialog_bg_color", p.surface[1]),
+        ("dialog_fg_color", p.text_primary),
+        ("error_color", p.error),
+        ("warning_color", p.warning),
+        ("success_color", p.success),
+        ("theme_bg_color", p.surface[0]),
+        ("theme_fg_color", p.text_primary),
+        ("theme_base_color", p.surface[1]),
+        ("theme_text_color", p.text_primary),
+        ("theme_selected_bg_color", p.accent),
+        ("theme_selected_fg_color", p.accent_text),
+        ("insensitive_fg_color", p.text_disabled),
+        ("borders", p.surface[3]),
+    ];
+    let mut s = format!("/* {EXPORT_MARKER} */\n");
+    for (name, c) in named {
+        s.push_str(&format!("@define-color {name} {};\n", c.to_hex()));
+    }
+    s
+}
+
+/// THEME-004: a Qt palette, as the `[ColorScheme]` file Qt platform themes load: for the active,
+/// disabled and inactive groups, a colour per palette role in the order of Qt's `ColorRole`
+/// enumeration (window text, button, light, midlight, dark, mid, text, bright text, button text,
+/// base, window, shadow, highlight, highlighted text, link, visited link, alternate base, no role,
+/// tooltip base, tooltip text, placeholder text, accent), each `#aarrggbb`.
+pub fn qt_colors(p: &Palette) -> String {
+    let roles = |text: Rgb, secondary: Rgb| {
+        [
+            text,                                 // window text
+            p.surface[2],                         // button
+            p.surface[1],                         // light
+            p.surface[1].mix(p.surface[2], 1, 2), // midlight
+            p.surface[3],                         // dark
+            p.surface[3].mix(p.surface[2], 1, 2), // mid
+            text,                                 // text
+            p.accent_text,                        // bright text
+            text,                                 // button text
+            p.surface[1],                         // base
+            p.surface[0],                         // window
+            Rgb(0, 0, 0),                         // shadow
+            p.accent,                             // highlight
+            p.accent_text,                        // highlighted text
+            p.accent,                             // link
+            p.accent.mix(p.text_secondary, 1, 2), // visited link
+            p.surface[0],                         // alternate base
+            p.surface[0],                         // no role
+            p.surface[1],                         // tooltip base
+            text,                                 // tooltip text
+            secondary,                            // placeholder text
+            p.accent,                             // accent
+        ]
+        .map(|c| format!("#ff{}", &c.to_hex()[1..]))
+        .join(", ")
+    };
+    let active = roles(p.text_primary, p.text_secondary);
+    let disabled = roles(p.text_disabled, p.text_disabled);
     format!(
-        "@define-color accent_bg_color {};\n@define-color accent_fg_color {};\n\
-         @define-color window_bg_color {};\n@define-color window_fg_color {};\n\
-         @define-color view_bg_color {};\n@define-color headerbar_bg_color {};\n\
-         @define-color error_color {};\n@define-color warning_color {};\n@define-color success_color {};\n",
-        p.accent.to_hex(),
-        p.accent_text.to_hex(),
-        p.surface[0].to_hex(),
-        p.text_primary.to_hex(),
-        p.surface[1].to_hex(),
-        p.surface[2].to_hex(),
-        p.error.to_hex(),
-        p.warning.to_hex(),
-        p.success.to_hex(),
+        "# {EXPORT_MARKER}\n[ColorScheme]\nactive_colors={active}\n\
+         disabled_colors={disabled}\ninactive_colors={active}\n"
     )
 }
 
@@ -661,5 +739,37 @@ mod tests {
         }
         assert!(s.contains("shadow-color-1: dark ? #00000066 : #00000029;"));
         assert!(s.ends_with("}\n"));
+    }
+
+    #[test]
+    fn theme_004_exports_follow_the_palette() {
+        for v in Variant::ALL {
+            let p = v.base();
+            let gtk = gtk_colors(&p);
+            assert!(
+                gtk.lines()
+                    .next()
+                    .is_some_and(|l| l.contains(EXPORT_MARKER))
+            );
+            assert!(gtk.contains(&format!(
+                "@define-color window_bg_color {};",
+                p.surface[0].to_hex()
+            )));
+            assert!(gtk.contains(&format!(
+                "@define-color theme_selected_bg_color {};",
+                p.accent.to_hex()
+            )));
+            let qt = qt_colors(&p);
+            assert!(qt.lines().next().is_some_and(|l| l.contains(EXPORT_MARKER)));
+            for group in ["active_colors=", "disabled_colors=", "inactive_colors="] {
+                let line = qt.lines().find(|l| l.starts_with(group)).unwrap();
+                let colours: Vec<&str> = line[group.len()..].split(", ").collect();
+                assert_eq!(colours.len(), 22, "{group}");
+                assert!(colours.iter().all(|c| c.len() == 9 && c.starts_with("#ff")));
+                // Window is role 10, highlight role 12.
+                assert_eq!(colours[10], format!("#ff{}", &p.surface[0].to_hex()[1..]));
+                assert_eq!(colours[12], format!("#ff{}", &p.accent.to_hex()[1..]));
+            }
+        }
     }
 }

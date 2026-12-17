@@ -1,0 +1,162 @@
+// stormdesk's widgets (THEME-003): drawn only from the theme's tokens, in place of a toolkit
+// style. Shell and settings import these, never the toolkit's own widgets.
+
+import { Tokens } from "tokens.slint";
+
+// A push button. `primary` marks the one action a dialog leads with.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked();
+
+    min-width: max(72px, label.preferred-width + 2 * Tokens.space-4);
+    min-height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-1;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Tokens.focus-ring : (root.primary ? Tokens.accent : Tokens.surface-3);
+    background: !root.enabled ? Tokens.surface-2
+        : root.primary ? (touch.pressed ? Tokens.accent.darker(0.2) : touch.has-hover ? Tokens.accent.brighter(0.1) : Tokens.accent)
+        : (touch.pressed ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2.darker(0.05) : Tokens.surface-2);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    label := Text {
+        text: root.text;
+        color: !root.enabled ? Tokens.text-disabled : root.primary ? Tokens.accent-text : Tokens.text-primary;
+        font-size: Tokens.font-1;
+        font-family: Tokens.font-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+}
+
+// A choice among strings, shown in a list under it when opened. `selected` gives the index
+// chosen by pointer or keyboard (Up and Down step through, Space or Enter opens).
+export component ComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in property <bool> enabled: true;
+    out property <string> current-value: root.model[root.current-index];
+    // Each choice's height in the open list.
+    out property <length> item-height: 32px;
+    callback selected(int);
+
+    min-width: 160px;
+    min-height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-1;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.surface-3;
+    background: touch.has-hover ? Tokens.surface-2.darker(0.05) : Tokens.surface-1;
+    accessible-role: combobox;
+    accessible-value: root.current-value;
+    accessible-enabled: root.enabled;
+
+    function choose(i: int) {
+        if i >= 0 && i < root.model.length && i != root.current-index {
+            root.current-index = i;
+            root.selected(i);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Tokens.space-3;
+        padding-right: Tokens.space-3;
+        spacing: Tokens.space-2;
+        Text {
+            text: root.current-value;
+            color: root.enabled ? Tokens.text-primary : Tokens.text-disabled;
+            font-size: Tokens.font-1;
+            font-family: Tokens.font-family;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        // The open-list mark: a small downward triangle.
+        Path {
+            width: 10px;
+            height: 6px;
+            y: (root.height - self.height) / 2;
+            commands: "M 0 0 L 10 0 L 5 6 Z";
+            fill: Tokens.text-secondary;
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow {
+                root.choose(root.current-index - 1);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.choose(root.current-index + 1);
+                return accept;
+            }
+            if e.text == " " || e.text == "\n" {
+                popup.show();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            focus.focus();
+            popup.show();
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: root.width;
+        Rectangle {
+            background: Tokens.surface-1;
+            border-width: 1px;
+            border-color: Tokens.surface-3;
+            border-radius: Tokens.radius-1;
+            VerticalLayout {
+                for value[i] in root.model: Rectangle {
+                    height: root.item-height;
+                    background: i == root.current-index ? Tokens.surface-3 : item.has-hover ? Tokens.surface-2 : transparent;
+                    Text {
+                        x: Tokens.space-3;
+                        text: value;
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        font-family: Tokens.font-family;
+                        vertical-alignment: center;
+                    }
+                    item := TouchArea {
+                        clicked => { root.choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}

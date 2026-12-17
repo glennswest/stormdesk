@@ -140,6 +140,7 @@ mod tests {
 
     use slint::{ComponentHandle, Model, Timer, TimerMode};
     use stormdesk_compositor::arrangement::{Monitor, Source};
+    use stormdesk_compositor::decoration::TITLE_BAR;
     use stormdesk_compositor::headless::Headless;
     use stormdesk_compositor::policy::Rect;
     use stormdesk_proto::displays::ArrangementFile;
@@ -148,6 +149,8 @@ mod tests {
     use super::*;
 
     const BTN_LEFT: u32 = 0x110;
+    /// How many scales the scale list offers.
+    const SCALE_CHOICES: f32 = stormdesk_model::displays::SCALES.len() as f32;
     const LIMIT: Duration = Duration::from_secs(20);
 
     /// What the Displays page shows, as the test sees it.
@@ -158,12 +161,15 @@ mod tests {
         boxes: Vec<(f32, f32, f32, f32)>,
         confirming: bool,
         can_apply: bool,
+        /// The Apply button's top left.
+        apply: (f32, f32),
+        /// The scale choice: top left, height, and the height of each choice in its list.
+        scale: (f32, f32, f32, f32),
     }
 
     /// Buttons the test presses through their callbacks.
     #[derive(Debug, Clone, Copy)]
     enum Press {
-        Apply,
         Keep,
         Primary,
     }
@@ -223,7 +229,6 @@ mod tests {
                 }
                 for p in press_rx.try_iter() {
                     match p {
-                        Press::Apply => w.invoke_apply_displays(),
                         Press::Keep => w.invoke_keep_displays(),
                         Press::Primary => w.invoke_make_primary(),
                     }
@@ -237,6 +242,13 @@ mod tests {
                         .collect(),
                     confirming: w.get_confirming(),
                     can_apply: w.get_can_apply(),
+                    apply: (w.get_apply_x(), w.get_apply_y()),
+                    scale: (
+                        w.get_scale_x(),
+                        w.get_scale_y(),
+                        w.get_scale_height(),
+                        w.get_scale_item_height(),
+                    ),
                 };
                 if last_snap.as_ref() != Some(&snap) {
                     last_snap = Some(snap.clone());
@@ -278,9 +290,9 @@ mod tests {
             .unwrap();
         assert_eq!(w.title.as_deref(), Some("Settings"), "the window's title");
 
-        // The sidebar's rows are a panel height (40 px) tall: the second row is "Panel". Our
-        // compositor draws no decorations, so the window has its own frame: a 4 px border and a
-        // 24 px title bar above the content (#71).
+        // The sidebar's rows are a panel height (40 px) tall: the second row is "Panel". The
+        // compositor draws the window's title bar above its content (COMP-003).
+        assert!(w.decorated, "the compositor decorates the window");
         let wait_page = |comp: &mut Headless, want: i32| {
             let end = Instant::now() + LIMIT;
             loop {
@@ -293,8 +305,8 @@ mod tests {
         };
         wait_page(&mut comp, 0);
         let row = (
-            f64::from(w.geometry.x) + 4.0 + 100.0,
-            f64::from(w.geometry.y) + 28.0 + 60.0,
+            f64::from(w.geometry.x) + 100.0,
+            f64::from(w.geometry.y + TITLE_BAR) + 60.0,
         );
         comp.state_mut().pointer_motion(row, 10);
         comp.state_mut().pointer_button(BTN_LEFT, true, 20);
@@ -302,10 +314,7 @@ mod tests {
         wait_page(&mut comp, 1);
 
         // SET-006: the Displays page (the third row) shows both monitors, side by side.
-        let origin = (
-            f64::from(w.geometry.x) + 4.0,
-            f64::from(w.geometry.y) + 28.0,
-        );
+        let origin = (f64::from(w.geometry.x), f64::from(w.geometry.y + TITLE_BAR));
         let click = |comp: &mut Headless, at: (f64, f64), t: u32| {
             comp.state_mut().pointer_motion(at, t);
             comp.state_mut().pointer_button(BTN_LEFT, true, t + 1);
@@ -375,8 +384,16 @@ mod tests {
             (below.boxes[1].1 - (below.boxes[0].1 + below.boxes[0].3)).abs() < 1.0,
             "{below:?}"
         );
+        // The Apply button (THEME-003's widget), pressed with the pointer.
+        let press_apply = |comp: &mut Headless, s: &Snap, t: u32| {
+            let at = (
+                origin.0 + f64::from(s.apply.0) + 20.0,
+                origin.1 + f64::from(s.apply.1) + 10.0,
+            );
+            click(comp, at, t);
+        };
         // Applied: the compositor moves it; not kept, it is put back when the time runs out.
-        press_tx.send(Press::Apply).unwrap();
+        press_apply(&mut comp, &below, 1000);
         wait_output(&mut comp, (Rect::new(0, 1080, 2560, 1440), false));
         wait_snap(&mut comp, "the keep-or-revert dialog", &|s| s.confirming);
         wait_output(&mut comp, side_by_side);
@@ -384,14 +401,39 @@ mod tests {
         assert_eq!(back.boxes, snap.boxes);
         assert!(!user_file.exists(), "nothing saved without keeping");
 
-        // Again, made primary too, and kept: saved for these monitors and used.
+        // Again, at 200 % (chosen from the scale list with the pointer), made primary too, and
+        // kept: saved for these monitors and used.
         drag_below(&mut comp, &back);
-        wait_snap(&mut comp, "DP-1 below again", &|s| s.can_apply);
+        let s = wait_snap(&mut comp, "DP-1 below again", &|s| s.can_apply);
+        let (x, y, h, item) = s.scale;
+        click(
+            &mut comp,
+            (
+                origin.0 + f64::from(x) + 20.0,
+                origin.1 + f64::from(y) + 10.0,
+            ),
+            2000,
+        );
+        comp.dispatch(Duration::from_millis(50)).unwrap();
+        // The list opens under the choice, moved up if it would leave the window (600 px tall).
+        let list_top = (y + h).min(600.0 - item * SCALE_CHOICES);
+        let two_hundred = list_top + item * 4.0 + item / 2.0;
+        click(
+            &mut comp,
+            (
+                origin.0 + f64::from(x) + 20.0,
+                origin.1 + f64::from(two_hundred),
+            ),
+            2010,
+        );
+        let s = wait_snap(&mut comp, "DP-1 at 200 %", &|s| {
+            s.boxes.len() == 2 && s.boxes[1].2 < s.boxes[0].2 && s.can_apply
+        });
         press_tx.send(Press::Primary).unwrap();
-        press_tx.send(Press::Apply).unwrap();
+        press_apply(&mut comp, &s, 2100);
         wait_snap(&mut comp, "the dialog again", &|s| s.confirming);
         press_tx.send(Press::Keep).unwrap();
-        wait_output(&mut comp, (Rect::new(0, 1080, 2560, 1440), true));
+        wait_output(&mut comp, (Rect::new(0, 1080, 1280, 720), true));
         wait_snap(&mut comp, "kept", &|s| !s.confirming && !s.can_apply);
         let saved = ArrangementFile::parse(&std::fs::read_to_string(&user_file).unwrap()).unwrap();
         let dp1 = saved.arrangement[0]
@@ -399,14 +441,18 @@ mod tests {
             .iter()
             .find(|p| p.identity.as_deref() == Some("Maker Model 2"))
             .unwrap();
-        assert_eq!((dp1.x, dp1.y, dp1.primary), (0, 1080, true), "{saved:?}");
+        assert_eq!(
+            (dp1.x, dp1.y, dp1.primary, dp1.scale),
+            (0, 1080, true, Some(2.0)),
+            "{saved:?}"
+        );
         assert_eq!(comp.state().arrangement_source(), Source::User);
         // Past the countdown, it stays.
         comp.run_until(TEST_REVERT_AFTER + Duration::from_millis(500), |_| false)
             .unwrap();
         assert_eq!(
             geometry(&comp, "DP-1"),
-            Some((Rect::new(0, 1080, 2560, 1440), true))
+            Some((Rect::new(0, 1080, 1280, 720), true))
         );
 
         quit.quit();
