@@ -26,12 +26,14 @@ use smithay::backend::input::{ButtonState, KeyState};
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, on_commit_buffer_handler};
 use smithay::desktop::{LayerSurface, Space, Window, WindowSurfaceType, layer_map_for_output};
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, XkbConfig};
-use smithay::input::pointer::{ButtonEvent, MotionEvent, PointerHandle};
+use smithay::input::pointer::{ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle};
+use smithay::input::touch::{DownEvent, MotionEvent as TouchMotion, TouchHandle, UpEvent};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
+use smithay::reexports::wayland_server::protocol::wl_data_device_manager::DndAction;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -39,8 +41,13 @@ use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial, Transform};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
-    with_states,
+    CompositorClientState, CompositorHandler, CompositorState, SUBSURFACE_ROLE,
+    SubsurfaceCachedState, SurfaceData, TraversalAction, get_parent, is_sync_subsurface,
+    with_states, with_surface_tree_downward,
+};
+use smithay::wayland::cursor_shape::CursorShapeManagerState;
+use smithay::wayland::fractional_scale::{
+    FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
 };
 use smithay::wayland::input_method::{
     InputMethodHandler, InputMethodManagerState, PopupSurface as ImePopup,
@@ -48,7 +55,8 @@ use smithay::wayland::input_method::{
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
-    request_data_device_client_selection, set_data_device_focus, set_data_device_selection,
+    default_action_chooser, request_data_device_client_selection, set_data_device_focus,
+    set_data_device_selection,
 };
 use smithay::wayland::selection::primary_selection::{
     PrimarySelectionHandler, PrimarySelectionState, request_primary_client_selection,
@@ -64,20 +72,24 @@ use smithay::wayland::shell::xdg::{
     XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::tablet_manager::TabletSeatHandler;
 use smithay::wayland::text_input::TextInputManagerState;
+use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_compositor, delegate_data_device, delegate_input_method_manager, delegate_layer_shell,
-    delegate_output, delegate_primary_selection, delegate_seat, delegate_shm,
-    delegate_text_input_manager, delegate_xdg_activation, delegate_xdg_shell,
+    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
+    delegate_input_method_manager, delegate_layer_shell, delegate_output,
+    delegate_primary_selection, delegate_seat, delegate_shm, delegate_text_input_manager,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell,
 };
 use tracing::{debug, warn};
 
 use crate::backend::shm::{ShmImage, copy_buffer};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
+use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 
 /// Linux input event codes (`linux/input-event-codes.h`) the compositor acts on.
 pub mod codes {
@@ -129,6 +141,20 @@ pub struct WindowInfo {
     pub focused: bool,
     /// Whether it is maximized (COMP-007).
     pub maximized: bool,
+    /// The size of the buffer it last committed, in pixels, and the size the surface shows it
+    /// at, in logical pixels (they differ at a scale other than 1).
+    pub buffer_pixels: Option<(i32, i32)>,
+    pub surface_size: Option<(i32, i32)>,
+}
+
+/// What the pointer shows, as the client over it last set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PointerCursor {
+    Hidden,
+    /// A named shape (cursor-shape-v1), by its CSS name.
+    Named(String),
+    /// A surface the client draws, of this size in logical pixels once it has a buffer.
+    Image(Option<(i32, i32)>),
 }
 
 /// What the compositor keeps with each toplevel.
@@ -204,6 +230,104 @@ pub struct LayerInfo {
     pub buffer: Option<ShmImage>,
 }
 
+/// What the output shows where nothing is drawn, in screenshots.
+const EMPTY: u32 = 0xff20_2020;
+
+/// Where a surface sits relative to its parent: a subsurface's offset, else none.
+fn subsurface_offset(states: &SurfaceData) -> Point<i32, Logical> {
+    if states.role == Some(SUBSURFACE_ROLE) {
+        states
+            .cached_state
+            .get::<SubsurfaceCachedState>()
+            .current()
+            .location
+    } else {
+        (0, 0).into()
+    }
+}
+
+/// Paint a surface and its subsurfaces, at `at`, onto `canvas` (`size`, premultiplied ARGB).
+/// A buffer drawn at a scale is sampled down to the surface's logical size.
+fn paint_tree(canvas: &mut [u32], size: (i32, i32), surface: &WlSurface, at: Point<i32, Logical>) {
+    with_surface_tree_downward(
+        surface,
+        at,
+        |_, states, loc| TraversalAction::DoChildren(*loc + subsurface_offset(states)),
+        |_, states, loc| {
+            let loc = *loc + subsurface_offset(states);
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let Ok(data) = data.lock() else {
+                return;
+            };
+            let Some(image) = data.buffer().and_then(|b| copy_buffer(b)) else {
+                return;
+            };
+            let (w, h) = data
+                .surface_size()
+                .map_or((image.width, image.height), |s| (s.w, s.h));
+            if w <= 0 || h <= 0 {
+                return;
+            }
+            for y in 0..h {
+                let py = loc.y + y;
+                if py < 0 || py >= size.1 {
+                    continue;
+                }
+                for x in 0..w {
+                    let px = loc.x + x;
+                    if px < 0 || px >= size.0 {
+                        continue;
+                    }
+                    let Some(src) = image.argb(x * image.width / w, y * image.height / h) else {
+                        continue;
+                    };
+                    if let Some(c) = usize::try_from(py * size.0 + px)
+                        .ok()
+                        .and_then(|i| canvas.get_mut(i))
+                    {
+                        *c = over(src, *c);
+                    }
+                }
+            }
+        },
+        |_, _, _| true,
+    );
+}
+
+/// Premultiplied `src` over `dst`.
+fn over(src: u32, dst: u32) -> u32 {
+    let keep = 255 - (src >> 24);
+    let mut out = 0;
+    for shift in [0, 8, 16, 24] {
+        let s = (src >> shift) & 0xff;
+        let d = (dst >> shift) & 0xff;
+        out |= (s + d * keep / 255).min(255) << shift;
+    }
+    out
+}
+
+/// A width and a height.
+type Size = (i32, i32);
+
+/// A surface's buffer size in pixels and its size on screen in logical pixels.
+fn sizes(surface: &WlSurface) -> (Option<Size>, Option<Size>) {
+    with_states(surface, |states| {
+        let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+            return (None, None);
+        };
+        let Ok(data) = data.lock() else {
+            return (None, None);
+        };
+        let scale = data.buffer_scale();
+        (
+            data.buffer_size().map(|s| (s.w * scale, s.h * scale)),
+            data.surface_size().map(|s| (s.w, s.h)),
+        )
+    })
+}
+
 fn to_rect(r: smithay::utils::Rectangle<i32, smithay::utils::Logical>) -> Rect {
     Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h)
 }
@@ -224,6 +348,15 @@ pub struct State {
     /// Text input for clients, and the input method that composes it (#70).
     pub text_input_state: TextInputManagerState,
     pub input_method_state: InputMethodManagerState,
+    /// Fractional scales and viewports (#72), touch, cursor shapes and drags (#73).
+    pub fractional_scale_state: FractionalScaleManagerState,
+    pub viewporter_state: ViewporterState,
+    pub cursor_shape_state: CursorShapeManagerState,
+    touch: TouchHandle<State>,
+    cursor: CursorImageStatus,
+    drags_started: u32,
+    /// The action the window under the drag last chose; empty while none takes it.
+    drag_choice: DndAction,
     /// The input method's popups (candidate lists), placed by its text field. They are drawn
     /// with the other surfaces once the compositor draws to a display (#6).
     ime_popups: Vec<ImePopup>,
@@ -273,11 +406,15 @@ impl State {
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
         let text_input_state = TextInputManagerState::new::<Self>(dh);
+        let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
+        let viewporter_state = ViewporterState::new::<Self>(dh);
+        let cursor_shape_state = CursorShapeManagerState::new::<Self>(dh);
         // Any client may be the seat's input method; the seat takes one at a time.
         let input_method_state = InputMethodManagerState::new::<Self, _>(dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let pointer = seat.add_pointer();
+        let touch = seat.add_touch();
         let keyboard = seat
             .add_keyboard(XkbConfig::default(), 600, 25)
             .map_err(|e| StateError::Keyboard(e.to_string()))?;
@@ -322,6 +459,13 @@ impl State {
             text_input_state,
             input_method_state,
             ime_popups: Vec::new(),
+            fractional_scale_state,
+            viewporter_state,
+            cursor_shape_state,
+            touch,
+            cursor: CursorImageStatus::default_named(),
+            drags_started: 0,
+            drag_choice: DndAction::empty(),
             seat,
             pointer,
             keyboard,
@@ -387,6 +531,10 @@ impl State {
             })
             .unwrap_or_default();
         let (id, maximized) = with_wm(w, |d| (d.id, d.restore.is_some()));
+        let (buffer_pixels, surface_size) = w
+            .toplevel()
+            .map(|t| sizes(t.wl_surface()))
+            .unwrap_or_default();
         WindowInfo {
             id,
             app_id,
@@ -394,6 +542,8 @@ impl State {
             geometry,
             focused,
             maximized,
+            buffer_pixels,
+            surface_size,
         }
     }
 
@@ -1136,6 +1286,10 @@ impl SeatHandler for State {
         &mut self.seat_state
     }
 
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor = image;
+    }
+
     /// The clipboard follows keyboard focus: only the focused client is offered the selection.
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
@@ -1214,9 +1368,162 @@ impl DataDeviceHandler for State {
     fn data_device_state(&self) -> &DataDeviceState {
         &self.data_device_state
     }
+
+    /// A drop target chose what it would do with a drop: remember it, then choose as usual.
+    fn action_choice(&mut self, available: DndAction, preferred: DndAction) -> DndAction {
+        let chosen = default_action_chooser(available, preferred);
+        self.drag_choice = chosen;
+        chosen
+    }
 }
 
-impl ClientDndGrabHandler for State {}
+impl ClientDndGrabHandler for State {
+    fn started(
+        &mut self,
+        _source: Option<smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource>,
+        _icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        self.drags_started += 1;
+        self.drag_choice = DndAction::empty();
+    }
+}
+
+impl TabletSeatHandler for State {}
+
+impl FractionalScaleHandler for State {
+    /// A new surface is told the output's scale.
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let scale = self.output.current_scale().fractional_scale();
+        with_states(&surface, |states| {
+            with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+        });
+    }
+}
+
+impl State {
+    /// Set the output's scale (fractional ones included), and tell every window (#72).
+    pub fn set_output_scale(&mut self, scale: f64) {
+        self.output
+            .change_current_state(None, None, Some(Scale::Fractional(scale)), None);
+        let surfaces: Vec<WlSurface> = self
+            .space
+            .elements()
+            .chain(self.unmapped.iter())
+            .filter_map(|w| w.toplevel().map(|t| t.wl_surface().clone()))
+            .collect();
+        for surface in surfaces {
+            with_states(&surface, |states| {
+                with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+            });
+        }
+    }
+
+    /// What the pointer shows (#73).
+    pub fn pointer_cursor(&self) -> PointerCursor {
+        match &self.cursor {
+            CursorImageStatus::Hidden => PointerCursor::Hidden,
+            CursorImageStatus::Named(icon) => PointerCursor::Named(icon.name().to_owned()),
+            CursorImageStatus::Surface(surface) => PointerCursor::Image(sizes(surface).1),
+        }
+    }
+
+    /// The output as a picture: every surface's current buffer composited in stacking order
+    /// (background and bottom layers, windows with their subsurfaces, top and overlay layers), at
+    /// the output's logical size, ARGB8888 (COMP-001).
+    pub fn screenshot(&self) -> ShmImage {
+        let area = self.space.output_geometry(&self.output).unwrap_or_default();
+        let size = (area.size.w.max(0), area.size.h.max(0));
+        let pixels = usize::try_from(size.0 * size.1).unwrap_or(0);
+        let mut canvas = vec![EMPTY; pixels];
+        let map = layer_map_for_output(&self.output);
+        let layers = |canvas: &mut [u32], layer: Layer| {
+            for l in map.layers_on(layer) {
+                if let Some(g) = map.layer_geometry(l) {
+                    paint_tree(canvas, size, l.wl_surface(), g.loc);
+                }
+            }
+        };
+        layers(&mut canvas, Layer::Background);
+        layers(&mut canvas, Layer::Bottom);
+        for w in self.space.elements() {
+            if let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) {
+                paint_tree(&mut canvas, size, t.wl_surface(), loc - w.geometry().loc);
+            }
+        }
+        layers(&mut canvas, Layer::Top);
+        layers(&mut canvas, Layer::Overlay);
+        ShmImage {
+            width: size.0,
+            height: size.1,
+            stride: size.0 * 4,
+            format: Format::Argb8888,
+            bytes: canvas.iter().flat_map(|p| p.to_le_bytes()).collect(),
+        }
+    }
+
+    /// Whether a move or resize grab holds the pointer.
+    pub fn grabbing(&self) -> bool {
+        self.grab.is_some()
+    }
+
+    /// Whether the window under the drag in flight would take a drop.
+    pub fn drag_accepted(&self) -> bool {
+        !self.drag_choice.is_empty()
+    }
+
+    /// How many drag-and-drop operations clients have started.
+    pub fn drags_started(&self) -> u32 {
+        self.drags_started
+    }
+
+    /// A finger goes down at `p` (global logical coordinates).
+    pub fn touch_down(&mut self, id: u32, p: (f64, f64), time: u32) {
+        let focus = self.surface_under(p);
+        let touch = self.touch.clone();
+        touch.down(
+            self,
+            focus,
+            &DownEvent {
+                slot: Some(id).into(),
+                location: p.into(),
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        touch.frame(self);
+    }
+
+    /// A finger moves to `p`.
+    pub fn touch_motion(&mut self, id: u32, p: (f64, f64), time: u32) {
+        let focus = self.surface_under(p);
+        let touch = self.touch.clone();
+        touch.motion(
+            self,
+            focus,
+            &TouchMotion {
+                slot: Some(id).into(),
+                location: p.into(),
+                time,
+            },
+        );
+        touch.frame(self);
+    }
+
+    /// A finger lifts.
+    pub fn touch_up(&mut self, id: u32, time: u32) {
+        let touch = self.touch.clone();
+        touch.up(
+            self,
+            &UpEvent {
+                slot: Some(id).into(),
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        touch.frame(self);
+    }
+}
 impl ServerDndGrabHandler for State {}
 
 impl InputMethodHandler for State {
@@ -1485,5 +1792,8 @@ delegate_data_device!(State);
 delegate_primary_selection!(State);
 delegate_text_input_manager!(State);
 delegate_input_method_manager!(State);
+delegate_fractional_scale!(State);
+delegate_viewporter!(State);
+delegate_cursor_shape!(State);
 delegate_xdg_shell!(State);
 delegate_layer_shell!(State);

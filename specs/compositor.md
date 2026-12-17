@@ -16,7 +16,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| COMP-001 | MUST | M1 | Run nested (winit), on bare metal (DRM/KMS via libseat), and headless (tests). |
+| COMP-001 | MUST | M1 | Run nested (winit), on bare metal (DRM/KMS via libseat), and headless (tests). Headless, the output can be captured as an image: every surface's current buffer composited in stacking order. |
 | COMP-002 | MUST | M1 | Multiple outputs with independent mode, scale (incl. fractional) and position; hotplug without restart. |
 | COMP-003 | MUST | M1 | Server-side decorations by default: title, minimize, maximize, close, drawn from theme tokens. Honour client-side when the client requests it. |
 | COMP-004 | MUST | M1 | New windows open centred on the output under the pointer, cascaded by 32 logical px if the spot is taken, never off-screen. |
@@ -33,6 +33,9 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
 | COMP-016 | MUST | M1 | Clipboard and primary selection (wl_data_device, primary-selection): a client with keyboard focus sets them; only the focused client is offered them, so another client's copy is read when it pastes. (#69) |
 | COMP-017 | MUST | M1 | Input methods (text-input-v3, input-method-v2): one client at a time is the seat's input method; it composes and commits text into the focused client's text field, seeing that field's surrounding text, cursor and content type, and passwords are marked hidden and sensitive. (#70) |
+| COMP-018 | MUST | M1 | The compositor offers no server-side decorations, so a window without `no-frame` draws its own frame: borders that resize it, a title bar that moves it (a double click maximizes, a right click opens the window menu), and close, maximize and minimize buttons. The window's geometry takes in the frame. A panel never has one. (#71) |
+| COMP-019 | MUST | M1 | Scales: every surface is told the output's scale, fractional ones included (fractional-scale-v1), and is shown at its logical size through a viewport; a client draws scale × logical pixels. Touch: the seat has a touch device, and a tap reaches the surface under it as a press and release. (#72) |
+| COMP-020 | MUST | M1 | Cursors and drag-and-drop: a client sets the pointer's cursor by name (cursor-shape-v1) or as an image surface. A drag (wl_data_device) carries text and file lists from one client's surface to another's, which may accept a copy, a move or a link; the source hears which. (#73) |
 
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
@@ -68,3 +71,12 @@ middle click pastes the primary selection.
 end, when an input method registers, then it is activated with that text and cursor; when it
 composes "ka" and then deletes the 7 bytes before the cursor and commits "か", the field holds
 "pastedか".
+**COMP-018-a** — Given a 300×200 Slint window on our compositor, its geometry is 308×232 with the
+content 4 px in from the left and 28 px down; dragging its title bar 100 px right and 50 px down moves
+it there, and a click on its close button closes it.
+**COMP-019-a** — Given a mapped Slint window and the output's scale set to 1.5, the window commits
+a 450×300 buffer shown at 300×200. A tap on its click area counts as one click.
+**COMP-020-a** — Given a Slint window with an image cursor on its click area, the pointer over it
+shows a 16×16 image; over its text field the `text` shape. Text dragged from its drag area to a
+second window's drop area is dropped there as "dragged", through one compositor drag, and the
+source hears it was copied.
