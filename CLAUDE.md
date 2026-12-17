@@ -79,8 +79,12 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   cursors and drag-and-drop (COMP-020). Done (2026-12-16): the apps run on the platform, winit gone, wayland-sys's C features
   banned (#65); #75 (only the launched input method), #76 (cursor theme fallback), #77 (title text
   in the frame).
-  Owner 2026-12-16: the platform works and is tested before multi-monitor. Next after it: #7 multi-output (P1, COMP-002/015), then #67 (panel per
-  output) and #43 (Displays arrangement, admin default).
+  Owner 2026-12-16: the platform works and is tested before multi-monitor.
+- Done (2026-12-17): #7 multi-output (COMP-002, COMP-015): outputs added and removed while
+  running, arrangement files (user, administrator, side by side), pointer across shared edges,
+  windows between outputs and back on after changes, per-output usable area and scale, the
+  panel at its output's scale on the primary. Next: #67 (a panel per output) and #43 (Displays
+  page writing `displays.toml`).
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

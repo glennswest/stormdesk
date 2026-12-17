@@ -16,8 +16,8 @@ a headless backend, so there is no session manager or session file until it can 
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
-| `stormdesk-shell` | A panel with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
+| `stormdesk-compositor` | Headless only: virtual outputs (`--size` takes several), each with its own mode, scale (fractional too), position, usable area and layer surfaces, added and removed while it runs and arranged from the user's saved arrangement, the administrator's default or side by side (COMP-002, COMP-015); the pointer crosses shared edges; windows move between outputs and come back onto one when outputs change; shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
+| `stormdesk-shell` | A panel, drawn at its output's scale (fractional too), with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page); read-only | reading and writing through settingsd (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside | picking up edits to the files while it runs |
 | `stormdesk-notifyd` | Accepts, replaces and closes notifications, sanitizes body markup, expires them (5 s by default, never for critical) | popups, actions, icons, history (#35, #36) |
@@ -50,9 +50,10 @@ cargo xtask help          # every task
 ## Run
 
 ```
-stormdesk-compositor --backend headless [--socket NAME] [--size WxH] [--shell PROGRAM]
-                     [--input-method PROGRAM]
-    # --backend is required; --size defaults to 1920x1080; prints WAYLAND_DISPLAY=<name>
+stormdesk-compositor --backend headless [--socket NAME] [--size WxH[@SCALE][,…]]
+                     [--shell PROGRAM] [--input-method PROGRAM]
+    # --backend is required; --size defaults to 1920x1080, one output per comma-separated
+    # entry (headless-1, headless-2, …), e.g. 1920x1080,7680x4320@2; prints WAYLAND_DISPLAY=<name>
     # (the socket name is chosen automatically without --socket); needs XDG_RUNTIME_DIR.
     # --shell launches PROGRAM with WAYLAND_DISPLAY and STORMDESK_COMPOSITOR_SOCKET set, and
     # restarts it when it exits after 0.5 s, 1 s, 2 s, … up to 10 s (COMP-009);
@@ -79,6 +80,11 @@ settingsd layers, lowest first: the schema default, admin files `/etc/stormdesk/
 file may list keys in a top-level `locked` array, which ignores user values and refuses `Set`. A bad
 admin file stops settingsd. A bad user file is moved aside to `settings.toml.rejected-<seconds>`
 with a warning, and settingsd starts from the lower layers, so the next `Set` cannot overwrite it.
+
+The compositor arranges outputs from the user's `$XDG_CONFIG_HOME/stormdesk/displays.toml`, else
+the administrator's `/etc/stormdesk/displays.toml`, else side by side in connector order; an
+arrangement applies when it names exactly the connected monitors. The file format is in
+`specs/compositor.md` (Display arrangements). A file that cannot be read is logged and not used.
 
 The schema holds only keys a component applies; the shell applies all four as they change:
 

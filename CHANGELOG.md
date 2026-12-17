@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (several monitors)
+- **feat:** several outputs (COMP-002, #7). The compositor adds and removes monitors while it runs,
+  each with its own mode, scale (fractional too), position, usable area and layer surfaces. The
+  headless backend's `--size` takes a comma-separated list, e.g. `1920x1080,7680x4320@2`.
+- **feat:** display arrangement (COMP-015, #7): the user's `~/.config/stormdesk/displays.toml`,
+  else the administrator's `/etc/stormdesk/displays.toml`, else side by side. The pointer crosses
+  shared edges and stops at outer ones; windows move between outputs, follow their output, and
+  come back onto one when it is unplugged or its scale or mode leaves them outside.
+- **feat:** every surface is told the scale of the output it is on; the shell's layer-shell panel
+  draws at that scale (fractional-scale-v1 with a viewport) and stays on the primary output.
+
 ### 2026-12-16 (C-free Slint stack, input method gate, title text, cursor themes)
 - **feat:** the settings app and the shell's window fallback run on stormdesk-platform (#65).
   Slint is built without its winit backend, GL renderer and own accessibility feature, so no C
