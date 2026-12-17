@@ -16,13 +16,6 @@ use wayland_client::Connection;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
-fn panel_layer(comp: &Headless) -> Option<LayerInfo> {
-    comp.state()
-        .layers()
-        .into_iter()
-        .find(|l| l.namespace == NAMESPACE && l.buffer.is_some())
-}
-
 /// A panel running against a headless compositor, with a channel for settings changes.
 struct Running {
     comp: Headless,
@@ -68,10 +61,40 @@ impl Running {
             })
             .unwrap();
         assert!(seen, "the panel never committed the expected frame");
-        (
-            panel_layer(&self.comp).unwrap(),
-            self.comp.state().usable_area(),
-        )
+        let layer = self
+            .comp
+            .state()
+            .layers()
+            .into_iter()
+            .find(|l| l.namespace == NAMESPACE && l.buffer.is_some() && ok(l))
+            .unwrap();
+        (layer, self.comp.state().usable_area())
+    }
+
+    /// The outputs that have a panel with a frame, by name, sorted.
+    fn panels(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .comp
+            .state()
+            .layers()
+            .into_iter()
+            .filter(|l| l.namespace == NAMESPACE && l.buffer.is_some())
+            .map(|l| l.output)
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn wait_for_panels(&mut self, want: &[&str]) {
+        let end = std::time::Instant::now() + LIMIT;
+        while self.panels() != want {
+            assert!(
+                std::time::Instant::now() < end,
+                "panels on {:?}, wanted {want:?}",
+                self.panels()
+            );
+            self.comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
     }
 
     fn stop(mut self) {
@@ -214,11 +237,10 @@ fn panel_006_right_edge_live() {
     assert_vertical_frame(&l);
 }
 
-/// #7: the panel follows its output's scale (fractional ones included) and, as the compositor
-/// keeps it on the primary output, a new primary's size and scale: it draws scale × logical
-/// pixels at its logical size.
+/// #7: each panel follows its output's scale (fractional ones included) and size: it draws
+/// scale × logical pixels at its logical size.
 #[test]
-fn panel_follows_the_primary_outputs_scale_and_size() {
+fn panels_follow_their_outputs_scale_and_size() {
     use stormdesk_compositor::arrangement::{ArrangementFile, Monitor};
 
     let mut run = Running::start(ShellSettings::default());
@@ -234,7 +256,7 @@ fn panel_follows_the_primary_outputs_scale_and_size() {
     assert_eq!(l.geometry, Rect::new(0, 680, 1280, 40));
     assert_eq!(usable, Rect::new(0, 0, 1280, 680));
 
-    // A 4K monitor at scale 2 becomes primary: the panel moves to it, 1920×40 drawn as 3840×80.
+    // A 4K monitor at scale 2 becomes primary and gets its own panel, 1920×40 drawn as 3840×80.
     let user = ArrangementFile::parse(
         r#"
         [[arrangement]]
@@ -271,7 +293,51 @@ fn panel_follows_the_primary_outputs_scale_and_size() {
     assert_eq!(usable, Rect::new(1920, 0, 1920, 1040));
     assert_eq!(
         run.comp.state().usable_area_of("headless-1"),
-        Some(Rect::new(0, 0, 1920, 1080))
+        Some(Rect::new(0, 0, 1920, 1040))
     );
+    run.stop();
+}
+
+/// PANEL-010-a (#67): with two outputs there is a panel on each, sized to its output; a third
+/// output plugged in gets one; unplugging an output removes its panel, and the others stay.
+#[test]
+fn panel_010_a_a_panel_on_every_output() {
+    use stormdesk_compositor::arrangement::Monitor;
+
+    let monitor = |connector: &str, mode: (i32, i32), scale: f64| Monitor {
+        connector: connector.into(),
+        make: "Maker".into(),
+        model: "Model".into(),
+        serial: connector.into(),
+        modes: vec![mode],
+        scale,
+    };
+    let mut run = Running::start(ShellSettings::default());
+    run.comp
+        .state_mut()
+        .add_output(monitor("DP-1", (2560, 1440), 1.0));
+    run.wait_for_panels(&["DP-1", "headless-1"]);
+    let (l, _) = run.wait_for(|l| l.output == "DP-1");
+    assert_eq!(l.geometry, Rect::new(1920, 1400, 2560, 40));
+    assert_eq!(
+        run.comp.state().usable_area_of("DP-1"),
+        Some(Rect::new(1920, 0, 2560, 1400))
+    );
+
+    run.comp
+        .state_mut()
+        .add_output(monitor("DP-2", (3840, 2160), 2.0));
+    run.wait_for_panels(&["DP-1", "DP-2", "headless-1"]);
+    let (l, _) = run.wait_for(|l| {
+        l.output == "DP-2" && l.buffer.as_ref().is_some_and(|b| b.width == 3840)
+    });
+    assert_eq!(l.geometry, Rect::new(4480, 1040, 1920, 40));
+
+    assert!(run.comp.state_mut().remove_output("DP-1"));
+    run.wait_for_panels(&["DP-2", "headless-1"]);
+    assert_eq!(run.comp.state().outputs().len(), 2);
+    // DP-2 moved left into the place DP-1 left; its panel came with it.
+    let (l, _) = run.wait_for(|l| l.output == "DP-2");
+    assert_eq!(l.geometry, Rect::new(1920, 1040, 1920, 40));
     run.stop();
 }

@@ -12,7 +12,7 @@ A single bar along a screen edge that gives access to apps, running windows, sys
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| PANEL-001 | MUST | M1 | One panel per output (PANEL-009), bottom edge, 40 logical px, exclusive zone. |
+| PANEL-001 | MUST | M1 | One panel per output (PANEL-010), bottom edge, 40 logical px, exclusive zone. |
 | PANEL-002 | MUST | M1 | Zones left→right: menu button, pinned launchers + window list, spacer, tray, status icons, clock. |
 | PANEL-003 | MUST | M1 | Clock shows local time HH:MM per locale; updates on the minute boundary; click opens a calendar popup. |
 | PANEL-004 | MUST | M1 | Tray hosts StatusNotifierItems: icon, tooltip, left-click Activate, right-click menu (dbusmenu). |
@@ -20,10 +20,12 @@ A single bar along a screen edge that gives access to apps, running windows, sys
 | PANEL-006 | SHOULD | M3 | Panel edge (bottom/top/left/right), height (24–64 px), auto-hide, and per-output panels configurable. |
 | PANEL-007 | MUST | M2 | Applets are slots: built-in applets and Wasm extension applets (EXT) share one layout model. |
 | PANEL-008 | MUST | M1 | Popups (menus, calendar) are layer-shell overlays anchored to the invoking item, closed by Esc or outside click. |
-| PANEL-009 | MUST | M1 | One panel on each output, sized to that output; a panel is added when an output appears and removed when it goes (#67). |
 | PANEL-009 | MUST | M1 | Panel is fully keyboard navigable: Super opens menu; Super+Alt+P focuses panel; arrows move; Enter activates. |
+| PANEL-010 | MUST | M1 | One panel on each output, at the edge and height the settings give, sized to and drawn at the scale of that output; a panel is added when an output appears and removed when it goes (#67). |
 
 ## Acceptance tests
+**PANEL-010-a** — Given two outputs, there is a panel on each, sized to its output; when a third is
+plugged in it gets one; when one is unplugged its panel goes and the others stay.
 **PANEL-003-a** — Given time 09:59:59.5, when 0.5 s elapse, then the clock reads 10:00 within 100 ms.
 **PANEL-004-a** — Given an app registers a StatusNotifierItem, then its icon appears in the tray within
 500 ms, and right-click shows its menu.

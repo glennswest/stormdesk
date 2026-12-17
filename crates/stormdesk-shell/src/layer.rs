@@ -1,8 +1,10 @@
-//! The panel as a wlr-layer-shell surface (PANEL-001; spike #3).
+//! The panel as wlr-layer-shell surfaces (PANEL-001; spike #3): one on each output (PANEL-010,
+//! #67), made when the output appears and dropped when it goes, each sized to its own output.
 //!
 //! Slint has no layer-shell backend, so the shell brings its own Slint platform: Slint's software
-//! renderer draws the panel into a [`MinimalSoftwareWindow`], and this module puts each frame in a
-//! wl_shm buffer on a layer surface anchored to the bottom edge, 40 logical px tall, with an
+//! renderer draws each panel into a [`MinimalSoftwareWindow`] of its own, and this module puts
+//! each frame in a wl_shm buffer on a layer surface anchored to the bottom edge, 40 logical px
+//! tall, with an
 //! exclusive zone of the same height (PANEL-001), or to the edge and height the settings give
 //! (#56), which can change while it runs. Pointer input from the compositor goes back to Slint as
 //! window events.
@@ -14,6 +16,7 @@
 //! Slint's platform is per thread: [`run`] installs this module's platform on the calling thread,
 //! so it must run on a thread that has not used Slint yet.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +56,7 @@ use smithay_client_toolkit::{
 use tracing::{debug, warn};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use wayland_client::Proxy;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use crate::panel::{self, PanelHandle, PanelOptions};
@@ -106,15 +110,18 @@ fn place(layer: &LayerSurface, settings: &ShellSettings) {
     layer.set_exclusive_zone(i32::try_from(settings.panel_height).unwrap_or(i32::MAX));
 }
 
-/// Slint platform whose one window is the layer surface's.
+/// Slint platform for the panels: each new Slint window is a [`MinimalSoftwareWindow`], kept for
+/// the panel that asked for it.
 struct LayerPlatform {
-    window: Rc<MinimalSoftwareWindow>,
+    made: Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>,
     start: Instant,
 }
 
 impl Platform for LayerPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.window.clone())
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        *self.made.borrow_mut() = Some(window.clone());
+        Ok(window)
     }
 
     fn duration_since_start(&self) -> Duration {
@@ -162,36 +169,49 @@ pub fn slint_event(position: (f64, f64), kind: &PointerEventKind) -> WindowEvent
     }
 }
 
-struct PanelSurface {
-    registry_state: RegistryState,
-    output_state: OutputState,
-    seat_state: SeatState,
-    shm: Shm,
-    pool: SlotPool,
+/// The panel on one output.
+struct OutputPanel {
+    /// Names the panel to its fractional-scale object.
+    id: u32,
+    output: wl_output::WlOutput,
     layer: LayerSurface,
     window: Rc<MinimalSoftwareWindow>,
     panel: PanelHandle,
-    settings: ShellSettings,
+    pool: SlotPool,
     pixels: Vec<PremultipliedRgbaColor>,
     /// The size the compositor configured, in logical pixels.
     size: (u32, u32),
     /// The output's scale, and the viewport that shows scale × size pixels at `size`.
     scale: f64,
     viewport: Option<WpViewport>,
-    _fractional: Option<WpFractionalScaleV1>,
+    fractional: Option<WpFractionalScaleV1>,
     configured: bool,
-    closed: bool,
-    pointer: Option<wl_pointer::WlPointer>,
 }
 
-impl PanelSurface {
-    /// The buffer's size: the logical size at the scale, rounded up.
-    fn physical(&self) -> (u32, u32) {
-        let s = if self.viewport.is_some() {
+impl Drop for OutputPanel {
+    fn drop(&mut self) {
+        if let Some(f) = self.fractional.take() {
+            f.destroy();
+        }
+        if let Some(v) = self.viewport.take() {
+            v.destroy();
+        }
+    }
+}
+
+impl OutputPanel {
+    /// The scale the panel draws at: its output's where the viewport can show it, else 1.
+    fn draw_scale(&self) -> f64 {
+        if self.viewport.is_some() {
             self.scale
         } else {
             1.0
-        };
+        }
+    }
+
+    /// The buffer's size: the logical size at the scale, rounded up.
+    fn physical(&self) -> (u32, u32) {
+        let s = self.draw_scale();
         (
             (f64::from(self.size.0) * s).ceil() as u32,
             (f64::from(self.size.1) * s).ceil() as u32,
@@ -201,15 +221,10 @@ impl PanelSurface {
     /// Tell Slint the size and scale it draws at.
     fn resize_slint(&mut self) {
         let (w, h) = self.physical();
-        let s = if self.viewport.is_some() {
-            self.scale
-        } else {
-            1.0
-        };
         self.window
             .window()
             .dispatch_event(WindowEvent::ScaleFactorChanged {
-                scale_factor: s as f32,
+                scale_factor: self.draw_scale() as f32,
             });
         self.window.set_size(PhysicalSize::new(w, h));
         self.window.request_redraw();
@@ -265,20 +280,6 @@ impl PanelSurface {
         self.layer.commit();
     }
 
-    /// Apply new settings: the panel's own, and the surface's edge and height, which the
-    /// compositor answers with a configure for the new size.
-    fn apply_settings(&mut self, settings: ShellSettings) {
-        self.panel.apply(&settings);
-        if (settings.edge, settings.panel_height)
-            != (self.settings.edge, self.settings.panel_height)
-        {
-            place(&self.layer, &settings);
-            self.layer.commit();
-        }
-        self.settings = settings;
-        self.window.request_redraw();
-    }
-
     fn dispatch_to_slint(&self, event: WindowEvent) {
         if let Err(e) = self.window.window().dispatch_event_with_result(event) {
             warn!(%e, "panel input");
@@ -286,8 +287,135 @@ impl PanelSurface {
     }
 }
 
-/// Run the panel on `conn` as a layer surface until the compositor closes it or `stop` is set.
-/// Settings sent on `settings` apply as they arrive.
+/// The shell's Wayland client: one panel per output.
+struct Panels {
+    registry_state: RegistryState,
+    output_state: OutputState,
+    seat_state: SeatState,
+    shm: Shm,
+    compositor: CompositorState,
+    layer_shell: LayerShell,
+    fractional_manager: Option<WpFractionalScaleManagerV1>,
+    viewporter: Option<WpViewporter>,
+    made: Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>,
+    opts: PanelOptions,
+    settings: ShellSettings,
+    panels: Vec<OutputPanel>,
+    next_id: u32,
+    /// The compositor closed a panel whose output is still there: the shell is done.
+    closed: bool,
+    error: Option<LayerError>,
+    pointer: Option<wl_pointer::WlPointer>,
+}
+
+impl Panels {
+    /// Make the panel for `output` (PANEL-010): its own Slint panel on its own layer surface,
+    /// on that output.
+    fn add(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        if self.panels.iter().any(|p| p.output == output) {
+            return;
+        }
+        let panel = match panel::build(PanelOptions {
+            settings: self.settings,
+            ..self.opts
+        }) {
+            Ok(p) => p,
+            Err(e) => {
+                self.error = Some(e.into());
+                return;
+            }
+        };
+        if let Err(e) = panel.show() {
+            self.error = Some(e.into());
+            return;
+        }
+        // Slint makes the window adapter when the panel first touches its window.
+        let _ = panel.window();
+        let Some(window) = self.made.borrow_mut().take() else {
+            warn!("the panel made no window");
+            return;
+        };
+        let pool = match SlotPool::new(1920 * self.settings.panel_height as usize * 4, &self.shm) {
+            Ok(p) => p,
+            Err(e) => {
+                warn!(%e, "no buffer pool for a panel");
+                return;
+            }
+        };
+        // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height;
+        // or the edge and height from the settings.
+        let layer = self.layer_shell.create_layer_surface(
+            qh,
+            self.compositor.create_surface(qh),
+            Layer::Top,
+            Some(NAMESPACE),
+            Some(&output),
+        );
+        place(&layer, &self.settings);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        let id = self.next_id;
+        self.next_id += 1;
+        let (fractional, viewport) = match (&self.fractional_manager, &self.viewporter) {
+            (Some(m), Some(v)) => (
+                Some(m.get_fractional_scale(layer.wl_surface(), qh, id)),
+                Some(v.get_viewport(layer.wl_surface(), qh, ())),
+            ),
+            _ => (None, None),
+        };
+        // The first commit carries no buffer; the compositor answers with the size to draw at.
+        layer.commit();
+        debug!(id, output = ?output.id(), "panel added");
+        self.panels.push(OutputPanel {
+            id,
+            output,
+            layer,
+            window,
+            panel,
+            pool,
+            pixels: Vec::new(),
+            size: (0, 0),
+            scale: 1.0,
+            viewport,
+            fractional,
+            configured: false,
+        });
+    }
+
+    /// Drop the panel for `output`: the output went (PANEL-010).
+    fn remove(&mut self, output: &wl_output::WlOutput) {
+        let before = self.panels.len();
+        self.panels.retain(|p| &p.output != output);
+        if self.panels.len() != before {
+            debug!(output = ?output.id(), "panel removed");
+        }
+    }
+
+    fn by_surface(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut OutputPanel> {
+        self.panels
+            .iter_mut()
+            .find(|p| p.layer.wl_surface() == surface)
+    }
+
+    /// Apply new settings to every panel: the panel's own, and the surface's edge and height,
+    /// which the compositor answers with a configure for the new size.
+    fn apply_settings(&mut self, settings: ShellSettings) {
+        let moved = (settings.edge, settings.panel_height)
+            != (self.settings.edge, self.settings.panel_height);
+        for p in &mut self.panels {
+            p.panel.apply(&settings);
+            if moved {
+                place(&p.layer, &settings);
+                p.layer.commit();
+            }
+            p.window.request_redraw();
+        }
+        self.settings = settings;
+    }
+}
+
+/// Run the panels on `conn` as layer surfaces, one per output, until `stop` is set or the
+/// compositor closes a panel whose output is still there. Settings sent on `settings` apply as
+/// they arrive.
 ///
 /// Installs a Slint platform on this thread (see the module docs).
 pub fn run(
@@ -296,94 +424,76 @@ pub fn run(
     settings: Option<SettingsReceiver>,
     stop: Option<Arc<AtomicBool>>,
 ) -> Result<(), LayerError> {
-    let (globals, queue) = registry_queue_init::<PanelSurface>(&conn).map_err(wl)?;
+    let (globals, queue) = registry_queue_init::<Panels>(&conn).map_err(wl)?;
     let qh = queue.handle();
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| LayerError::NoLayerShell)?;
     let compositor = CompositorState::bind(&globals, &qh).map_err(wl)?;
     let shm = Shm::bind(&globals, &qh).map_err(wl)?;
-    // Fractional scales need both; without them the panel draws at 1.
+    // Fractional scales need both; without them the panels draw at 1.
     let fractional_manager: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
     let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
 
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let made = Rc::new(RefCell::new(None));
     slint::platform::set_platform(Box::new(LayerPlatform {
-        window: window.clone(),
+        made: made.clone(),
         start: Instant::now(),
     }))
     .map_err(|_| LayerError::PlatformAlreadySet)?;
-    let panel = panel::build(opts)?;
-    panel.show()?;
 
-    // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height; or
-    // the edge and height from the settings.
-    let layer = layer_shell.create_layer_surface(
-        &qh,
-        compositor.create_surface(&qh),
-        Layer::Top,
-        Some(NAMESPACE),
-        None,
-    );
-    place(&layer, &opts.settings);
-    layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-    let (fractional, viewport) = match (&fractional_manager, &viewporter) {
-        (Some(m), Some(v)) => (
-            Some(m.get_fractional_scale(layer.wl_surface(), &qh, ())),
-            Some(v.get_viewport(layer.wl_surface(), &qh, ())),
-        ),
-        _ => (None, None),
-    };
-    // The first commit carries no buffer; the compositor answers with the size to draw at.
-    layer.commit();
-
-    let mut surface = PanelSurface {
+    // Panels are made as the outputs announce themselves (`OutputHandler::new_output`).
+    let mut panels = Panels {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
         seat_state: SeatState::new(&globals, &qh),
-        pool: SlotPool::new(1920 * opts.settings.panel_height as usize * 4, &shm).map_err(wl)?,
         shm,
-        layer,
-        window,
-        panel,
+        compositor,
+        layer_shell,
+        fractional_manager,
+        viewporter,
+        made,
+        opts,
         settings: opts.settings,
-        pixels: Vec::new(),
-        size: (0, 0),
-        scale: 1.0,
-        viewport,
-        _fractional: fractional,
-        configured: false,
+        panels: Vec::new(),
+        next_id: 1,
         closed: false,
+        error: None,
         pointer: None,
     };
 
-    let mut event_loop: EventLoop<PanelSurface> = EventLoop::try_new().map_err(wl)?;
+    let mut event_loop: EventLoop<Panels> = EventLoop::try_new().map_err(wl)?;
     WaylandSource::new(conn.clone(), queue)
         .insert(event_loop.handle())
         .map_err(|e| wl(e.error))?;
     if let Some(settings) = settings {
         event_loop
             .handle()
-            .insert_source(settings, |event, _, surface| {
+            .insert_source(settings, |event, _, panels| {
                 if let channel::Event::Msg(s) = event {
-                    surface.apply_settings(s);
+                    panels.apply_settings(s);
                 }
             })
             .map_err(|e| wl(e.error))?;
     }
 
-    while !surface.closed && !stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+    while !panels.closed && !stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
+        if let Some(e) = panels.error.take() {
+            return Err(e);
+        }
         slint::platform::update_timers_and_animations();
-        surface.draw();
+        for p in &mut panels.panels {
+            p.draw();
+        }
         conn.flush().map_err(wl)?;
         let wait = slint::platform::duration_until_next_timer_update()
             .unwrap_or(Duration::from_secs(1))
             .min(Duration::from_millis(100));
-        event_loop.dispatch(Some(wait), &mut surface).map_err(wl)?;
+        event_loop.dispatch(Some(wait), &mut panels).map_err(wl)?;
     }
-    debug!("panel layer surface done");
+    debug!("panel layer surfaces done");
     Ok(())
 }
 
-impl CompositorHandler for PanelSurface {
+impl CompositorHandler for Panels {
     fn scale_factor_changed(
         &mut self,
         _: &Connection,
@@ -391,8 +501,8 @@ impl CompositorHandler for PanelSurface {
         _: &wl_surface::WlSurface,
         _: i32,
     ) {
-        // The panel follows fractional-scale-v1 (`PreferredScale`), which carries fractional and
-        // integer scales alike.
+        // The panels follow fractional-scale-v1 (`PreferredScale`), which carries fractional
+        // and integer scales alike.
     }
     fn transform_changed(
         &mut self,
@@ -421,48 +531,79 @@ impl CompositorHandler for PanelSurface {
     }
 }
 
-impl OutputHandler for PanelSurface {
+impl OutputHandler for Panels {
     fn output_state(&mut self) -> &mut OutputState {
         &mut self.output_state
     }
-    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        self.add(qh, output);
+    }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        output: wl_output::WlOutput,
+    ) {
+        self.remove(&output);
+    }
 }
 
-impl LayerShellHandler for PanelSurface {
-    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &LayerSurface) {
-        self.closed = true;
+impl LayerShellHandler for Panels {
+    fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        let Some(i) = self
+            .panels
+            .iter()
+            .position(|p| p.layer.wl_surface() == layer.wl_surface())
+        else {
+            return;
+        };
+        let p = self.panels.remove(i);
+        // When an output goes, its global goes and its panel is dropped with it. A panel closed
+        // on an output that is still there means the compositor wants it gone; once none is
+        // left the shell is done.
+        if self.output_state.outputs().any(|o| o == p.output) {
+            debug!(id = p.id, "the compositor closed a panel");
+            self.closed = self.panels.is_empty();
+        }
     }
 
     fn configure(
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &LayerSurface,
+        layer: &LayerSurface,
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        let settings = self.settings;
+        let Some(p) = self
+            .panels
+            .iter_mut()
+            .find(|p| p.layer.wl_surface() == layer.wl_surface())
+        else {
+            return;
+        };
         // Along the edge the compositor picks the length (0 means it has not yet); across it the
         // panel's height applies if the compositor leaves it to us.
-        let across = self.settings.panel_height;
+        let across = settings.panel_height;
         let (w, h) = match configure.new_size {
-            (0, h) if self.settings.edge.is_vertical() => (across, h),
-            (w, 0) if !self.settings.edge.is_vertical() => (w, across),
+            (0, h) if settings.edge.is_vertical() => (across, h),
+            (w, 0) if !settings.edge.is_vertical() => (w, across),
             size => size,
         };
         if w == 0 || h == 0 {
             return;
         }
-        if (w, h) != self.size || !self.configured {
-            self.size = (w, h);
-            self.configured = true;
-            self.resize_slint();
+        if (w, h) != p.size || !p.configured {
+            p.size = (w, h);
+            p.configured = true;
+            p.resize_slint();
         }
     }
 }
 
-impl SeatHandler for PanelSurface {
+impl SeatHandler for Panels {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.seat_state
     }
@@ -497,7 +638,7 @@ impl SeatHandler for PanelSurface {
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
-impl PointerHandler for PanelSurface {
+impl PointerHandler for Panels {
     fn pointer_frame(
         &mut self,
         _: &Connection,
@@ -506,60 +647,61 @@ impl PointerHandler for PanelSurface {
         events: &[PointerEvent],
     ) {
         for e in events {
-            if &e.surface != self.layer.wl_surface() {
-                continue;
+            if let Some(p) = self.by_surface(&e.surface) {
+                p.dispatch_to_slint(slint_event(e.position, &e.kind));
             }
-            self.dispatch_to_slint(slint_event(e.position, &e.kind));
         }
     }
 }
 
-impl ShmHandler for PanelSurface {
+impl ShmHandler for Panels {
     fn shm_state(&mut self) -> &mut Shm {
         &mut self.shm
     }
 }
 
-impl ProvidesRegistryState for PanelSurface {
+impl ProvidesRegistryState for Panels {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry_state
     }
     registry_handlers![OutputState, SeatState];
 }
 
-impl Dispatch<WpFractionalScaleV1, ()> for PanelSurface {
+impl Dispatch<WpFractionalScaleV1, u32> for Panels {
     fn event(
-        panel: &mut Self,
+        panels: &mut Self,
         _: &WpFractionalScaleV1,
         event: wp_fractional_scale_v1::Event,
-        _: &(),
+        id: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
+            && let Some(p) = panels.panels.iter_mut().find(|p| p.id == *id)
+        {
             let scale = f64::from(scale) / 120.0;
-            if scale != panel.scale {
-                debug!(scale, "panel scale");
-                panel.scale = scale;
-                if panel.configured {
-                    panel.resize_slint();
+            if scale != p.scale {
+                debug!(id, scale, "panel scale");
+                p.scale = scale;
+                if p.configured {
+                    p.resize_slint();
                 }
             }
         }
     }
 }
 
-wayland_client::delegate_noop!(PanelSurface: WpFractionalScaleManagerV1);
-wayland_client::delegate_noop!(PanelSurface: WpViewporter);
-wayland_client::delegate_noop!(PanelSurface: WpViewport);
+wayland_client::delegate_noop!(Panels: WpFractionalScaleManagerV1);
+wayland_client::delegate_noop!(Panels: WpViewporter);
+wayland_client::delegate_noop!(Panels: WpViewport);
 
-delegate_compositor!(PanelSurface);
-delegate_output!(PanelSurface);
-delegate_shm!(PanelSurface);
-delegate_seat!(PanelSurface);
-delegate_pointer!(PanelSurface);
-delegate_layer!(PanelSurface);
-delegate_registry!(PanelSurface);
+delegate_compositor!(Panels);
+delegate_output!(Panels);
+delegate_shm!(Panels);
+delegate_seat!(Panels);
+delegate_pointer!(Panels);
+delegate_layer!(Panels);
+delegate_registry!(Panels);
 
 #[cfg(test)]
 mod tests {
