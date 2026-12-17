@@ -80,6 +80,13 @@ impl Picture {
 /// The cursor size where `XCURSOR_SIZE` does not say, in pixels.
 const THEME_SIZE: u32 = 24;
 
+/// The cursor size `XCURSOR_SIZE` asks for, or [`THEME_SIZE`] where it says nothing usable.
+fn theme_size(env: Option<&str>) -> u32 {
+    env.and_then(|s| s.trim().parse().ok())
+        .filter(|s| (8..=256).contains(s))
+        .unwrap_or(THEME_SIZE)
+}
+
 /// The user's cursor theme, with the shapes it was found to lack.
 pub(crate) struct Themed {
     theme: CursorTheme,
@@ -96,7 +103,8 @@ impl std::fmt::Debug for Themed {
 
 impl Themed {
     pub(crate) fn load(conn: &Connection, shm: WlShm) -> Option<Self> {
-        match CursorTheme::load(conn, shm, THEME_SIZE) {
+        let size = theme_size(std::env::var("XCURSOR_SIZE").ok().as_deref());
+        match CursorTheme::load(conn, shm, size) {
             Ok(theme) => Some(Self {
                 theme,
                 missing: Vec::new(),
@@ -232,6 +240,15 @@ mod tests {
 
     use super::*;
     use slint::{Rgba8Pixel, SharedPixelBuffer};
+
+    #[test]
+    fn the_size_follows_the_environment() {
+        assert_eq!(theme_size(None), THEME_SIZE);
+        assert_eq!(theme_size(Some("48")), 48);
+        assert_eq!(theme_size(Some(" 32 ")), 32);
+        assert_eq!(theme_size(Some("huge")), THEME_SIZE);
+        assert_eq!(theme_size(Some("0")), THEME_SIZE);
+    }
 
     #[test]
     fn the_arrow_has_its_tip_at_the_hotspot_and_an_edge() {

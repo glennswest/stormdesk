@@ -77,6 +77,8 @@ use smithay::wayland::shell::wlr_layer::{
     Anchor, ExclusiveZone, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
     WlrLayerShellHandler, WlrLayerShellState,
 };
+use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
+use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
 use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, SurfaceCachedState, ToplevelSurface, XdgShellHandler,
     XdgShellState, XdgToplevelSurfaceData,
@@ -92,12 +94,13 @@ use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
     delegate_input_method_manager, delegate_layer_shell, delegate_output,
     delegate_primary_selection, delegate_seat, delegate_shm, delegate_text_input_manager,
-    delegate_viewporter, delegate_xdg_activation, delegate_xdg_shell,
+    delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use tracing::{debug, warn};
 
 use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
 use crate::backend::shm::{ShmImage, copy_buffer};
+use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
@@ -162,8 +165,11 @@ pub struct WindowInfo {
     pub id: u64,
     pub app_id: Option<String>,
     pub title: Option<String>,
-    /// Window geometry in global logical coordinates. For a minimized window, where it was.
+    /// Window geometry in global logical coordinates, the title bar included where the
+    /// compositor draws one. For a minimized window, where it was.
     pub geometry: Rect,
+    /// Whether the compositor draws its title bar (COMP-003).
+    pub decorated: bool,
     /// Whether it has keyboard focus (and is shown as active).
     pub focused: bool,
     /// Whether it is maximized (COMP-007).
@@ -231,7 +237,24 @@ struct WmData {
     focus_on_map: bool,
     /// COMP-007: while maximized, the usable area it was last fitted to.
     fitted: Option<Rect>,
+    /// COMP-003: the part of its title bar under the pointer.
+    hovered: Option<Part>,
 }
+
+/// A press on a title bar the compositor draws, until its release (COMP-003).
+#[derive(Debug)]
+struct TitlePress {
+    window: Window,
+    part: Part,
+    button: u32,
+    /// Where the pointer was pressed; a drag from the title starts once it moves away.
+    origin: (f64, f64),
+}
+
+/// How far the pointer moves with the button down before a press on the title becomes a move.
+const DRAG_START: f64 = 4.0;
+/// The longest gap, in ms, between two clicks on a title that maximize or restore its window.
+const DOUBLE_CLICK_MS: u32 = 400;
 
 #[derive(Debug, Clone, Copy)]
 struct Resize {
@@ -246,6 +269,22 @@ fn with_wm<T>(window: &Window, f: impl FnOnce(&mut WmData) -> T) -> T {
     match map.get::<RefCell<WmData>>() {
         Some(cell) => f(&mut cell.borrow_mut()),
         None => f(&mut WmData::default()),
+    }
+}
+
+/// The height of the title bar the compositor draws above `w`: [`TITLE_BAR`] when the window
+/// left its frame to the compositor (COMP-003) and is not fullscreen, else none.
+fn title_height(w: &Window) -> i32 {
+    let Some(t) = w.toplevel() else {
+        return 0;
+    };
+    let state = t.current_state();
+    if state.decoration_mode == Some(DecorationMode::ServerSide)
+        && !state.states.contains(xdg_toplevel::State::Fullscreen)
+    {
+        TITLE_BAR
+    } else {
+        0
     }
 }
 
@@ -378,6 +417,36 @@ pub type SurfaceView = ((i32, i32), Option<(i32, i32)>);
 type Size = (i32, i32);
 
 /// A surface's buffer size in pixels and its size on screen in logical pixels.
+/// Draw `src` (`src_size` pixels, premultiplied ARGB) onto `canvas` at `at`, clipped.
+fn blit(canvas: &mut [u32], size: (i32, i32), src: &[u32], src_size: (i32, i32), at: (i32, i32)) {
+    for y in 0..src_size.1 {
+        let cy = at.1 + y;
+        if cy < 0 || cy >= size.1 {
+            continue;
+        }
+        for x in 0..src_size.0 {
+            let cx = at.0 + x;
+            if cx < 0 || cx >= size.0 {
+                continue;
+            }
+            let (Ok(si), Ok(ci)) = (
+                usize::try_from(y * src_size.0 + x),
+                usize::try_from(cy * size.0 + cx),
+            ) else {
+                continue;
+            };
+            if let (Some(&s), Some(d)) = (src.get(si), canvas.get_mut(ci)) {
+                *d = over(s, *d);
+            }
+        }
+    }
+}
+
+/// Whether the pointer moved far enough from `origin` to start a drag.
+fn moved_from(origin: (f64, f64), p: (f64, f64)) -> bool {
+    (p.0 - origin.0).abs() > DRAG_START || (p.1 - origin.1).abs() > DRAG_START
+}
+
 fn sizes(surface: &WlSurface) -> (Option<Size>, Option<Size>) {
     with_states(surface, |states| {
         let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
@@ -403,6 +472,8 @@ pub struct State {
     pub display_handle: DisplayHandle,
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
+    /// xdg-decoration: windows leave their frame to the compositor by default (COMP-003).
+    pub xdg_decoration_state: XdgDecorationState,
     pub layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
     pub output_manager_state: OutputManagerState,
@@ -458,6 +529,12 @@ pub struct State {
     /// The time of the latest input event, for events the compositor makes itself.
     last_time: u32,
     grab: Option<Grab>,
+    /// A press on a title bar, until its release (COMP-003).
+    title_press: Option<TitlePress>,
+    /// The window and time of the last click on a title, for double-clicks.
+    last_title_click: Option<(u64, u32)>,
+    /// Draws the title bars, made on first use; `None` inside once it could not be made.
+    painter: RefCell<Option<Option<Painter>>>,
 }
 
 impl std::fmt::Debug for State {
@@ -483,6 +560,7 @@ impl State {
     pub fn new(dh: &DisplayHandle, size: (i32, i32)) -> Result<Self, StateError> {
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
+        let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
         let layer_shell_state = WlrLayerShellState::new::<Self>(dh);
         let shm_state = ShmState::new::<Self>(dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(dh);
@@ -517,6 +595,7 @@ impl State {
             display_handle: dh.clone(),
             compositor_state,
             xdg_shell_state,
+            xdg_decoration_state,
             layer_shell_state,
             shm_state,
             output_manager_state,
@@ -553,6 +632,9 @@ impl State {
             last_input: None,
             last_time: 0,
             grab: None,
+            title_press: None,
+            last_title_click: None,
+            painter: RefCell::new(None),
         };
         state.add_output(Monitor {
             connector: "headless-1".into(),
@@ -654,12 +736,16 @@ impl State {
             buffer_pixels,
             surface_size,
             output,
+            decorated: title_height(w) > 0,
         }
     }
 
-    /// A mapped window's geometry in global logical coordinates.
+    /// A mapped window's geometry in global logical coordinates: its frame, the title bar the
+    /// compositor draws above it included (COMP-003). Window policy places frames.
     fn window_rect(&self, w: &Window) -> Option<Rect> {
-        self.space.element_geometry(w).map(to_rect)
+        let r = self.space.element_geometry(w).map(to_rect)?;
+        let th = title_height(w);
+        Some(Rect::new(r.x, r.y - th, r.w, r.h + th))
     }
 
     fn focused_window(&self) -> Option<Window> {
@@ -685,9 +771,11 @@ impl State {
             .cloned()
     }
 
-    /// Move a mapped window so its geometry starts at `loc`. It goes on top of the stack.
+    /// Move a mapped window so its frame starts at `loc`. It goes on top of the stack.
     fn place_at(&mut self, window: &Window, loc: (i32, i32)) {
-        self.space.map_element(window.clone(), loc, false);
+        let th = title_height(window);
+        self.space
+            .map_element(window.clone(), (loc.0, loc.1 + th), false);
     }
 
     /// COMP-005: give `window` keyboard focus, show it active and raise it to the top.
@@ -782,9 +870,10 @@ impl State {
             .output_of_rect(current)
             .map_or_else(|| self.usable_area(), |o| self.usable_of(&o));
         with_wm(window, |d| d.fitted = Some(usable));
+        let th = title_height(window);
         toplevel.with_pending_state(|s| {
             s.states.set(xdg_toplevel::State::Maximized);
-            s.size = Some((usable.w, usable.h).into());
+            s.size = Some((usable.w, usable.h - th).into());
         });
         toplevel.send_pending_configure();
         self.place_at(window, (usable.x, usable.y));
@@ -800,10 +889,11 @@ impl State {
 
     fn unmaximize_to(&mut self, window: &Window, rect: Rect) {
         with_wm(window, |d| d.fitted = None);
+        let th = title_height(window);
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|s| {
                 s.states.unset(xdg_toplevel::State::Maximized);
-                s.size = Some((rect.w, rect.h).into());
+                s.size = Some((rect.w, rect.h - th).into());
             });
             toplevel.send_pending_configure();
         }
@@ -833,8 +923,9 @@ impl State {
                 continue;
             }
             with_wm(&w, |d| d.fitted = Some(usable));
+            let th = title_height(&w);
             if let Some(t) = w.toplevel() {
-                t.with_pending_state(|s| s.size = Some((usable.w, usable.h).into()));
+                t.with_pending_state(|s| s.size = Some((usable.w, usable.h - th).into()));
                 t.send_pending_configure();
             }
             self.place_at(&w, (usable.x, usable.y));
@@ -967,6 +1058,17 @@ impl State {
             pointer.frame(self);
             return;
         }
+        // COMP-003: a press on a title becomes a move once the pointer leaves where it was.
+        if let Some(press) = self
+            .title_press
+            .take_if(|t| t.part == Part::Title && moved_from(t.origin, p))
+            && let Some(start) = self.window_rect(&press.window)
+        {
+            self.pointer_moved_to(press.origin);
+            self.start_grab(press.window, press.button, GrabKind::Move { start }, false);
+            return self.pointer_motion(p, time);
+        }
+        self.update_title_hover(p);
         let focus = self.surface_under(p);
         pointer.motion(
             self,
@@ -980,20 +1082,103 @@ impl State {
         pointer.frame(self);
     }
 
+    /// Put the pointer at `p` without telling clients, for a grab that starts where a press was.
+    fn pointer_moved_to(&mut self, p: (f64, f64)) {
+        let pointer = self.pointer.clone();
+        pointer.motion(
+            self,
+            None,
+            &MotionEvent {
+                location: p.into(),
+                serial: SERIAL_COUNTER.next_serial(),
+                time: self.last_time,
+            },
+        );
+    }
+
+    /// COMP-003: what the press on a title bar does once released: a button acts if the pointer
+    /// is still on it; two clicks on the title close together maximize or restore the window.
+    fn title_released(&mut self, press: TitlePress, time: u32) {
+        let p = self.pointer_location();
+        let Some(rect) = self.window_rect(&press.window) else {
+            return;
+        };
+        if decoration::part_at(rect, p) != Some(press.part) {
+            return;
+        }
+        let id = with_wm(&press.window, |d| d.id);
+        match press.part {
+            Part::Title => {
+                let double = self
+                    .last_title_click
+                    .is_some_and(|(w, t)| w == id && time.wrapping_sub(t) <= DOUBLE_CLICK_MS);
+                if double {
+                    self.last_title_click = None;
+                    self.toggle_maximized(&press.window);
+                } else {
+                    self.last_title_click = Some((id, time));
+                }
+            }
+            Part::Minimize => self.minimize(&press.window),
+            Part::Maximize => self.toggle_maximized(&press.window),
+            Part::Close => {
+                if let Some(t) = press.window.toplevel() {
+                    t.send_close();
+                }
+            }
+        }
+        self.refocus_pointer();
+    }
+
+    fn toggle_maximized(&mut self, window: &Window) {
+        if with_wm(window, |d| d.restore.is_some()) {
+            self.unmaximize(window);
+        } else {
+            self.maximize(window);
+        }
+    }
+
+    /// Note which title-bar part is under `p`, on the top window there, for drawing it hovered.
+    fn update_title_hover(&mut self, p: (f64, f64)) {
+        let top = self
+            .space
+            .elements()
+            .rev()
+            .find(|w| self.window_rect(w).is_some_and(|r| r.contains(p)))
+            .cloned();
+        for w in self.space.elements() {
+            let part = if Some(w) == top.as_ref() && title_height(w) > 0 {
+                self.window_rect(w)
+                    .and_then(|r| decoration::part_at(r, p))
+                    .filter(|part| *part != Part::Title)
+            } else {
+                None
+            };
+            with_wm(w, |d| d.hovered = part);
+        }
+    }
+
     fn resize_to(&mut self, window: &Window, start: Rect, edges: Edges, delta: (i32, i32)) {
         let Some(toplevel) = window.toplevel() else {
             return;
         };
+        // The client's limits are for its surface; the frame adds the title bar.
+        let th = title_height(window);
         let (min, max) = size_limits(toplevel.wl_surface());
+        let (min, max) = (
+            (min.0, min.1 + th),
+            (max.0, if max.1 > 0 { max.1 + th } else { 0 }),
+        );
         let target = policy::resize_rect(start, edges, delta, min, max);
+        let size = (target.w, target.h - th);
         with_wm(window, |d| {
             d.resize = Some(Resize {
                 start,
                 edges,
-                requested: (target.w, target.h),
+                requested: size,
             });
         });
-        toplevel.with_pending_state(|s| s.size = Some((target.w, target.h).into()));
+        toplevel.with_pending_state(|s| s.size = Some(size.into()));
         toplevel.send_pending_configure();
     }
 
@@ -1010,6 +1195,15 @@ impl State {
             }
         } else {
             self.buttons.retain(|b| *b != button);
+            if self
+                .title_press
+                .as_ref()
+                .is_some_and(|t| t.button == button)
+                && let Some(press) = self.title_press.take()
+            {
+                self.title_released(press, time);
+                return;
+            }
             if let Some(grab) = &self.grab {
                 // Other buttons pressed during a grab never reached a client.
                 if grab.button != button {
@@ -1066,6 +1260,22 @@ impl State {
         self.focus_window(&window, SERIAL_COUNTER.next_serial());
         let maximized = with_wm(&window, |d| d.restore.is_some());
         let super_held = self.keyboard.modifier_state().logo;
+        // COMP-003: the title bar the compositor draws is the compositor's to act on.
+        if border.is_none()
+            && !super_held
+            && title_height(&window) > 0
+            && let Some(part) = decoration::part_at(rect, p)
+        {
+            if button == codes::BTN_LEFT {
+                self.title_press = Some(TitlePress {
+                    window,
+                    part,
+                    button,
+                    origin: p,
+                });
+            }
+            return false;
+        }
         let kind = match (border, super_held, button) {
             (Some(edges), _, codes::BTN_LEFT) if !maximized => {
                 Some(GrabKind::Resize { start: rect, edges })
@@ -1271,15 +1481,16 @@ impl State {
         let occupied: Vec<Rect> = self
             .space
             .elements()
-            .filter_map(|w| self.space.element_geometry(w).map(to_rect))
+            .filter_map(|w| self.window_rect(w))
             .collect();
-        let spot = policy::place(usable, (geo.size.w, geo.size.h), &occupied);
+        let th = title_height(&window);
+        let spot = policy::place(usable, (geo.size.w, geo.size.h + th), &occupied);
         debug!(?spot, "placing toplevel");
         // The element location is where the window geometry goes (the space offsets the surface
-        // by the geometry's own origin, for client-side shadows). A new window goes on top but
-        // does not take focus unless it was activated with a good token (COMP-005).
-        self.space
-            .map_element(window.clone(), (spot.x, spot.y), false);
+        // by the geometry's own origin, for client-side shadows), below the title bar the
+        // compositor draws. A new window goes on top but does not take focus unless it was
+        // activated with a good token (COMP-005).
+        self.place_at(&window, (spot.x, spot.y));
         let (maximize, focus) = with_wm(&window, |d| {
             (
                 std::mem::take(&mut d.maximize_on_map),
@@ -1303,7 +1514,8 @@ impl State {
             return;
         };
         let size = window.geometry().size;
-        let rect = policy::anchor_resized(resize.start, resize.edges, (size.w, size.h));
+        let th = title_height(window);
+        let rect = policy::anchor_resized(resize.start, resize.edges, (size.w, size.h + th));
         if self
             .window_rect(window)
             .is_some_and(|r| (r.x, r.y) != (rect.x, rect.y))
@@ -2152,6 +2364,7 @@ impl State {
         };
         layers(&mut canvas, Layer::Background);
         layers(&mut canvas, Layer::Bottom);
+        let focused = self.focused_window();
         for w in self.space.elements() {
             if let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) {
                 paint_tree(
@@ -2160,6 +2373,21 @@ impl State {
                     t.wl_surface(),
                     loc - w.geometry().loc - area.loc,
                 );
+            }
+            if title_height(w) > 0
+                && let Some(frame) = self.window_rect(w)
+            {
+                let look = Look {
+                    title: self.info(w, frame, false).title.unwrap_or_default(),
+                    width: frame.w,
+                    active: focused.as_ref() == Some(w),
+                    maximized: with_wm(w, |d| d.restore.is_some()),
+                    hovered: with_wm(w, |d| d.hovered),
+                };
+                if let Some(bar) = self.paint_title(&look) {
+                    let at = (frame.x - area.loc.x, frame.y - area.loc.y);
+                    blit(&mut canvas, size, &bar, (frame.w, TITLE_BAR), at);
+                }
             }
         }
         layers(&mut canvas, Layer::Top);
@@ -2171,6 +2399,20 @@ impl State {
             format: Format::Argb8888,
             bytes: canvas.iter().flat_map(|p| p.to_le_bytes()).collect(),
         }
+    }
+
+    /// A title bar's pixels, from the painter made on first use. `None` where it cannot be made:
+    /// this thread's Slint platform belongs to someone else.
+    fn paint_title(&self, look: &Look) -> Option<Vec<u32>> {
+        let mut painter = self.painter.borrow_mut();
+        let painter = painter.get_or_insert_with(|| match Painter::new() {
+            Ok(p) => Some(p),
+            Err(e) => {
+                warn!(%e, "title bars cannot be drawn");
+                None
+            }
+        });
+        Some(painter.as_mut()?.paint(look))
     }
 
     /// Let process `pid` bind the input method manager and become the seat's input method (#75).
@@ -2433,6 +2675,28 @@ impl XdgShellHandler for State {
     }
 }
 
+/// COMP-003: windows leave their frame to the compositor unless they ask to draw their own.
+impl XdgDecorationHandler for State {
+    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
+        set_decoration(&toplevel, DecorationMode::ServerSide);
+    }
+
+    fn request_mode(&mut self, toplevel: ToplevelSurface, mode: DecorationMode) {
+        set_decoration(&toplevel, mode);
+    }
+
+    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
+        set_decoration(&toplevel, DecorationMode::ServerSide);
+    }
+}
+
+fn set_decoration(toplevel: &ToplevelSurface, mode: DecorationMode) {
+    toplevel.with_pending_state(|s| s.decoration_mode = Some(mode));
+    if toplevel.is_initial_configure_sent() {
+        toplevel.send_pending_configure();
+    }
+}
+
 impl WlrLayerShellHandler for State {
     fn shell_state(&mut self) -> &mut WlrLayerShellState {
         &mut self.layer_shell_state
@@ -2539,4 +2803,5 @@ delegate_fractional_scale!(State);
 delegate_viewporter!(State);
 delegate_cursor_shape!(State);
 delegate_xdg_shell!(State);
+delegate_xdg_decoration!(State);
 delegate_layer_shell!(State);

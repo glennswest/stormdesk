@@ -529,11 +529,17 @@ impl WlWindow {
             let viewport = viewporter.get_viewport(&surface, &self.shared.qh, ());
             *self.fractional.borrow_mut() = Some((fractional, viewport));
         }
-        let xdg = self.shared.xdg_shell.create_window(
-            surface,
-            WindowDecorations::RequestServer,
-            &self.shared.qh,
-        );
+        // A window without a frame (Slint's `no-frame`) asks that nobody draw one; the others
+        // ask the compositor to (COMP-003), and draw their own if it leaves it to them.
+        let decorations = if self.no_frame.get() {
+            WindowDecorations::RequestClient
+        } else {
+            WindowDecorations::RequestServer
+        };
+        let xdg = self
+            .shared
+            .xdg_shell
+            .create_window(surface, decorations, &self.shared.qh);
         xdg.set_app_id(self.shared.app_id.clone());
         *self.requested.borrow_mut() = Requested::default();
         *self.xdg.borrow_mut() = Some(xdg);
@@ -678,7 +684,16 @@ impl WindowAdapter for WlWindow {
             self.preferred.set(preferred);
         }
         if let Some(item) = WindowInner::from_pub(&self.window).window_item() {
-            self.no_frame.set(item.as_pin_ref().no_frame());
+            let no_frame = item.as_pin_ref().no_frame();
+            if self.no_frame.replace(no_frame) != no_frame
+                && let Some(xdg) = self.xdg.borrow().as_ref()
+            {
+                xdg.request_decoration_mode(Some(if no_frame {
+                    DecorationMode::Client
+                } else {
+                    DecorationMode::Server
+                }));
+            }
         }
         *self.pending.borrow_mut() = Requested {
             title: properties.title().to_string(),

@@ -22,8 +22,8 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::utils::{Rectangle, Transform};
 
-mod ui {
-    // Generated from the shell's .slint source by build.rs.
+pub(crate) mod ui {
+    // Generated from ui/compositor.slint (the shell's panel and the title bar) by build.rs.
     #![allow(
         clippy::all,
         clippy::unwrap_used,
@@ -47,7 +47,7 @@ pub enum FallbackError {
 
 thread_local! {
     /// The window adapter the next component created on this thread gets.
-    static NEXT_WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
+    pub(crate) static NEXT_WINDOW: RefCell<Option<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(None) };
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -68,7 +68,7 @@ impl Platform for CompositorPlatform {
     }
 }
 
-fn install_platform() -> Result<(), FallbackError> {
+pub(crate) fn install_platform() -> Result<(), FallbackError> {
     if INSTALLED.with(Cell::get) {
         return Ok(());
     }

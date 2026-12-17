@@ -18,7 +18,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 |---|---|---|---|
 | COMP-001 | MUST | M1 | Run nested (winit), on bare metal (DRM/KMS via libseat), and headless (tests). Headless, the output can be captured as an image: every surface's current buffer composited in stacking order. |
 | COMP-002 | MUST | M1 | Multiple outputs with independent mode, scale (incl. fractional) and position; hotplug without restart. Each output has its own usable area and layer surfaces; a layer surface whose client names no output goes on the primary and follows it. Every surface is told the scale of the output it is mostly on. Windows follow their output when the arrangement moves it; a window on an unplugged output moves to the primary at the same place relative to the output's top left, and a window left outside every output after a scale, mode or arrangement change is brought onto the output it overlaps most. Modes are any size (8K included): buffers are sized from the logical size × scale. (#7) |
-| COMP-003 | MUST | M1 | Server-side decorations by default: title, minimize, maximize, close, drawn from theme tokens. Honour client-side when the client requests it. |
+| COMP-003 | MUST | M1 | Server-side decorations by default: title, minimize, maximize, close, drawn from theme tokens. Honour client-side when the client requests it. Offered through xdg-decoration: a window that binds it and asks for nothing, or for server-side, gets a 32 px title bar above its content (the title, then 40 px wide minimize, maximize or restore, and close buttons at the right); the bar is surface-2 while the window is active and surface-1 otherwise, a hovered button surface-3, a hovered close button the error colour. Dragging the title moves the window, a double-click on it maximizes or restores it. A window that asks for client-side, or does not use the protocol, draws its own. |
 | COMP-004 | MUST | M1 | New windows open centred on the output under the pointer, cascaded by 32 logical px if the spot is taken, never off-screen. |
 | COMP-005 | MUST | M1 | Click-to-focus; focused window raised. Focus never moves to a window the user did not act on, except via xdg-activation tokens. |
 | COMP-006 | MUST | M1 | Move with title-bar drag or Super+drag; resize from 8 px borders or Super+right-drag. |
@@ -48,6 +48,10 @@ of an older click, moves nothing.
 **COMP-006-a** — Given an 800×600 window, when the user Super+drags it by (100, 50), then it moves by
 (100, 50) and the client sees no press; when the user drags its left border 50 px left, then its
 right edge stays put and it is 50 px wider.
+**COMP-003-a** — Given a window that leaves its frame to the compositor, then its geometry is its
+content with the title bar above; a drag on the title moves it, a double-click maximizes it (the bar
+stays, the content fills the rest), the maximize button restores it, minimize hides it and close
+closes it; a window that asks for no frame gets none.
 **COMP-007-a** — Given a focused window, when the user presses Super+Up, then it fills the usable
 area; Super+Down, or its unmaximize request, restores the geometry it had before.
 **COMP-008-a** — Given a focused window, when it is minimized, then it is not shown and nothing has

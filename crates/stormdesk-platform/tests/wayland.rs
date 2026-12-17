@@ -110,6 +110,8 @@ struct Client {
 impl Client {
     fn start() -> Self {
         let mut comp = Headless::new((1280, 800)).unwrap();
+        // This test is of the frame the window draws itself (#71): the compositor offers none.
+        comp.withdraw_server_decorations();
         let stream = comp.connect().unwrap();
         let (tx, events) = channel();
         let (quit_tx, quit_rx) = channel();
@@ -477,7 +479,7 @@ fn a_window_on_the_platform() {
         Some("platform test"),
         "the window's title"
     );
-    // Our compositor draws no decorations, so the window draws its frame: borders and a title
+    // The compositor here offers no decorations, so the window draws its frame: borders and a title
     // bar around the 300x200 content (#71).
     let g = w.geometry;
     assert_eq!(

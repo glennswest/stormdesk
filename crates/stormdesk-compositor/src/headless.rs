@@ -363,6 +363,13 @@ impl Headless {
         self.comp.display.handle().remove_global::<State>(id);
     }
 
+    /// Stop offering xdg-decoration, as a compositor that draws no frames would: windows then
+    /// draw their own (COMP-003). Clients connecting afterwards are not offered it.
+    pub fn withdraw_server_decorations(&mut self) {
+        let id = self.comp.state.xdg_decoration_state.global();
+        self.comp.display.handle().remove_global::<State>(id);
+    }
+
     /// Let process `pid` use the private shell socket.
     pub fn allow_peer(&mut self, pid: u32) {
         self.comp.peers.allow(pid);

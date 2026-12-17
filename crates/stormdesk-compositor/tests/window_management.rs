@@ -261,7 +261,9 @@ fn start(comp: &mut Headless, role: Role) -> Running {
         let (surface, own_size) = match &role {
             Role::Toplevel { app_id, size } => {
                 let xdg = XdgShell::bind(&globals, &qh).unwrap();
-                let window = xdg.create_window(wl_surface, WindowDecorations::ServerDefault, &qh);
+                // These tests are of window policy on the client's own geometry: the client
+                // does not use xdg-decoration, so the compositor draws no title bar (COMP-003).
+                let window = xdg.create_window(wl_surface, WindowDecorations::ClientOnly, &qh);
                 window.set_app_id(app_id.clone());
                 window.set_title(app_id.clone());
                 window.commit();
