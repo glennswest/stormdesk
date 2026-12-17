@@ -28,6 +28,10 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
+# Screenshots of the test's steps, when STORMDESK_SHOTS names a directory. Already in the graph
+# through Slint's image loading.
+png = "0.18"
 # The headless compositor is the test harness: real Wayland, real windows (COMP-001).
 stormdesk-compositor.workspace = true
 

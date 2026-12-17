@@ -12,7 +12,12 @@
 //! - keyboard focus, keys with repeat at the compositor's rate, and modifiers;
 //! - cursor shapes, where the compositor offers wp_cursor_shape_v1;
 //! - the clipboard and the primary selection, for copy and paste (`clipboard`);
-//! - input methods, composing text into the focused field (`ime`).
+//! - input methods, composing text into the focused field (`ime`);
+//! - touch, as Slint touch points;
+//! - drag-and-drop to and from other windows and applications (`dnd`).
+//!
+//! A window draws its own frame where the compositor draws none, at the compositor's scale,
+//! fractional ones included (`window`); cursors are named shapes or images (`cursor`).
 //!
 //! Screen readers see each window's accessible items on the AT-SPI bus, and can focus, press,
 //! change and expand them (`access`).
@@ -26,6 +31,8 @@
 
 mod access;
 mod clipboard;
+mod cursor;
+mod dnd;
 mod ime;
 mod keys;
 mod window;
@@ -36,6 +43,9 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use i_slint_core::input::{TouchHistory, TouchPhase};
+use i_slint_core::lengths::LogicalPoint;
+use i_slint_core::platform::InternalEvent;
 use slint::platform::{Clipboard, EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{EventLoopError, LogicalPosition, PlatformError, SharedString};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
@@ -44,27 +54,41 @@ use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle, RegistrationToken, channel};
 use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{
-    Shape, WpCursorShapeDeviceV1,
+    WpCursorShapeDeviceV1,
 };
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::cursor_shape::CursorShapeManager;
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
+use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
+use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
+    wp_viewport::WpViewport, wp_viewporter::WpViewporter,
+};
+use smithay_client_toolkit::seat::touch::TouchHandler;
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
+use smithay_client_toolkit::shm::slot::SlotPool;
+use smithay_client_toolkit::subcompositor::SubcompositorState;
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::xdg::window::{Window as XdgWindow, WindowConfigure, WindowHandler};
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
 use smithay_client_toolkit::{
     delegate_compositor, delegate_data_device, delegate_output, delegate_pointer,
-    delegate_primary_selection, delegate_registry, delegate_seat, delegate_shm, delegate_xdg_shell,
-    delegate_xdg_window, registry_handlers,
+    delegate_primary_selection, delegate_registry, delegate_seat, delegate_shm,
+    delegate_subcompositor, delegate_touch, delegate_xdg_shell, delegate_xdg_window,
+    registry_handlers,
 };
 use tracing::{debug, warn};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard};
-use wayland_client::protocol::{wl_output, wl_pointer::WlPointer, wl_seat, wl_surface::WlSurface};
+use wayland_client::protocol::{
+    wl_output, wl_pointer::WlPointer, wl_seat, wl_surface::WlSurface, wl_touch::WlTouch,
+};
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 
+use cursor::Cursor;
 use keys::Keyboard;
 use window::WlWindow;
 
@@ -96,30 +120,30 @@ pub(crate) struct Shared {
     pub(crate) app_id: String,
     windows: RefCell<Vec<Weak<WlWindow>>>,
     cursor_shape: Option<CursorShapeManager>,
-    pointer: RefCell<PointerFocus>,
+    pub(crate) pointer: RefCell<PointerFocus>,
     pub(crate) proxy: Proxy,
     next_window: std::cell::Cell<u64>,
-    clipboard: RefCell<clipboard::Clipboards>,
+    pub(crate) clipboard: RefCell<clipboard::Clipboards>,
     text_input: RefCell<ime::TextInput>,
+    /// For window frames (#71), fractional scales (#72), and image cursors and drag icons (#73).
+    pub(crate) subcompositor: Option<Arc<SubcompositorState>>,
+    pub(crate) fractional_scale: Option<WpFractionalScaleManagerV1>,
+    pub(crate) viewporter: Option<WpViewporter>,
+    pub(crate) pictures: RefCell<Option<SlotPool>>,
+    cursor_surface: WlSurface,
+    pub(crate) conn: Connection,
+    pub(crate) drags: RefCell<dnd::Drags>,
 }
 
-/// The pointer, and the surface it is over since which enter.
+/// The pointer, the surface it is over since which enter, and the window whose frame it is on.
 #[derive(Default)]
-struct PointerFocus {
+pub(crate) struct PointerFocus {
     pointer: Option<WlPointer>,
     shape_device: Option<WpCursorShapeDeviceV1>,
+    pub(crate) seat: Option<wl_seat::WlSeat>,
     surface: Option<WlSurface>,
     serial: u32,
-}
-
-impl PointerFocus {
-    fn show(&self, shape: Option<Shape>) {
-        match (shape, &self.shape_device, &self.pointer) {
-            (Some(shape), Some(device), _) => device.set_shape(self.serial, shape),
-            (None, _, Some(pointer)) => pointer.set_cursor(self.serial, None, 0, 0),
-            _ => {}
-        }
-    }
+    frame: Option<Weak<WlWindow>>,
 }
 
 impl Shared {
@@ -145,11 +169,35 @@ impl Shared {
         id
     }
 
-    /// Show `shape` if the pointer is over `surface`.
-    pub(crate) fn set_cursor(&self, surface: &WlSurface, shape: Option<Shape>) {
+    /// Show `cursor` if the pointer is over `surface`.
+    pub(crate) fn set_cursor(&self, surface: &WlSurface, cursor: &Cursor) {
+        if self.pointer.borrow().surface.as_ref() == Some(surface) {
+            self.show_cursor(cursor);
+        }
+    }
+
+    /// Show `cursor` as the pointer's.
+    fn show_cursor(&self, cursor: &Cursor) {
         let focus = self.pointer.borrow();
-        if focus.surface.as_ref() == Some(surface) {
-            focus.show(shape);
+        let Some(pointer) = &focus.pointer else {
+            return;
+        };
+        match cursor {
+            Cursor::Hidden => pointer.set_cursor(focus.serial, None, 0, 0),
+            Cursor::Shape(shape) => {
+                // Without the cursor-shape protocol the compositor's cursor stays as it is.
+                if let Some(device) = &focus.shape_device {
+                    device.set_shape(focus.serial, *shape);
+                }
+            }
+            Cursor::Image(picture, (x, y)) => {
+                let mut pool = self.pictures.borrow_mut();
+                if let Some(pool) = pool.as_mut()
+                    && picture.paint(&self.cursor_surface, pool)
+                {
+                    pointer.set_cursor(focus.serial, Some(&self.cursor_surface), *x, *y);
+                }
+            }
         }
     }
 }
@@ -170,6 +218,9 @@ pub(crate) struct App {
     /// Repeats per second and delay in milliseconds.
     repeat: (i32, i32),
     repeating: Option<RegistrationToken>,
+    /// Touch points down: the window each went down on, and where it last was.
+    touches: Vec<(i32, Weak<WlWindow>, (f64, f64))>,
+    touch: Option<WlTouch>,
     quit: bool,
 }
 
@@ -440,6 +491,13 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
     let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|_| Error::Missing("xdg_wm_base"))?;
     let shm = Shm::bind(&globals, &qh).map_err(|_| Error::Missing("wl_shm"))?;
     let cursor_shape = CursorShapeManager::bind(&globals, &qh).ok();
+    let subcompositor = SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh)
+        .ok()
+        .map(Arc::new);
+    let fractional_scale = globals.bind(&qh, 1..=1, ()).ok();
+    let viewporter = globals.bind(&qh, 1..=1, ()).ok();
+    let pictures = SlotPool::new(64 * 64 * 4, &shm).ok();
+    let cursor_surface = compositor.create_surface(&qh);
 
     let event_loop: EventLoop<'static, App> = EventLoop::try_new().map_err(wayland)?;
     WaylandSource::new(conn.clone(), queue)
@@ -476,6 +534,13 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         next_window: std::cell::Cell::new(0),
         clipboard: RefCell::new(clipboard::Clipboards::bind(&globals, &qh)),
         text_input: RefCell::new(ime::TextInput::bind(&globals, &qh)),
+        subcompositor,
+        fractional_scale,
+        viewporter,
+        pictures: RefCell::new(pictures),
+        cursor_surface,
+        conn: conn.clone(),
+        drags: RefCell::new(dnd::Drags::default()),
     });
 
     let app = App {
@@ -491,6 +556,8 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         held: Vec::new(),
         repeat: DEFAULT_REPEAT,
         repeating: None,
+        touches: Vec::new(),
+        touch: None,
         quit: false,
     };
     slint::platform::set_platform(Box::new(WaylandPlatform {
@@ -513,7 +580,7 @@ impl CompositorHandler for App {
         factor: i32,
     ) {
         if let Some(w) = self.shared.window_for(surface) {
-            w.set_scale(u32::try_from(factor).unwrap_or(1));
+            w.set_integer_scale(u32::try_from(factor).unwrap_or(1));
         }
     }
     fn transform_changed(
@@ -568,8 +635,7 @@ impl WindowHandler for App {
         _: u32,
     ) {
         if let Some(w) = self.shared.window_for(window.wl_surface()) {
-            let (width, height) = configure.new_size;
-            w.configure((width.map(|n| n.get()), height.map(|n| n.get())));
+            w.configure(&configure, &self.shm);
         }
     }
 }
@@ -591,6 +657,12 @@ impl SeatHandler for App {
             self.shared.clipboard.borrow_mut().add_seat(qh, &seat);
             self.shared.text_input.borrow_mut().add_seat(qh, &seat);
         }
+        if capability == Capability::Touch && self.touch.is_none() {
+            match self.seat_state.get_touch(qh, &seat) {
+                Ok(touch) => self.touch = Some(touch),
+                Err(e) => warn!(%e, "no touch"),
+            }
+        }
         if capability == Capability::Pointer && self.shared.pointer.borrow().pointer.is_none() {
             match self.seat_state.get_pointer(qh, &seat) {
                 Ok(pointer) => {
@@ -602,6 +674,7 @@ impl SeatHandler for App {
                     let mut focus = self.shared.pointer.borrow_mut();
                     focus.pointer = Some(pointer);
                     focus.shape_device = device;
+                    focus.seat = Some(seat.clone());
                 }
                 Err(e) => warn!(%e, "no pointer"),
             }
@@ -633,6 +706,13 @@ impl SeatHandler for App {
                     p.release();
                 }
                 focus.surface = None;
+                focus.frame = None;
+            }
+            Capability::Touch => {
+                self.touches.clear();
+                if let Some(t) = self.touch.take() {
+                    t.release();
+                }
             }
             _ => {}
         }
@@ -650,6 +730,7 @@ impl PointerHandler for App {
     ) {
         for e in events {
             let Some(window) = self.shared.window_for(&e.surface) else {
+                self.frame_pointer(e);
                 continue;
             };
             match e.kind {
@@ -660,7 +741,8 @@ impl PointerHandler for App {
                     let mut focus = self.shared.pointer.borrow_mut();
                     focus.surface = Some(e.surface.clone());
                     focus.serial = serial;
-                    focus.show(window.cursor());
+                    drop(focus);
+                    self.shared.show_cursor(&window.cursor());
                 }
                 PointerEventKind::Leave { .. } => {
                     self.shared.pointer.borrow_mut().surface = None;
@@ -671,6 +753,171 @@ impl PointerHandler for App {
         }
     }
 }
+
+impl App {
+    /// A pointer event on a surface that is not a window's own: one of a window frame's.
+    fn frame_pointer(&mut self, e: &PointerEvent) {
+        let on_frame = self
+            .shared
+            .pointer
+            .borrow()
+            .frame
+            .as_ref()
+            .and_then(Weak::upgrade);
+        match e.kind {
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                if let PointerEventKind::Enter { serial } = e.kind {
+                    let mut focus = self.shared.pointer.borrow_mut();
+                    focus.surface = Some(e.surface.clone());
+                    focus.serial = serial;
+                }
+                let found = self.shared.windows().into_iter().find_map(|w| {
+                    w.frame_pointer(&e.surface, e.position)
+                        .map(|icon| (w, icon))
+                });
+                debug!(at = ?e.position, icon = ?found.as_ref().map(|f| f.1), "pointer over a frame");
+                if let Some((w, icon)) = found {
+                    self.shared.pointer.borrow_mut().frame = Some(Rc::downgrade(&w));
+                    self.shared
+                        .show_cursor(&Cursor::Shape(cursor::icon_shape(icon)));
+                }
+            }
+            PointerEventKind::Leave { .. } => {
+                if let Some(w) = on_frame {
+                    w.frame_left();
+                }
+                let mut focus = self.shared.pointer.borrow_mut();
+                focus.frame = None;
+                focus.surface = None;
+            }
+            PointerEventKind::Press { button, serial, .. }
+            | PointerEventKind::Release { button, serial, .. } => {
+                let pressed = matches!(e.kind, PointerEventKind::Press { .. });
+                if pressed {
+                    self.shared.clipboard.borrow_mut().input(serial);
+                }
+                let seat = self.shared.pointer.borrow().seat.clone();
+                debug!(
+                    button,
+                    pressed,
+                    frame = on_frame.is_some(),
+                    seat = seat.is_some(),
+                    "a click on a frame"
+                );
+                if let (Some(w), Some(seat)) = (on_frame, seat) {
+                    w.frame_click(button, pressed, &seat, serial);
+                }
+            }
+            PointerEventKind::Axis { .. } => {}
+        }
+    }
+
+    /// The window a touch point went down on.
+    fn touched(&self, id: i32) -> Option<(Rc<WlWindow>, (f64, f64))> {
+        self.touches
+            .iter()
+            .find(|(i, _, _)| *i == id)
+            .and_then(|(_, w, at)| w.upgrade().map(|w| (w, *at)))
+    }
+
+    fn touch_event(window: &WlWindow, id: i32, at: (f64, f64), phase: TouchPhase) {
+        window.dispatch(WindowEvent::internal(InternalEvent::Touch {
+            id,
+            position: LogicalPoint::new(at.0 as f32, at.1 as f32),
+            phase,
+            event_time: None,
+            history: TouchHistory::default(),
+        }));
+    }
+}
+
+impl TouchHandler for App {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlTouch,
+        serial: u32,
+        _: u32,
+        surface: WlSurface,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        self.shared.clipboard.borrow_mut().input(serial);
+        let Some(window) = self.shared.window_for(&surface) else {
+            return;
+        };
+        self.touches.retain(|(i, _, _)| *i != id);
+        self.touches.push((id, Rc::downgrade(&window), position));
+        Self::touch_event(&window, id, position, TouchPhase::Started);
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: u32, _: u32, id: i32) {
+        if let Some((window, at)) = self.touched(id) {
+            Self::touch_event(&window, id, at, TouchPhase::Ended);
+        }
+        self.touches.retain(|(i, _, _)| *i != id);
+    }
+
+    fn motion(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlTouch,
+        _: u32,
+        id: i32,
+        position: (f64, f64),
+    ) {
+        if let Some((window, _)) = self.touched(id) {
+            if let Some(t) = self.touches.iter_mut().find(|(i, _, _)| *i == id) {
+                t.2 = position;
+            }
+            Self::touch_event(&window, id, position, TouchPhase::Moved);
+        }
+    }
+
+    fn shape(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlTouch,
+        _: i32,
+        _: f64,
+        _: f64,
+    ) {
+    }
+
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: i32, _: f64) {}
+
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch) {
+        for (id, window, at) in std::mem::take(&mut self.touches) {
+            if let Some(window) = window.upgrade() {
+                Self::touch_event(&window, id, at, TouchPhase::Cancelled);
+            }
+        }
+    }
+}
+
+impl Dispatch<WpFractionalScaleV1, u64> for App {
+    fn event(
+        app: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        id: &u64,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
+            && let Some(w) = app.shared.window_by_id(*id)
+        {
+            w.set_scale(scale as f32 / 120.0);
+        }
+    }
+}
+
+wayland_client::delegate_noop!(App: WpFractionalScaleManagerV1);
+wayland_client::delegate_noop!(App: WpViewporter);
+wayland_client::delegate_noop!(App: WpViewport);
 
 impl Dispatch<WlKeyboard, ()> for App {
     fn event(
@@ -768,6 +1015,8 @@ delegate_pointer!(App);
 delegate_xdg_shell!(App);
 delegate_xdg_window!(App);
 delegate_registry!(App);
+delegate_subcompositor!(App);
+delegate_touch!(App);
 delegate_data_device!(App);
 delegate_primary_selection!(App);
 

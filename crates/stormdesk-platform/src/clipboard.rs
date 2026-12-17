@@ -5,6 +5,7 @@
 //! and writes it to whoever pastes. Pasting asks the current offer for text and reads it, with a
 //! time limit so a source that never answers cannot hang the app. The compositor only lets the
 //! client with keyboard focus set a selection, so a copy uses the serial of the latest input.
+//! The data device's drag-and-drop half is in `dnd`.
 
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
@@ -12,11 +13,8 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use slint::platform::Clipboard;
-use smithay_client_toolkit::data_device_manager::data_device::{DataDevice, DataDeviceHandler};
-use smithay_client_toolkit::data_device_manager::data_offer::{DataOfferHandler, DragOffer};
-use smithay_client_toolkit::data_device_manager::data_source::{
-    CopyPasteSource, DataSourceHandler,
-};
+use smithay_client_toolkit::data_device_manager::data_device::DataDevice;
+use smithay_client_toolkit::data_device_manager::data_source::CopyPasteSource;
 use smithay_client_toolkit::data_device_manager::{DataDeviceManagerState, WritePipe};
 use smithay_client_toolkit::primary_selection::PrimarySelectionManagerState;
 use smithay_client_toolkit::primary_selection::device::{
@@ -31,11 +29,8 @@ use smithay_client_toolkit::reexports::protocols::wp::primary_selection::zv1::cl
 };
 use tracing::warn;
 use wayland_client::globals::GlobalList;
-use wayland_client::protocol::wl_data_device::WlDataDevice;
-use wayland_client::protocol::wl_data_device_manager::DndAction;
 use wayland_client::protocol::wl_data_source::WlDataSource;
 use wayland_client::protocol::wl_seat::WlSeat;
-use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, QueueHandle};
 
 use crate::App;
@@ -50,7 +45,7 @@ pub(crate) const TEXT_TYPES: [&str; 5] = [
 ];
 
 /// How long a paste waits for the source to send its text.
-const PASTE_LIMIT: Duration = Duration::from_secs(1);
+pub(crate) const PASTE_LIMIT: Duration = Duration::from_secs(1);
 
 /// The seat's clipboards: the devices, and what this client has copied.
 #[derive(Debug, Default)]
@@ -93,6 +88,35 @@ impl Clipboards {
     /// Note an input event's serial.
     pub(crate) fn input(&mut self, serial: u32) {
         self.serial = serial;
+    }
+
+    /// The serial of the latest input event.
+    pub(crate) fn serial(&self) -> u32 {
+        self.serial
+    }
+
+    /// The data device manager and the seat's data device, for drag-and-drop.
+    pub(crate) fn data_device(&self) -> Option<(&DataDeviceManagerState, &DataDevice)> {
+        self.data.as_ref().zip(self.device.as_ref())
+    }
+
+    /// A copy source of ours was asked for its text: the text, if it is still the clipboard.
+    pub(crate) fn source_asked(&self, source: &WlDataSource, pipe: WritePipe) {
+        if let Some(text) = self.copied_text(source) {
+            send(pipe, text);
+        }
+    }
+
+    /// A copy source of ours was replaced.
+    pub(crate) fn source_cancelled(&mut self, source: &WlDataSource) {
+        if self
+            .copied
+            .as_ref()
+            .is_some_and(|(s, _)| s.inner() == source)
+        {
+            self.copied = None;
+        }
+        source.destroy();
     }
 
     /// Copy `text` to `clipboard`. Nothing happens when the compositor offers no such clipboard.
@@ -196,91 +220,13 @@ pub(crate) fn read_limited(fd: OwnedFd, limit: Duration) -> Option<String> {
 }
 
 /// Write `text` to `pipe` on a helper thread, so a slow reader cannot hold up the event loop.
-fn send(pipe: WritePipe, text: String) {
+pub(crate) fn send(pipe: WritePipe, text: String) {
     let fd: OwnedFd = pipe.into();
     std::thread::spawn(move || {
         if let Err(e) = std::fs::File::from(fd).write_all(text.as_bytes()) {
             warn!(%e, "copy: writing to the reader");
         }
     });
-}
-
-impl DataDeviceHandler for App {
-    // Drag-and-drop is not offered (#73): drags from other clients are ignored.
-    fn enter(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlDataDevice,
-        _: f64,
-        _: f64,
-        _: &WlSurface,
-    ) {
-    }
-    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice, _: f64, _: f64) {}
-    // The toolkit keeps the current offer; a paste reads it when Slint asks.
-    fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
-}
-
-impl DataOfferHandler for App {
-    fn source_actions(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &mut DragOffer,
-        _: DndAction,
-    ) {
-    }
-    fn selected_action(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &mut DragOffer,
-        _: DndAction,
-    ) {
-    }
-}
-
-impl DataSourceHandler for App {
-    fn accept_mime(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        _: &WlDataSource,
-        _: Option<String>,
-    ) {
-    }
-
-    fn send_request(
-        &mut self,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-        source: &WlDataSource,
-        _mime: String,
-        pipe: WritePipe,
-    ) {
-        if let Some(text) = self.shared.clipboard.borrow().copied_text(source) {
-            send(pipe, text);
-        }
-    }
-
-    fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
-        let mut clipboard = self.shared.clipboard.borrow_mut();
-        if clipboard
-            .copied
-            .as_ref()
-            .is_some_and(|(s, _)| s.inner() == source)
-        {
-            clipboard.copied = None;
-        }
-        source.destroy();
-    }
-
-    fn dnd_dropped(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
-    fn dnd_finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource) {}
-    fn action(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: DndAction) {}
 }
 
 impl PrimarySelectionDeviceHandler for App {

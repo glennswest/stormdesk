@@ -4592,11 +4592,13 @@ dependencies = [
  "accesskit_unix",
  "i-slint-core",
  "kbvm",
+ "png",
  "slint",
  "smithay-client-toolkit 0.20.0",
  "stormdesk-compositor",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "wayland-client",
 ]
 
