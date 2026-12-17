@@ -25,7 +25,11 @@ impl Rgb {
         let d = u32::from(den.max(1));
         let n = u32::from(num).min(d);
         let ch = |a: u8, b: u8| ((u32::from(a) * (d - n) + u32::from(b) * n + d / 2) / d) as u8;
-        Rgb(ch(self.0, other.0), ch(self.1, other.1), ch(self.2, other.2))
+        Rgb(
+            ch(self.0, other.0),
+            ch(self.1, other.1),
+            ch(self.2, other.2),
+        )
     }
 
     /// WCAG 2.2 relative luminance.
@@ -448,24 +452,25 @@ pub fn slint_tokens() -> String {
     for (i, v) in MOTION_MS.iter().enumerate() {
         let _ = writeln!(s, "    out property <duration> motion-{i}: {v}ms;");
     }
-    for (i, (l, d)) in ELEVATION_LIGHT.iter().zip(ELEVATION_DARK.iter()).enumerate() {
+    for (i, (l, d)) in ELEVATION_LIGHT
+        .iter()
+        .zip(ELEVATION_DARK.iter())
+        .enumerate()
+    {
         let _ = writeln!(
             s,
             "    out property <length> shadow-offset-{i}: dark ? {}px : {}px;",
-            d.offset_y,
-            l.offset_y
+            d.offset_y, l.offset_y
         );
         let _ = writeln!(
             s,
             "    out property <length> shadow-blur-{i}: dark ? {}px : {}px;",
-            d.blur,
-            l.blur
+            d.blur, l.blur
         );
         let _ = writeln!(
             s,
             "    out property <color> shadow-color-{i}: dark ? #000000{:02x} : #000000{:02x};",
-            d.alpha,
-            l.alpha
+            d.alpha, l.alpha
         );
     }
     let _ = writeln!(
@@ -507,7 +512,9 @@ mod tests {
         let mut msg = String::new();
         for c in contrast_failures(p) {
             let (what, surface, ratio, min) = (c.what, c.surface, c.ratio(), c.min);
-            msg.push_str(&format!("; {what} on surface-{surface}: {ratio:.2} < {min}"));
+            msg.push_str(&format!(
+                "; {what} on surface-{surface}: {ratio:.2} < {min}"
+            ));
         }
         assert!(msg.is_empty(), "{name}{msg}");
     }
@@ -605,7 +612,10 @@ mod tests {
         let a = Rgb::hex(0x204080);
         assert_eq!(a.mix(Rgb(255, 255, 255), 0, 255), a);
         assert_eq!(a.mix(Rgb(255, 255, 255), 255, 255), Rgb(255, 255, 255));
-        assert_eq!(Rgb(0, 0, 0).mix(Rgb(255, 255, 255), 1, 2), Rgb(128, 128, 128));
+        assert_eq!(
+            Rgb(0, 0, 0).mix(Rgb(255, 255, 255), 1, 2),
+            Rgb(128, 128, 128)
+        );
     }
 
     /// THEME-001: the token set is complete, in the spec's values.
