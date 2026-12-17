@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (theme tokens and contrast)
+- **feat:** accent presets and custom accents (THEME-002, #37). `stormdesk-theme` has eight
+  accent presets (teal, the default, blue, indigo, violet, magenta, red, orange, green), each with
+  a light and a dark value, and takes any `#rrggbb` as a custom accent, darkened (light) or
+  lightened (dark) by the smallest step that meets contrast. `palette(variant, accent)` gives the
+  result; the focus ring follows the accent. Nothing selects an accent yet: the Appearance page
+  and its settings key come with the settings app.
+- **feat:** elevation shadows 0–3 for both variants (THEME-001), in the generated Slint `Tokens`
+  as `shadow-offset-N`, `shadow-blur-N` and `shadow-color-N`.
+- **test:** the WCAG 2.2 AA test covers every pair the palette is used in: primary and secondary
+  text on surfaces 0–3, accent and status colours as text on surfaces 0–2, accent-text on accent
+  (4.5:1), the focus ring on surfaces 0–3 (3:1), for both variants, all eight presets and a sweep
+  of 4096 custom accents.
+- **fix:** the light success colour (#276b2b) and the dark accent-text (#101113) changed so every
+  pair meets AA; the light success was 4.2:1 on surface-2.
+
 ### 2026-12-17 (several monitors)
 - **feat:** several outputs (COMP-002, #7). The compositor adds and removes monitors while it runs,
   each with its own mode, scale (fractional too), position, usable area and layer surfaces. The

@@ -23,7 +23,7 @@ a headless backend, so there is no session manager or session file until it can 
 | `stormdesk-notifyd` | Accepts, replaces and closes notifications, sanitizes body markup, expires them (5 s by default, never for critical) | popups, actions, icons, history (#35, #36) |
 | `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
 | `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
-| `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
+| `stormdesk-theme` | Design tokens (light and dark, eight accent presets or a custom accent fitted for contrast, elevation shadows; a WCAG 2.2 AA test over every pair), the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
 | `stormdesk-platform` | Slint platform on the Rust Wayland client (no C), used by the settings app and the shell's window fallback: windows with their own frame and title where the compositor draws none, pointer, touch, keyboard (kbvm), clipboard and primary selection, input methods, fractional scales, cursor shapes, image cursors and cursor themes, drag-and-drop, screen readers (accesskit) | X11 |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
