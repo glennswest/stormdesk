@@ -6,4 +6,5 @@ licence on the `deny.toml` allowlist (fonts: OFL-1.1). No assets copied from oth
 
 | Path | Author | Licence | Notes |
 |---|---|---|---|
-| — | — | — | (none yet) |
+| `assets/icons/stormdesk/scalable/` | stormdesk contributors | MIT | Original icon theme (THEME-005), drawn for stormdesk in the light palette's colours. |
+| `assets/icons/stormdesk/cursors/` | stormdesk contributors | MIT | Original cursor theme (THEME-006), drawn by `cargo xtask cursors` (`xtask/src/cursors.rs`). |

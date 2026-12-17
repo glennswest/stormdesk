@@ -6,16 +6,23 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod cursors;
+mod icons;
+
 /// The cargo-deny release the build installs and `ci` expects (scripts/build.sh).
 const CARGO_DENY_VERSION: &str = "0.22.3";
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
 
-  ci                   everything the build checks: stubs, names, colours, Slint licence
-                       exceptions, rustfmt, clippy, tests, cargo-deny
+  ci                   everything the build checks: stubs, names, colours, icons, cursors,
+                       Slint licence exceptions, rustfmt, clippy, tests, cargo-deny
   check-names          no denylisted third-party names in the tree (ADR-0005)
-  check-colours        no literal colours in .slint files (THEME-003)
+  check-colours        no literal colours or toolkit widgets in .slint files (THEME-003)
+  check-icons          the icon theme follows the Icon Theme Specification (THEME-005)
+  check-cursors        the cursor files are what `cursors` draws (THEME-006)
+  cursors              draw the cursor theme into assets/icons/stormdesk/cursors
+  icon-sheet <png>     draw every icon on one sheet
   check-stubs          no stub markers outside tests (scripts/check-stubs.sh)
   check-deny-slint     deny.toml grants GPL-3.0-only to Slint crates and nothing else (ADR-0002)
   run-nested           run the panel with sample windows in a window of the current session
@@ -132,7 +139,13 @@ fn has_literal_colour(line: &str) -> bool {
     code.contains('#') || code.contains("rgb(") || code.contains("rgba(")
 }
 
-/// THEME-003: no literal colours in .slint files (tokens only).
+/// THEME-003: the toolkit's widgets bring their own style's colours; ours come from the tokens.
+fn uses_toolkit_widgets(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or("");
+    code.contains("std-widgets")
+}
+
+/// THEME-003: no literal colours in .slint files (tokens only), and no toolkit widgets.
 fn check_colours() -> Result<()> {
     let mut hits = 0;
     for path in text_files().filter(|p| p.extension().is_some_and(|e| e == "slint")) {
@@ -142,10 +155,18 @@ fn check_colours() -> Result<()> {
                 println!("{}:{}: literal colour", path.display(), n + 1);
                 hits += 1;
             }
+            if uses_toolkit_widgets(line) {
+                println!(
+                    "{}:{}: the toolkit's own widgets; use the theme's widgets.slint",
+                    path.display(),
+                    n + 1
+                );
+                hits += 1;
+            }
         }
     }
     if hits > 0 {
-        bail!("{hits} literal colour(s) in .slint files (THEME-003)");
+        bail!("{hits} literal colour(s) or toolkit widget import(s) in .slint files (THEME-003)");
     }
     println!("check-colours: ok");
     Ok(())
@@ -272,6 +293,8 @@ fn ci() -> Result<()> {
     check_stubs()?;
     check_names()?;
     check_colours()?;
+    icons::check(&root())?;
+    cursors::check(&root())?;
     check_deny_slint()?;
     cargo(&["fmt", "--all", "--check"])?;
     // Clippy checks (metadata only); the tests compile everything once (stormcentral#1814).
@@ -308,6 +331,15 @@ fn main() -> Result<()> {
         "check-names" => check_names(),
         "check-colours" => check_colours(),
         "check-stubs" => check_stubs(),
+        "check-icons" => icons::check(&root()),
+        "check-cursors" => cursors::check(&root()),
+        "cursors" => cursors::write(&root()),
+        "icon-sheet" => {
+            let out = std::env::args()
+                .nth(2)
+                .context("icon-sheet needs an output path")?;
+            std::fs::write(&out, icons::sheet(&root())?).with_context(|| out.clone())
+        }
         "check-deny-slint" => check_deny_slint(),
         // The compositor's nested (winit) backend is #6; until it lands the panel runs as a
         // regular window, which needs no compositor of ours.
@@ -350,6 +382,16 @@ mod tests {
         assert!(has_literal_colour("color: rgba(0,0,0,1);"));
         assert!(!has_literal_colour(
             "background: Tokens.surface-1; // was #fff"
+        ));
+    }
+
+    #[test]
+    fn toolkit_widgets() {
+        assert!(uses_toolkit_widgets(
+            r#"import { Button } from "std-widgets.slint";"#
+        ));
+        assert!(!uses_toolkit_widgets(
+            r#"import { Button } from "widgets.slint"; // not std-widgets"#
         ));
     }
 
