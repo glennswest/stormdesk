@@ -213,3 +213,65 @@ fn panel_006_right_edge_live() {
     assert_eq!(usable, Rect::new(0, 0, 1880, 1080));
     assert_vertical_frame(&l);
 }
+
+/// #7: the panel follows its output's scale (fractional ones included) and, as the compositor
+/// keeps it on the primary output, a new primary's size and scale: it draws scale × logical
+/// pixels at its logical size.
+#[test]
+fn panel_follows_the_primary_outputs_scale_and_size() {
+    use stormdesk_compositor::arrangement::{ArrangementFile, Monitor};
+
+    let mut run = Running::start(ShellSettings::default());
+    run.wait_for(|_| true);
+
+    // 1920×1080 at 1.5 is 1280×720 logical: the panel is 1280×40, drawn as 1920×60.
+    run.comp.state_mut().set_output_scale(1.5);
+    let (l, usable) = run.wait_for(|l| {
+        l.buffer
+            .as_ref()
+            .is_some_and(|b| (b.width, b.height) == (1920, 60))
+    });
+    assert_eq!(l.geometry, Rect::new(0, 680, 1280, 40));
+    assert_eq!(usable, Rect::new(0, 0, 1280, 680));
+
+    // A 4K monitor at scale 2 becomes primary: the panel moves to it, 1920×40 drawn as 3840×80.
+    let user = ArrangementFile::parse(
+        r#"
+        [[arrangement]]
+        [[arrangement.monitor]]
+        connector = "headless-1"
+        x = 0
+        y = 0
+        [[arrangement.monitor]]
+        connector = "DP-1"
+        x = 1920
+        y = 0
+        scale = 2.0
+        primary = true
+        "#,
+    )
+    .unwrap();
+    let state = run.comp.state_mut();
+    state.set_arrangements(user.arrangement, Vec::new());
+    state.add_output(Monitor {
+        connector: "DP-1".into(),
+        make: "Maker".into(),
+        model: "Wide".into(),
+        serial: "1".into(),
+        modes: vec![(3840, 2160)],
+        scale: 1.0,
+    });
+    let (l, usable) = run.wait_for(|l| {
+        l.output == "DP-1"
+            && l.buffer
+                .as_ref()
+                .is_some_and(|b| (b.width, b.height) == (3840, 80))
+    });
+    assert_eq!(l.geometry, Rect::new(1920, 1040, 1920, 40));
+    assert_eq!(usable, Rect::new(1920, 0, 1920, 1040));
+    assert_eq!(
+        run.comp.state().usable_area_of("headless-1"),
+        Some(Rect::new(0, 0, 1920, 1080))
+    );
+    run.stop();
+}

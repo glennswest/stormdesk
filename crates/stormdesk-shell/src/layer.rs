@@ -7,6 +7,10 @@
 //! (#56), which can change while it runs. Pointer input from the compositor goes back to Slint as
 //! window events.
 //!
+//! It draws at its output's scale, fractional ones included (fractional-scale-v1 with a
+//! viewport; #7): scale × logical pixels, shown at its logical size, so it stays sharp on
+//! high-DPI monitors.
+//!
 //! Slint's platform is per thread: [`run`] installs this module's platform on the calling thread,
 //! so it must run on a thread that has not used Slint yet.
 
@@ -20,6 +24,13 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
+use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
+    wp_viewport::WpViewport, wp_viewporter::WpViewporter,
+};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -42,7 +53,7 @@ use smithay_client_toolkit::{
 use tracing::{debug, warn};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
-use wayland_client::{Connection, QueueHandle};
+use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use crate::panel::{self, PanelHandle, PanelOptions};
 use crate::settings::{Edge, ShellSettings};
@@ -162,16 +173,43 @@ struct PanelSurface {
     panel: PanelHandle,
     settings: ShellSettings,
     pixels: Vec<PremultipliedRgbaColor>,
+    /// The size the compositor configured, in logical pixels.
     size: (u32, u32),
+    /// The output's scale, and the viewport that shows scale × size pixels at `size`.
+    scale: f64,
+    viewport: Option<WpViewport>,
+    _fractional: Option<WpFractionalScaleV1>,
     configured: bool,
     closed: bool,
     pointer: Option<wl_pointer::WlPointer>,
 }
 
 impl PanelSurface {
+    /// The buffer's size: the logical size at the scale, rounded up.
+    fn physical(&self) -> (u32, u32) {
+        let s = if self.viewport.is_some() { self.scale } else { 1.0 };
+        (
+            (f64::from(self.size.0) * s).ceil() as u32,
+            (f64::from(self.size.1) * s).ceil() as u32,
+        )
+    }
+
+    /// Tell Slint the size and scale it draws at.
+    fn resize_slint(&mut self) {
+        let (w, h) = self.physical();
+        let s = if self.viewport.is_some() { self.scale } else { 1.0 };
+        self.window
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: s as f32,
+            });
+        self.window.set_size(PhysicalSize::new(w, h));
+        self.window.request_redraw();
+    }
+
     /// Draw a frame if Slint has something new, and commit it.
     fn draw(&mut self) {
-        let (w, h) = self.size;
+        let (w, h) = self.physical();
         if !self.configured || w == 0 || h == 0 {
             return;
         }
@@ -208,6 +246,9 @@ impl PanelSurface {
             dst.copy_from_slice(&[px.blue, px.green, px.red, px.alpha]);
         }
         let surface = self.layer.wl_surface();
+        if let Some(viewport) = &self.viewport {
+            viewport.set_destination(self.size.0 as i32, self.size.1 as i32);
+        }
         surface.damage_buffer(0, 0, wi, hi);
         if let Err(e) = buffer.attach_to(surface) {
             warn!(?e, "attaching the panel frame");
@@ -252,6 +293,9 @@ pub fn run(
     let layer_shell = LayerShell::bind(&globals, &qh).map_err(|_| LayerError::NoLayerShell)?;
     let compositor = CompositorState::bind(&globals, &qh).map_err(wl)?;
     let shm = Shm::bind(&globals, &qh).map_err(wl)?;
+    // Fractional scales need both; without them the panel draws at 1.
+    let fractional_manager: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
 
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(LayerPlatform {
@@ -273,6 +317,13 @@ pub fn run(
     );
     place(&layer, &opts.settings);
     layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+    let (fractional, viewport) = match (&fractional_manager, &viewporter) {
+        (Some(m), Some(v)) => (
+            Some(m.get_fractional_scale(layer.wl_surface(), &qh, ())),
+            Some(v.get_viewport(layer.wl_surface(), &qh, ())),
+        ),
+        _ => (None, None),
+    };
     // The first commit carries no buffer; the compositor answers with the size to draw at.
     layer.commit();
 
@@ -288,6 +339,9 @@ pub fn run(
         settings: opts.settings,
         pixels: Vec::new(),
         size: (0, 0),
+        scale: 1.0,
+        viewport,
+        _fractional: fractional,
         configured: false,
         closed: false,
         pointer: None,
@@ -329,7 +383,8 @@ impl CompositorHandler for PanelSurface {
         _: &wl_surface::WlSurface,
         _: i32,
     ) {
-        // Fractional and integer output scales arrive with COMP-002 (#7); the panel draws at 1.
+        // The panel follows fractional-scale-v1 (`PreferredScale`), which carries fractional and
+        // integer scales alike.
     }
     fn transform_changed(
         &mut self,
@@ -394,8 +449,7 @@ impl LayerShellHandler for PanelSurface {
         if (w, h) != self.size || !self.configured {
             self.size = (w, h);
             self.configured = true;
-            self.window.set_size(PhysicalSize::new(w, h));
-            self.window.request_redraw();
+            self.resize_slint();
         }
     }
 }
@@ -464,6 +518,32 @@ impl ProvidesRegistryState for PanelSurface {
     }
     registry_handlers![OutputState, SeatState];
 }
+
+impl Dispatch<WpFractionalScaleV1, ()> for PanelSurface {
+    fn event(
+        panel: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            let scale = f64::from(scale) / 120.0;
+            if scale != panel.scale {
+                debug!(scale, "panel scale");
+                panel.scale = scale;
+                if panel.configured {
+                    panel.resize_slint();
+                }
+            }
+        }
+    }
+}
+
+wayland_client::delegate_noop!(PanelSurface: WpFractionalScaleManagerV1);
+wayland_client::delegate_noop!(PanelSurface: WpViewporter);
+wayland_client::delegate_noop!(PanelSurface: WpViewport);
 
 delegate_compositor!(PanelSurface);
 delegate_output!(PanelSurface);

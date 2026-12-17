@@ -14,6 +14,13 @@
 //! - a client's maximize request and Super+Up maximize into the usable area, and its unmaximize
 //!   request and Super+Down restore the geometry it had before (COMP-007);
 //! - a client's minimize request hides the window until [`State::activate`] restores it (COMP-008).
+//!
+//! Outputs (COMP-002, COMP-015): the backend adds and removes monitors ([`State::add_output`],
+//! [`State::remove_output`]); the [`arrangement`] places them in one desktop. The pointer crosses
+//! where outputs meet and stops at outer edges. Each output has its own usable area, layer
+//! surfaces and scale; a window is told the scale of the output it is mostly on. When outputs
+//! change, windows follow their output, and a window left outside every output is brought onto
+//! the one it overlaps most.
 #![forbid(unsafe_code)]
 
 use std::cell::RefCell;
@@ -32,7 +39,9 @@ use smithay::input::touch::{DownEvent, MotionEvent as TouchMotion, TouchHandle, 
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
-use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use smithay::reexports::wayland_server::backend::{
+    ClientData, ClientId, DisconnectReason, GlobalId,
+};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::protocol::wl_data_device_manager::DndAction;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
@@ -44,7 +53,7 @@ use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SUBSURFACE_ROLE,
     SubsurfaceCachedState, SurfaceData, TraversalAction, get_parent, is_sync_subsurface,
-    with_states, with_surface_tree_upward,
+    send_surface_state, with_states, with_surface_tree_upward,
 };
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::fractional_scale::{
@@ -87,6 +96,7 @@ use smithay::{
 };
 use tracing::{debug, warn};
 
+use crate::arrangement::{self, Arrangement, Monitor, Override, Source};
 use crate::backend::shm::{ShmImage, copy_buffer};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
@@ -161,7 +171,37 @@ pub struct WindowInfo {
     /// at, in logical pixels (they differ at a scale other than 1).
     pub buffer_pixels: Option<(i32, i32)>,
     pub surface_size: Option<(i32, i32)>,
+    /// The output it is mostly on, by name; for a minimized window, the one it was on.
+    pub output: Option<String>,
 }
+
+/// An output as arranged (COMP-002, COMP-015).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutputInfo {
+    /// Its connector, e.g. `DP-1`.
+    pub name: String,
+    /// The monitor's make, model and serial.
+    pub identity: String,
+    /// Its area in the desktop, in logical pixels.
+    pub geometry: Rect,
+    /// Its mode, in physical pixels.
+    pub mode: (i32, i32),
+    pub scale: f64,
+    pub primary: bool,
+    /// Its area minus the exclusive zones of its layer surfaces (COMP-010).
+    pub usable: Rect,
+}
+
+/// One connected output.
+struct OutputSlot {
+    output: Output,
+    monitor: Monitor,
+    global: GlobalId,
+    primary: bool,
+}
+
+/// Marks a layer surface whose client named no output: the compositor keeps it on the primary.
+struct ChosenOutput;
 
 /// What the pointer shows, as the client over it last set.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,6 +228,8 @@ struct WmData {
     maximize_on_map: bool,
     /// The client was activated with a good token before it mapped.
     focus_on_map: bool,
+    /// COMP-007: while maximized, the usable area it was last fitted to.
+    fitted: Option<Rect>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -240,10 +282,12 @@ pub struct LayerInfo {
     pub anchor: Edges,
     /// The exclusive zone the client asked for, in logical px; 0 when it asked for none.
     pub exclusive_zone: i32,
-    /// Geometry relative to its output, in logical px.
+    /// Geometry in global logical px.
     pub geometry: Rect,
     /// The content of the last committed shm buffer, if any.
     pub buffer: Option<ShmImage>,
+    /// The output it is on, by name.
+    pub output: String,
 }
 
 /// What the output shows where nothing is drawn, in screenshots.
@@ -353,7 +397,7 @@ fn to_rect(r: smithay::utils::Rectangle<i32, smithay::utils::Logical>) -> Rect {
     Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h)
 }
 
-/// The compositor's state: Wayland globals, the window space and the one output.
+/// The compositor's state: Wayland globals, the window space and the outputs.
 pub struct State {
     pub display_handle: DisplayHandle,
     pub compositor_state: CompositorState,
@@ -392,7 +436,13 @@ pub struct State {
     pub unmapped: Vec<Window>,
     /// Minimized toplevels (COMP-008), oldest first: out of the space until activated.
     minimized: Vec<Window>,
-    pub output: Output,
+    /// The connected outputs, in the order the backend found them (COMP-002).
+    outputs: Vec<OutputSlot>,
+    /// The user's saved arrangements and the administrator's defaults (COMP-015).
+    arrangements: (Vec<Arrangement>, Vec<Arrangement>),
+    /// Scales and modes set on top of the arrangement, until the connected monitors change.
+    overrides: Vec<(String, Override)>,
+    arrangement_source: Source,
     next_window_id: u64,
     /// Buttons held down.
     buttons: Vec<u32>,
@@ -403,14 +453,19 @@ pub struct State {
     /// The time of the latest input event, for events the compositor makes itself.
     last_time: u32,
     grab: Option<Grab>,
-    /// The usable area maximized windows were last fitted to.
-    last_usable: Rect,
 }
 
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("State")
-            .field("output", &self.output.name())
+            .field(
+                "outputs",
+                &self
+                    .outputs
+                    .iter()
+                    .map(|o| o.output.name())
+                    .collect::<Vec<_>>(),
+            )
             .field("windows", &self.space.elements().count())
             .field("unmapped", &self.unmapped.len())
             .finish_non_exhaustive()
@@ -418,7 +473,8 @@ impl std::fmt::Debug for State {
 }
 
 impl State {
-    /// Create the globals on `dh` and one output of `size` physical pixels at scale 1.
+    /// Create the globals on `dh` and one output, `headless-1`, of `size` physical pixels at
+    /// scale 1.
     pub fn new(dh: &DisplayHandle, size: (i32, i32)) -> Result<Self, StateError> {
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
@@ -452,33 +508,7 @@ impl State {
             .add_keyboard(XkbConfig::default(), 600, 25)
             .map_err(|e| StateError::Keyboard(e.to_string()))?;
 
-        let output = Output::new(
-            "headless-1".into(),
-            PhysicalProperties {
-                size: (0, 0).into(),
-                subpixel: Subpixel::Unknown,
-                make: "stormdesk".into(),
-                model: "headless".into(),
-            },
-        );
-        let mode = Mode {
-            size: size.into(),
-            refresh: 60_000,
-        };
-        output.change_current_state(
-            Some(mode),
-            Some(Transform::Normal),
-            Some(Scale::Integer(1)),
-            Some((0, 0).into()),
-        );
-        output.set_preferred(mode);
-        let _global = output.create_global::<Self>(dh);
-
-        let mut space = Space::default();
-        space.map_output(&output, (0, 0));
-
-        let last_usable = Rect::new(0, 0, size.0, size.1);
-        Ok(Self {
+        let mut state = Self {
             display_handle: dh.clone(),
             compositor_state,
             xdg_shell_state,
@@ -503,23 +533,35 @@ impl State {
             seat,
             pointer,
             keyboard,
-            space,
+            space: Space::default(),
             unmapped: Vec::new(),
             minimized: Vec::new(),
-            output,
+            outputs: Vec::new(),
+            arrangements: (Vec::new(), Vec::new()),
+            overrides: Vec::new(),
+            arrangement_source: Source::SideBySide,
             next_window_id: 1,
             buttons: Vec::new(),
             last_press: None,
             last_input: None,
             last_time: 0,
             grab: None,
-            last_usable,
-        })
+        };
+        state.add_output(Monitor {
+            connector: "headless-1".into(),
+            make: "stormdesk".into(),
+            model: "headless".into(),
+            serial: String::new(),
+            modes: vec![size],
+            scale: 1.0,
+        });
+        Ok(state)
     }
 
-    /// The output's area minus the exclusive zones of its layer surfaces (COMP-010).
+    /// The primary output's area minus the exclusive zones of its layer surfaces (COMP-010).
     pub fn usable_area(&self) -> Rect {
-        to_rect(layer_map_for_output(&self.output).non_exclusive_zone())
+        self.primary_output()
+            .map_or(Rect::new(0, 0, 0, 0), |o| self.usable_of(&o))
     }
 
     /// The mapped toplevels, bottom to top.
@@ -594,6 +636,7 @@ impl State {
             .toplevel()
             .map(|t| sizes(t.wl_surface()))
             .unwrap_or_default();
+        let output = self.output_of_rect(geometry).map(|o| o.name());
         WindowInfo {
             id,
             app_id,
@@ -603,6 +646,7 @@ impl State {
             maximized,
             buffer_pixels,
             surface_size,
+            output,
         }
     }
 
@@ -706,8 +750,11 @@ impl State {
         };
         let window = self.minimized.remove(idx);
         let at = with_wm(&window, |d| d.minimized_at.take());
-        let loc = at.map_or_else(|| (self.last_usable.x, self.last_usable.y), |r| (r.x, r.y));
+        let usable = self.usable_area();
+        let loc = at.map_or((usable.x, usable.y), |r| (r.x, r.y));
         self.place_at(&window, loc);
+        // Outputs may have changed while it was hidden.
+        self.rescue(&window);
     }
 
     /// COMP-007: fill the usable area, remembering the geometry to restore.
@@ -724,7 +771,10 @@ impl State {
             }
             d.resize = None;
         });
-        let usable = self.usable_area();
+        let usable = self
+            .output_of_rect(current)
+            .map_or_else(|| self.usable_area(), |o| self.usable_of(&o));
+        with_wm(window, |d| d.fitted = Some(usable));
         toplevel.with_pending_state(|s| {
             s.states.set(xdg_toplevel::State::Maximized);
             s.size = Some((usable.w, usable.h).into());
@@ -742,6 +792,7 @@ impl State {
     }
 
     fn unmaximize_to(&mut self, window: &Window, rect: Rect) {
+        with_wm(window, |d| d.fitted = None);
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|s| {
                 s.states.unset(xdg_toplevel::State::Maximized);
@@ -754,13 +805,9 @@ impl State {
         }
     }
 
-    /// COMP-010: keep maximized windows filling the usable area when exclusive zones change.
+    /// COMP-010: keep maximized windows filling the usable area of their output when exclusive
+    /// zones or outputs change.
     fn refit_maximized(&mut self) {
-        let usable = self.usable_area();
-        if usable == self.last_usable {
-            return;
-        }
-        self.last_usable = usable;
         let maximized: Vec<Window> = self
             .space
             .elements()
@@ -768,6 +815,17 @@ impl State {
             .cloned()
             .collect();
         for w in maximized {
+            let Some(rect) = self.window_rect(&w) else {
+                continue;
+            };
+            let Some(output) = self.output_of_rect(rect) else {
+                continue;
+            };
+            let usable = self.usable_of(&output);
+            if with_wm(&w, |d| d.fitted) == Some(usable) {
+                continue;
+            }
+            with_wm(&w, |d| d.fitted = Some(usable));
             if let Some(t) = w.toplevel() {
                 t.with_pending_state(|s| s.size = Some((usable.w, usable.h).into()));
                 t.send_pending_configure();
@@ -780,10 +838,17 @@ impl State {
     /// surfaces, then windows top to bottom, then bottom and background layer surfaces.
     fn surface_under(&self, p: (f64, f64)) -> Option<(WlSurface, Point<f64, Logical>)> {
         let point: Point<f64, Logical> = p.into();
-        let map = layer_map_for_output(&self.output);
+        let output = self.output_at(p);
+        let at = output
+            .as_ref()
+            .and_then(|o| self.space.output_geometry(o))
+            .map_or((0, 0).into(), |g| g.loc);
+        let map = output.as_ref().map(layer_map_for_output);
+        let local = point - at.to_f64();
         let layer_hit = |layer: Layer| {
-            let l = map.layer_under(layer, point)?;
-            let origin = map.layer_geometry(l)?.loc;
+            let map = map.as_ref()?;
+            let l = map.layer_under(layer, local)?;
+            let origin = map.layer_geometry(l)?.loc + at;
             let (surface, loc) =
                 l.surface_under(point - origin.to_f64(), WindowSurfaceType::ALL)?;
             Some((surface, (origin + loc).to_f64()))
@@ -802,8 +867,17 @@ impl State {
 
     /// Whether a layer surface above the windows is under `p` (it takes the press, not a window).
     fn upper_layer_under(&self, p: (f64, f64)) -> bool {
-        let map = layer_map_for_output(&self.output);
-        map.layer_under(Layer::Overlay, p).is_some() || map.layer_under(Layer::Top, p).is_some()
+        let Some(output) = self.output_at(p) else {
+            return false;
+        };
+        let at = self
+            .space
+            .output_geometry(&output)
+            .map_or((0, 0).into(), |g| g.loc);
+        let local = Point::<f64, Logical>::from(p) - at.to_f64();
+        let map = layer_map_for_output(&output);
+        map.layer_under(Layer::Overlay, local).is_some()
+            || map.layer_under(Layer::Top, local).is_some()
     }
 
     /// The window a press at `p` lands on, and the resize edges when it lands in the window's
@@ -821,6 +895,11 @@ impl State {
             }
         }
         None
+    }
+
+    /// Where the pointer is, in global logical px.
+    pub fn pointer_position(&self) -> (f64, f64) {
+        self.pointer_location()
     }
 
     fn pointer_location(&self) -> (f64, f64) {
@@ -850,6 +929,8 @@ impl State {
 
     /// The pointer moved to `p`, in global logical px, at `time` ms.
     pub fn pointer_motion(&mut self, p: (f64, f64), time: u32) {
+        // COMP-015: across shared edges, but no further than the outer ones.
+        let p = arrangement::clamp_point(&self.output_rects(), p).unwrap_or(p);
         self.last_time = time;
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.pointer.clone();
@@ -1109,9 +1190,21 @@ impl State {
         }
     }
 
-    /// The layer surfaces on the output, in the order the layer map holds them.
+    /// The layer surfaces on every output, output by output in the order each layer map holds
+    /// them; geometry in global logical px.
     pub fn layers(&self) -> Vec<LayerInfo> {
-        let map = layer_map_for_output(&self.output);
+        self.outputs
+            .iter()
+            .flat_map(|slot| self.layers_on(&slot.output))
+            .collect()
+    }
+
+    fn layers_on(&self, output: &Output) -> Vec<LayerInfo> {
+        let at = self
+            .space
+            .output_geometry(output)
+            .map_or((0, 0).into(), |g| g.loc);
+        let map = layer_map_for_output(output);
         map.layers()
             .map(|l| {
                 let cached = l.cached_state();
@@ -1127,7 +1220,10 @@ impl State {
                 };
                 let geometry = map
                     .layer_geometry(l)
-                    .map(to_rect)
+                    .map(|mut g| {
+                        g.loc += at;
+                        to_rect(g)
+                    })
                     .unwrap_or(Rect::new(0, 0, 0, 0));
                 LayerInfo {
                     namespace: l.namespace().to_string(),
@@ -1136,6 +1232,7 @@ impl State {
                     exclusive_zone,
                     geometry,
                     buffer: committed_buffer(l.wl_surface()),
+                    output: output.name(),
                 }
             })
             .collect()
@@ -1149,16 +1246,20 @@ impl State {
         if self.grab.as_ref().is_some_and(|g| !g.window.alive()) {
             self.grab = None;
         }
-        let mut map = layer_map_for_output(&self.output);
-        map.cleanup();
-        drop(map);
+        for slot in &self.outputs {
+            layer_map_for_output(&slot.output).cleanup();
+        }
         self.refit_maximized();
+        self.update_scales();
     }
 
     /// COMP-004: place a toplevel that has just committed its first buffer.
     fn place_and_map(&mut self, window: Window) {
         let geo = window.geometry();
-        let usable = self.usable_area();
+        // COMP-004: on the output under the pointer.
+        let usable = self
+            .output_at(self.pointer_location())
+            .map_or_else(|| self.usable_area(), |o| self.usable_of(&o));
         let occupied: Vec<Rect> = self
             .space
             .elements()
@@ -1244,15 +1345,17 @@ impl State {
     }
 
     fn layer_commit(&mut self, surface: &WlSurface) {
-        let mut map = layer_map_for_output(&self.output);
-        let Some(layer) = map
-            .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
-            .cloned()
-        else {
+        let found = self.outputs.iter().find_map(|slot| {
+            let mut map = layer_map_for_output(&slot.output);
+            let layer = map
+                .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                .cloned()?;
+            map.arrange();
+            Some(layer)
+        });
+        let Some(layer) = found else {
             return;
         };
-        map.arrange();
-        drop(map);
         self.refit_maximized();
         let initial_sent = with_states(surface, |states| {
             states
@@ -1448,12 +1551,482 @@ impl ClientDndGrabHandler for State {
     }
 }
 
+/// The protocol's scale for `scale`: whole numbers as integers, others as fractions.
+fn output_scale(scale: f64) -> Scale {
+    if scale.fract() == 0.0 && scale >= 1.0 {
+        Scale::Integer(scale as i32)
+    } else {
+        Scale::Fractional(scale)
+    }
+}
+
+/// Outputs: hotplug, arrangement, scales (COMP-002, COMP-015; #7).
+impl State {
+    /// A monitor was connected: it becomes an output, and the outputs are arranged again
+    /// (COMP-015). A monitor on a connector that already has one replaces it.
+    pub fn add_output(&mut self, monitor: Monitor) {
+        if self
+            .outputs
+            .iter()
+            .any(|o| o.monitor.connector == monitor.connector)
+        {
+            self.remove_output(&monitor.connector);
+        }
+        let output = Output::new(
+            monitor.connector.clone(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: monitor.make.clone(),
+                model: monitor.model.clone(),
+            },
+        );
+        for &m in &monitor.modes {
+            output.add_mode(mode(m));
+        }
+        if let Some(&m) = monitor.modes.first() {
+            output.set_preferred(mode(m));
+        }
+        let global = output.create_global::<Self>(&self.display_handle);
+        debug!(connector = %monitor.connector, identity = %monitor.identity(), "output added");
+        self.outputs.push(OutputSlot {
+            output,
+            monitor,
+            global,
+            primary: false,
+        });
+        self.overrides.clear();
+        self.relayout();
+    }
+
+    /// A monitor was disconnected. Its windows move to the outputs that remain, and the layer
+    /// surfaces the compositor placed there go to the primary; those a client put on it are
+    /// closed. Returns whether there was such an output.
+    pub fn remove_output(&mut self, connector: &str) -> bool {
+        let Some(i) = self
+            .outputs
+            .iter()
+            .position(|o| o.monitor.connector == connector)
+        else {
+            return false;
+        };
+        // Its windows keep their place relative to the output's top left, on the primary.
+        let gone = self.outputs[i].output.clone();
+        let origin = self
+            .space
+            .output_geometry(&gone)
+            .map_or((0, 0).into(), |g| g.loc);
+        let orphans: Vec<(Window, Point<i32, Logical>)> = self
+            .space
+            .elements()
+            .filter_map(|w| {
+                let r = self.window_rect(w)?;
+                (self.output_of_rect(r).as_ref() == Some(&gone))
+                    .then(|| (w.clone(), Point::from((r.x, r.y)) - origin))
+            })
+            .collect();
+        let slot = self.outputs.remove(i);
+        let layers: Vec<LayerSurface> = layer_map_for_output(&slot.output)
+            .layers()
+            .cloned()
+            .collect();
+        {
+            let mut map = layer_map_for_output(&slot.output);
+            for l in &layers {
+                map.unmap_layer(l);
+            }
+        }
+        self.space.unmap_output(&slot.output);
+        self.display_handle.remove_global::<Self>(slot.global);
+        debug!(connector, "output removed");
+        let primary = self.primary_output_after_relayout();
+        for l in layers {
+            match (&primary, l.user_data().get::<ChosenOutput>().is_some()) {
+                (Some(p), true) => {
+                    if let Err(e) = layer_map_for_output(p).map_layer(&l) {
+                        warn!(%e, "moving a layer surface");
+                    }
+                }
+                _ => l.layer_surface().send_close(),
+            }
+        }
+        self.overrides.clear();
+        self.relayout();
+        if let Some(g) = self
+            .primary_output()
+            .and_then(|p| self.space.output_geometry(&p))
+        {
+            for (w, offset) in orphans {
+                let to = g.loc + offset;
+                self.place_at(&w, (to.x, to.y));
+                self.rescue(&w);
+            }
+            self.refit_maximized();
+            self.update_scales();
+            self.refocus_pointer();
+        }
+        true
+    }
+
+    /// The primary as the next arrangement will have it: for moving layers off a removed
+    /// output before the outputs are arranged again.
+    fn primary_output_after_relayout(&mut self) -> Option<Output> {
+        let monitors: Vec<Monitor> = self.outputs.iter().map(|o| o.monitor.clone()).collect();
+        let (layout, _) = arrangement::resolve(
+            &monitors,
+            &self.arrangements.0,
+            &self.arrangements.1,
+            &[],
+        );
+        let name = layout.into_iter().find(|l| l.primary)?.connector;
+        self.outputs
+            .iter()
+            .find(|o| o.monitor.connector == name)
+            .map(|o| o.output.clone())
+    }
+
+    /// Set output `name`'s scale until the connected monitors change. Returns whether there is
+    /// such an output.
+    pub fn set_output_scale_of(&mut self, name: &str, scale: f64) -> bool {
+        if !(scale.is_finite() && scale > 0.0) || !self.has_output(name) {
+            return false;
+        }
+        self.override_of(name).scale = Some(scale);
+        self.relayout();
+        true
+    }
+
+    /// Set output `name`'s mode (physical pixels) until the connected monitors change; a mode
+    /// the monitor did not list is added to its modes. Returns whether there is such an output.
+    pub fn set_output_mode(&mut self, name: &str, size: (i32, i32)) -> bool {
+        if size.0 <= 0 || size.1 <= 0 {
+            return false;
+        }
+        let Some(slot) = self
+            .outputs
+            .iter_mut()
+            .find(|o| o.monitor.connector == name)
+        else {
+            return false;
+        };
+        if !slot.monitor.modes.contains(&size) {
+            slot.monitor.modes.push(size);
+            slot.output.add_mode(mode(size));
+        }
+        self.override_of(name).mode = Some(size);
+        self.relayout();
+        true
+    }
+
+    /// The user's saved arrangements and the administrator's defaults; the outputs are arranged
+    /// again (COMP-015).
+    pub fn set_arrangements(&mut self, user: Vec<Arrangement>, admin: Vec<Arrangement>) {
+        self.arrangements = (user, admin);
+        self.overrides.clear();
+        self.relayout();
+    }
+
+    /// Where the current arrangement came from.
+    pub fn arrangement_source(&self) -> Source {
+        self.arrangement_source
+    }
+
+    /// The outputs, in the order the backend found them.
+    pub fn outputs(&self) -> Vec<OutputInfo> {
+        self.outputs
+            .iter()
+            .map(|slot| {
+                let o = &slot.output;
+                OutputInfo {
+                    name: o.name(),
+                    identity: slot.monitor.identity(),
+                    geometry: self
+                        .space
+                        .output_geometry(o)
+                        .map_or(Rect::new(0, 0, 0, 0), to_rect),
+                    mode: o
+                        .current_mode()
+                        .map_or((0, 0), |m| (m.size.w, m.size.h)),
+                    scale: o.current_scale().fractional_scale(),
+                    primary: slot.primary,
+                    usable: self.usable_of(o),
+                }
+            })
+            .collect()
+    }
+
+    /// Output `name`'s usable area (COMP-010), in global logical px.
+    pub fn usable_area_of(&self, name: &str) -> Option<Rect> {
+        let slot = self.outputs.iter().find(|o| o.output.name() == name)?;
+        Some(self.usable_of(&slot.output))
+    }
+
+    fn has_output(&self, name: &str) -> bool {
+        self.outputs.iter().any(|o| o.monitor.connector == name)
+    }
+
+    fn override_of(&mut self, name: &str) -> &mut Override {
+        let i = match self.overrides.iter().position(|(n, _)| n == name) {
+            Some(i) => i,
+            None => {
+                self.overrides.push((name.to_owned(), Override::default()));
+                self.overrides.len() - 1
+            }
+        };
+        &mut self.overrides[i].1
+    }
+
+    fn primary_output(&self) -> Option<Output> {
+        self.outputs
+            .iter()
+            .find(|o| o.primary)
+            .or_else(|| self.outputs.first())
+            .map(|o| o.output.clone())
+    }
+
+    /// Each output's area in the desktop, in the order of `self.outputs`.
+    fn output_rects(&self) -> Vec<Rect> {
+        self.outputs
+            .iter()
+            .map(|o| {
+                self.space
+                    .output_geometry(&o.output)
+                    .map_or(Rect::new(0, 0, 0, 0), to_rect)
+            })
+            .collect()
+    }
+
+    /// An output's area minus its layer surfaces' exclusive zones, in global logical px.
+    fn usable_of(&self, output: &Output) -> Rect {
+        let at = self
+            .space
+            .output_geometry(output)
+            .map_or((0, 0).into(), |g| g.loc);
+        let mut zone = layer_map_for_output(output).non_exclusive_zone();
+        zone.loc += at;
+        to_rect(zone)
+    }
+
+    /// The output a rectangle is mostly on (see [`arrangement::output_for`]).
+    fn output_of_rect(&self, r: Rect) -> Option<Output> {
+        let i = arrangement::output_for(&self.output_rects(), r)?;
+        self.outputs.get(i).map(|o| o.output.clone())
+    }
+
+    /// The output under `p`, else the nearest.
+    fn output_at(&self, p: (f64, f64)) -> Option<Output> {
+        self.output_of_rect(Rect::new(p.0.floor() as i32, p.1.floor() as i32, 1, 1))
+    }
+
+    /// Arrange the outputs (COMP-015) and bring everything along: windows follow their output
+    /// or come back onto one, maximized windows fit their output's usable area, layer surfaces
+    /// the compositor placed follow the primary, surfaces hear their output's scale, and the
+    /// pointer stays on an output.
+    fn relayout(&mut self) {
+        // Each window's output and its place on it, before.
+        let before: Vec<(Window, Option<(Output, Point<i32, Logical>)>)> = self
+            .space
+            .elements()
+            .map(|w| {
+                let on = self.window_rect(w).and_then(|r| {
+                    let o = self.output_of_rect(r)?;
+                    let g = self.space.output_geometry(&o)?;
+                    Some((o, Point::from((r.x, r.y)) - g.loc))
+                });
+                (w.clone(), on)
+            })
+            .collect();
+
+        let monitors: Vec<Monitor> = self.outputs.iter().map(|o| o.monitor.clone()).collect();
+        let (layout, source) = arrangement::resolve(
+            &monitors,
+            &self.arrangements.0,
+            &self.arrangements.1,
+            &self.overrides,
+        );
+        debug!(?layout, ?source, "outputs arranged");
+        self.arrangement_source = source;
+        for l in layout {
+            let Some(slot) = self
+                .outputs
+                .iter_mut()
+                .find(|o| o.monitor.connector == l.connector)
+            else {
+                continue;
+            };
+            slot.primary = l.primary;
+            slot.output.change_current_state(
+                Some(mode(l.mode)),
+                Some(Transform::Normal),
+                Some(output_scale(l.scale)),
+                Some(l.position.into()),
+            );
+            self.space.map_output(&slot.output, l.position);
+        }
+        for slot in &self.outputs {
+            layer_map_for_output(&slot.output).arrange();
+        }
+        self.move_chosen_layers();
+
+        // Windows follow their output, bottom to top so the stacking stays.
+        for (w, on) in before {
+            let Some((o, offset)) = on else {
+                continue;
+            };
+            if let Some(g) = self.space.output_geometry(&o) {
+                let to = g.loc + offset;
+                if self.window_rect(&w).is_some_and(|r| (r.x, r.y) != (to.x, to.y)) {
+                    self.place_at(&w, (to.x, to.y));
+                }
+            }
+        }
+        let windows: Vec<Window> = self.space.elements().cloned().collect();
+        for w in &windows {
+            self.rescue(w);
+        }
+        self.space.refresh();
+        self.refit_maximized();
+        self.update_scales();
+
+        let p = self.pointer_location();
+        if let Some(q) = arrangement::clamp_point(&self.output_rects(), p)
+            && q != p
+        {
+            self.pointer_motion(q, self.last_time);
+        } else {
+            self.refocus_pointer();
+        }
+    }
+
+    /// Layer surfaces the compositor placed (their client named no output) go to the primary.
+    fn move_chosen_layers(&mut self) {
+        let Some(primary) = self.primary_output() else {
+            return;
+        };
+        let mut moved = false;
+        for slot in &self.outputs {
+            if slot.output == primary {
+                continue;
+            }
+            let chosen: Vec<LayerSurface> = layer_map_for_output(&slot.output)
+                .layers()
+                .filter(|l| l.user_data().get::<ChosenOutput>().is_some())
+                .cloned()
+                .collect();
+            if chosen.is_empty() {
+                continue;
+            }
+            let mut map = layer_map_for_output(&slot.output);
+            for l in &chosen {
+                map.unmap_layer(l);
+            }
+            map.arrange();
+            drop(map);
+            let mut to = layer_map_for_output(&primary);
+            for l in &chosen {
+                if let Err(e) = to.map_layer(l) {
+                    warn!(%e, "moving a layer surface to the primary output");
+                }
+            }
+            moved = true;
+        }
+        if moved {
+            layer_map_for_output(&primary).arrange();
+        }
+    }
+
+    /// Bring a window that is not wholly on the outputs onto the one it is mostly on, within its
+    /// usable area (#7). Maximized windows are fitted instead.
+    fn rescue(&mut self, w: &Window) {
+        if with_wm(w, |d| d.restore.is_some()) {
+            return;
+        }
+        let Some(r) = self.window_rect(w) else {
+            return;
+        };
+        let rects = self.output_rects();
+        let covered: i64 = rects.iter().map(|o| arrangement::overlap(*o, r)).sum();
+        if covered >= i64::from(r.w) * i64::from(r.h) {
+            return;
+        }
+        let Some(output) = self.output_of_rect(r) else {
+            return;
+        };
+        let to = arrangement::fit_into(r, self.usable_of(&output));
+        if to != (r.x, r.y) {
+            debug!(?r, ?to, "bringing a window back onto an output");
+            self.place_at(w, to);
+        }
+    }
+
+    /// The scale a surface should draw at: its window's or layer's output's, else that of the
+    /// output under the pointer.
+    fn scale_for(&self, surface: &WlSurface) -> f64 {
+        let output = self
+            .space
+            .elements()
+            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .and_then(|w| self.window_rect(w))
+            .and_then(|r| self.output_of_rect(r))
+            .or_else(|| {
+                self.outputs.iter().find_map(|slot| {
+                    layer_map_for_output(&slot.output)
+                        .layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)
+                        .map(|_| slot.output.clone())
+                })
+            })
+            .or_else(|| self.output_at(self.pointer_location()));
+        output.map_or(1.0, |o| o.current_scale().fractional_scale())
+    }
+
+    /// Tell every window and layer surface the scale of the output it is on (#7, COMP-019).
+    fn update_scales(&self) {
+        let mut surfaces: Vec<(WlSurface, Output)> = Vec::new();
+        for w in self.space.elements() {
+            if let (Some(t), Some(o)) = (
+                w.toplevel(),
+                self.window_rect(w).and_then(|r| self.output_of_rect(r)),
+            ) {
+                surfaces.push((t.wl_surface().clone(), o));
+            }
+        }
+        if let Some(o) = self.output_at(self.pointer_location()) {
+            for w in &self.unmapped {
+                if let Some(t) = w.toplevel() {
+                    surfaces.push((t.wl_surface().clone(), o.clone()));
+                }
+            }
+        }
+        for slot in &self.outputs {
+            for l in layer_map_for_output(&slot.output).layers() {
+                surfaces.push((l.wl_surface().clone(), slot.output.clone()));
+            }
+        }
+        for (surface, output) in surfaces {
+            let scale = output.current_scale();
+            with_states(&surface, |states| {
+                with_fractional_scale(states, |f| f.set_preferred_scale(scale.fractional_scale()));
+                send_surface_state(&surface, states, scale.integer_scale(), Transform::Normal);
+            });
+        }
+    }
+}
+
+/// A mode of `size` physical pixels at 60 Hz.
+fn mode(size: (i32, i32)) -> Mode {
+    Mode {
+        size: size.into(),
+        refresh: 60_000,
+    }
+}
+
 impl TabletSeatHandler for State {}
 
 impl FractionalScaleHandler for State {
-    /// A new surface is told the output's scale.
+    /// A new surface is told the scale of its output: the one it is on, or for a surface not
+    /// shown yet, the one under the pointer, where a new window goes (COMP-004).
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let scale = self.output.current_scale().fractional_scale();
+        let scale = self.scale_for(&surface);
         with_states(&surface, |states| {
             with_fractional_scale(states, |f| f.set_preferred_scale(scale));
         });
@@ -1461,20 +2034,11 @@ impl FractionalScaleHandler for State {
 }
 
 impl State {
-    /// Set the output's scale (fractional ones included), and tell every window (#72).
+    /// Set the primary output's scale (fractional ones included); every window on it is told
+    /// (#72).
     pub fn set_output_scale(&mut self, scale: f64) {
-        self.output
-            .change_current_state(None, None, Some(Scale::Fractional(scale)), None);
-        let surfaces: Vec<WlSurface> = self
-            .space
-            .elements()
-            .chain(self.unmapped.iter())
-            .filter_map(|w| w.toplevel().map(|t| t.wl_surface().clone()))
-            .collect();
-        for surface in surfaces {
-            with_states(&surface, |states| {
-                with_fractional_scale(states, |f| f.set_preferred_scale(scale));
-            });
+        if let Some(name) = self.primary_output().map(|o| o.name()) {
+            self.set_output_scale_of(&name, scale);
         }
     }
 
@@ -1487,15 +2051,34 @@ impl State {
         }
     }
 
-    /// The output as a picture: every surface's current buffer composited in stacking order
-    /// (background and bottom layers, windows with their subsurfaces, top and overlay layers), at
-    /// the output's logical size, ARGB8888 (COMP-001).
+    /// The primary output as a picture: every surface's current buffer composited in stacking
+    /// order (background and bottom layers, windows with their subsurfaces, top and overlay
+    /// layers), at the output's logical size, ARGB8888 (COMP-001).
     pub fn screenshot(&self) -> ShmImage {
-        let area = self.space.output_geometry(&self.output).unwrap_or_default();
+        match self.primary_output() {
+            Some(o) => self.screenshot_of(&o),
+            None => ShmImage {
+                width: 0,
+                height: 0,
+                stride: 0,
+                format: Format::Argb8888,
+                bytes: Vec::new(),
+            },
+        }
+    }
+
+    /// Output `name` as a picture, as [`State::screenshot`] draws the primary.
+    pub fn screenshot_output(&self, name: &str) -> Option<ShmImage> {
+        let slot = self.outputs.iter().find(|o| o.output.name() == name)?;
+        Some(self.screenshot_of(&slot.output))
+    }
+
+    fn screenshot_of(&self, output: &Output) -> ShmImage {
+        let area = self.space.output_geometry(output).unwrap_or_default();
         let size = (area.size.w.max(0), area.size.h.max(0));
         let pixels = usize::try_from(size.0 * size.1).unwrap_or(0);
         let mut canvas = vec![EMPTY; pixels];
-        let map = layer_map_for_output(&self.output);
+        let map = layer_map_for_output(output);
         let layers = |canvas: &mut [u32], layer: Layer| {
             for l in map.layers_on(layer) {
                 if let Some(g) = map.layer_geometry(l) {
@@ -1507,7 +2090,12 @@ impl State {
         layers(&mut canvas, Layer::Bottom);
         for w in self.space.elements() {
             if let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) {
-                paint_tree(&mut canvas, size, t.wl_surface(), loc - w.geometry().loc);
+                paint_tree(
+                    &mut canvas,
+                    size,
+                    t.wl_surface(),
+                    loc - w.geometry().loc - area.loc,
+                );
             }
         }
         layers(&mut canvas, Layer::Top);
@@ -1793,27 +2381,34 @@ impl WlrLayerShellHandler for State {
         _layer: Layer,
         namespace: String,
     ) {
-        let output = output
-            .as_ref()
-            .and_then(Output::from_resource)
-            .unwrap_or(self.output.clone());
+        let named = output.as_ref().and_then(Output::from_resource);
+        let layer = LayerSurface::new(surface, namespace);
+        if named.is_none() {
+            // The compositor picks: the primary output, and it follows the primary (#7).
+            layer.user_data().insert_if_missing(|| ChosenOutput);
+        }
+        let Some(output) = named.or_else(|| self.primary_output()) else {
+            layer.layer_surface().send_close();
+            return;
+        };
         let mut map = layer_map_for_output(&output);
-        if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
+        if let Err(e) = map.map_layer(&layer) {
             warn!(%e, "mapping layer surface");
         }
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
-        let mut map = layer_map_for_output(&self.output);
-        let layer = map
-            .layers()
-            .find(|l| l.layer_surface() == &surface)
-            .cloned();
-        if let Some(layer) = layer {
-            map.unmap_layer(&layer);
-            map.arrange();
+        for slot in &self.outputs {
+            let mut map = layer_map_for_output(&slot.output);
+            let layer = map
+                .layers()
+                .find(|l| l.layer_surface() == &surface)
+                .cloned();
+            if let Some(layer) = layer {
+                map.unmap_layer(&layer);
+                map.arrange();
+            }
         }
-        drop(map);
         self.refit_maximized();
     }
 }

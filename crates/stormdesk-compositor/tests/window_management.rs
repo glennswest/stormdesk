@@ -3,7 +3,7 @@
 //! (`State::pointer_motion`, `pointer_button`, `key`) as a backend would; the clients act as an
 //! application with its own title bar would: they ask to move, maximize or minimize, and draw at
 //! whatever size they are configured to. COMP-009-a kills the shell the compositor launched
-//! while windows are open.
+//! while windows are open. COMP-002 and COMP-015 add and remove outputs under them (#7).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::Read;
@@ -37,6 +37,7 @@ use smithay_client_toolkit::{
     delegate_registry, delegate_seat, delegate_shm, delegate_xdg_shell, delegate_xdg_window,
     registry_handlers,
 };
+use stormdesk_compositor::arrangement::{ArrangementFile, Monitor, Source};
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
 use stormdesk_compositor::state::codes::{BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTMETA, KEY_UP};
@@ -1040,4 +1041,298 @@ fn comp_009_a_shell_restarts_windows_stay() {
     assert_eq!(comp.state().windows(), before, "the windows changed");
     a.finish();
     b.finish();
+}
+
+/// A second headless monitor, `headless-N` with serial `N`.
+fn monitor(n: u32, mode: (i32, i32)) -> Monitor {
+    Monitor {
+        connector: format!("headless-{n}"),
+        make: "stormdesk".into(),
+        model: "headless".into(),
+        serial: n.to_string(),
+        modes: vec![mode],
+        scale: 1.0,
+    }
+}
+
+fn output_rect(state: &State, name: &str) -> Rect {
+    state
+        .outputs()
+        .into_iter()
+        .find(|o| o.name == name)
+        .unwrap()
+        .geometry
+}
+
+/// Super+drag from `from` to `to`.
+fn super_drag(comp: &mut Headless, from: (f64, f64), to: (f64, f64)) {
+    let s = comp.state_mut();
+    s.key(KEY_LEFTMETA, true, 1);
+    s.pointer_motion(from, 2);
+    s.pointer_button(BTN_LEFT, true, 3);
+    s.pointer_motion(to, 4);
+    s.pointer_button(BTN_LEFT, false, 5);
+    s.key(KEY_LEFTMETA, false, 6);
+    settle(comp);
+}
+
+/// COMP-002 and COMP-015-a: a second monitor goes right of the first; the pointer crosses the
+/// shared edge and stops at the outer one.
+#[test]
+fn comp_015_a_pointer_crosses_shared_edges() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    comp.state_mut().add_output(monitor(2, (1920, 1080)));
+    let s = comp.state_mut();
+    assert_eq!(s.arrangement_source(), Source::SideBySide);
+    assert_eq!(output_rect(s, "headless-1"), Rect::new(0, 0, 1920, 1080));
+    assert_eq!(output_rect(s, "headless-2"), Rect::new(1920, 0, 1920, 1080));
+    assert!(s.outputs()[0].primary && !s.outputs()[1].primary);
+
+    s.pointer_motion((1900.0, 500.0), 1);
+    s.pointer_motion((1940.0, 500.0), 2);
+    assert_eq!(s.pointer_position(), (1940.0, 500.0), "on the second output");
+    s.pointer_motion((4000.0, 500.0), 3);
+    assert_eq!(s.pointer_position(), (3839.0, 500.0), "stopped at the outer edge");
+    s.pointer_motion((2000.0, -50.0), 4);
+    assert_eq!(s.pointer_position(), (2000.0, 0.0), "stopped at the top edge");
+}
+
+/// COMP-015-b: a window dragged by its move grab from the first output to the second is shown
+/// there with its size unchanged, and is told the second output's scale.
+#[test]
+fn comp_015_b_windows_move_between_outputs() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    comp.state_mut().add_output(monitor(2, (1920, 1080)));
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(560, 240, 800, 600)
+    ));
+    assert_eq!(
+        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        Some("headless-1")
+    );
+    super_drag(&mut comp, (600.0, 300.0), (2520.0, 300.0));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(2480, 240, 800, 600)
+    ));
+    assert_eq!(
+        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        Some("headless-2")
+    );
+
+    // A new window goes on the output under the pointer (COMP-004).
+    let b = start(&mut comp, toplevel("org.stormdesk.B", 400, 300));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.B",
+        Rect::new(1920 + 760, 390, 400, 300)
+    ));
+    a.finish();
+    b.finish();
+}
+
+/// COMP-015-c: the administrator's default puts the second monitor above the first when the user
+/// has no saved arrangement for these monitors; the user's own arrangement wins where there is
+/// one.
+#[test]
+fn comp_015_c_administrator_default_and_saved_arrangement() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let admin = ArrangementFile::parse(
+        r#"
+        [[arrangement]]
+        [[arrangement.monitor]]
+        connector = "headless-1"
+        x = 0
+        y = 0
+        [[arrangement.monitor]]
+        connector = "headless-2"
+        x = 0
+        y = -1080
+        "#,
+    )
+    .unwrap();
+    let user = ArrangementFile::parse(
+        r#"
+        [[arrangement]]
+        [[arrangement.monitor]]
+        identity = "stormdesk headless"
+        x = 2560
+        y = 0
+        [[arrangement.monitor]]
+        identity = "stormdesk headless 3"
+        x = 0
+        y = 0
+        width = 5120
+        height = 2880
+        scale = 2.0
+        primary = true
+        "#,
+    )
+    .unwrap();
+    comp.state_mut()
+        .set_arrangements(user.arrangement, admin.arrangement);
+    comp.state_mut().add_output(monitor(2, (1920, 1080)));
+    let s = comp.state();
+    assert_eq!(s.arrangement_source(), Source::Administrator);
+    assert_eq!(output_rect(s, "headless-2"), Rect::new(0, -1080, 1920, 1080));
+    // Up across the shared edge.
+    comp.state_mut().pointer_motion((100.0, -100.0), 1);
+    assert_eq!(comp.state().pointer_position(), (100.0, -100.0));
+
+    // A different second monitor: the user saved an arrangement for this pair.
+    assert!(comp.state_mut().remove_output("headless-2"));
+    let mut big = monitor(3, (5120, 2880));
+    big.connector = "headless-2".into();
+    comp.state_mut().add_output(big);
+    let s = comp.state();
+    assert_eq!(s.arrangement_source(), Source::User);
+    let outputs = s.outputs();
+    assert_eq!(outputs[0].geometry, Rect::new(2560, 0, 1920, 1080));
+    assert_eq!(outputs[1].geometry, Rect::new(0, 0, 2560, 1440));
+    assert_eq!((outputs[1].mode, outputs[1].scale), ((5120, 2880), 2.0));
+    assert!(outputs[1].primary && !outputs[0].primary);
+}
+
+/// COMP-002: unplugging a monitor moves its windows to one that remains, and a monitor plugged
+/// in again starts empty; no restart.
+#[test]
+fn comp_002_hotplug_moves_windows_off_a_removed_output() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    comp.state_mut().add_output(monitor(2, (2560, 1440)));
+    comp.state_mut().pointer_motion((3000.0, 700.0), 1);
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(1920 + 880, 420, 800, 600)
+    ));
+    assert!(comp.state_mut().remove_output("headless-2"));
+    // Same place relative to the output's top left, on the one that remains.
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(880, 420, 800, 600)
+    ));
+    let s = comp.state();
+    assert_eq!(s.outputs().len(), 1);
+    assert!(s.pointer_position().0 < 1920.0, "the pointer is on an output");
+    assert!(!comp.state_mut().remove_output("headless-2"));
+
+    comp.state_mut().add_output(monitor(2, (2560, 1440)));
+    assert_eq!(comp.state().outputs().len(), 2);
+    assert_eq!(
+        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        Some("headless-1")
+    );
+    a.finish();
+}
+
+/// #7: a window left partly outside every output when its output's logical size shrinks (a
+/// larger scale) is brought back onto it.
+#[test]
+fn a_scale_change_brings_windows_back_onto_the_output() {
+    let mut comp = Headless::new((1280, 800)).unwrap();
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 300, 200));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(490, 300, 300, 200)
+    ));
+    super_drag(&mut comp, (500.0, 310.0), (900.0, 550.0));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(890, 540, 300, 200)
+    ));
+    comp.state_mut().set_output_scale(1.5);
+    // 1280×800 at 1.5 is 854×534 logical.
+    assert_eq!(
+        comp.state().outputs()[0].geometry,
+        Rect::new(0, 0, 854, 534)
+    );
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(554, 334, 300, 200)
+    ));
+    a.finish();
+}
+
+/// COMP-002, COMP-010: each output has its own usable area. The bar the compositor placed is on
+/// the primary and follows it; a window maximized on a large output (8K at scale 2) fills that
+/// output's usable area.
+#[test]
+fn usable_areas_per_output_and_the_bar_follows_the_primary() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let bar = start(&mut comp, Role::BottomBar { height: 40 });
+    assert!(
+        comp.run_until(LIMIT, |s| s.usable_area() == Rect::new(0, 0, 1920, 1040))
+            .unwrap()
+    );
+    let mut eight_k = monitor(2, (7680, 4320));
+    eight_k.scale = 2.0;
+    comp.state_mut().add_output(eight_k);
+    let s = comp.state();
+    assert_eq!(output_rect(s, "headless-2"), Rect::new(1920, 0, 3840, 2160));
+    assert_eq!(
+        s.usable_area_of("headless-2"),
+        Some(Rect::new(1920, 0, 3840, 2160))
+    );
+    assert_eq!(
+        s.usable_area_of("headless-1"),
+        Some(Rect::new(0, 0, 1920, 1040))
+    );
+
+    comp.state_mut().pointer_motion((3000.0, 1000.0), 1);
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(1920 + 1520, 780, 800, 600)
+    ));
+    a.request(&mut comp, Cmd::Maximize);
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(1920, 0, 3840, 2160)
+    ));
+
+    // The 8K monitor becomes primary: the bar goes there, and the maximized window on it shrinks
+    // to the space the bar leaves.
+    let user = ArrangementFile::parse(
+        r#"
+        [[arrangement]]
+        [[arrangement.monitor]]
+        connector = "headless-1"
+        x = 0
+        y = 0
+        [[arrangement.monitor]]
+        connector = "headless-2"
+        x = 1920
+        y = 0
+        primary = true
+        "#,
+    )
+    .unwrap();
+    comp.state_mut().set_arrangements(user.arrangement, Vec::new());
+    assert!(
+        comp.run_until(LIMIT, |s| {
+            s.usable_area_of("headless-2") == Some(Rect::new(1920, 0, 3840, 2120))
+                && s.usable_area_of("headless-1") == Some(Rect::new(0, 0, 1920, 1080))
+        })
+        .unwrap(),
+        "{:?}",
+        comp.state().outputs()
+    );
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(1920, 0, 3840, 2120)
+    ));
+    a.finish();
+    bar.finish();
 }

@@ -17,7 +17,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | COMP-001 | MUST | M1 | Run nested (winit), on bare metal (DRM/KMS via libseat), and headless (tests). Headless, the output can be captured as an image: every surface's current buffer composited in stacking order. |
-| COMP-002 | MUST | M1 | Multiple outputs with independent mode, scale (incl. fractional) and position; hotplug without restart. |
+| COMP-002 | MUST | M1 | Multiple outputs with independent mode, scale (incl. fractional) and position; hotplug without restart. Each output has its own usable area and layer surfaces; a layer surface whose client names no output goes on the primary and follows it. Every surface is told the scale of the output it is mostly on. Windows follow their output when the arrangement moves it; a window on an unplugged output moves to the primary at the same place relative to the output's top left, and a window left outside every output after a scale, mode or arrangement change is brought onto the output it overlaps most. Modes are any size (8K included): buffers are sized from the logical size × scale. (#7) |
 | COMP-003 | MUST | M1 | Server-side decorations by default: title, minimize, maximize, close, drawn from theme tokens. Honour client-side when the client requests it. |
 | COMP-004 | MUST | M1 | New windows open centred on the output under the pointer, cascaded by 32 logical px if the spot is taken, never off-screen. |
 | COMP-005 | MUST | M1 | Click-to-focus; focused window raised. Focus never moves to a window the user did not act on, except via xdg-activation tokens. |
@@ -56,6 +56,14 @@ focus; when the window list activates it, then it is shown where it was, focused
 then a new shell appears within 2 s and both windows remain mapped with unchanged geometry.
 **COMP-010-a** — Given a 40 px bottom panel with exclusive zone, when a window is maximized, then its
 height equals output height minus 40 logical px.
+**COMP-002-a** — Given a window on a second output, when that output is unplugged, then the
+window is on the first output at the same place relative to its top left, and the pointer is on
+an output.
+**COMP-002-b** — Given a Slint window on a scale-1 output, when it is dragged onto a scale-2
+output, it commits a buffer of twice its logical size; when that output is unplugged it is back
+on the first at scale 1.
+**COMP-002-c** — Given a 1280×800 output and a window at its bottom right, when the scale becomes
+1.5 (854×534 logical), the window lies wholly on the output.
 **COMP-015-a** — Given two 1920×1080 outputs arranged side by side, when the pointer moves right
 past the first output's right edge, then it is on the second output; past the second's right edge,
 it stays at that edge.
@@ -88,3 +96,26 @@ the one allowed.
 buttons shows light text on the dark bar.
 **COMP-020-b** — Given a compositor that offers no cursor-shape-v1, when the pointer enters a Slint
 window whose cursor is `text`, the pointer shows an image, not the compositor's named default.
+
+## Display arrangements (COMP-015)
+
+The compositor reads the user's saved arrangements from `$XDG_CONFIG_HOME/stormdesk/displays.toml`
+(`~/.config/stormdesk/displays.toml` when it is unset) and the administrator's defaults from
+`/etc/stormdesk/displays.toml`, at start. A file that is missing holds none; a file that cannot be
+read or parsed is logged and not used, so the desktop starts side by side rather than not at all.
+Both files have the same form:
+
+```toml
+[[arrangement]]
+[[arrangement.monitor]]
+identity = "Maker Model 1234"   # make, model and serial; or connector = "DP-1"
+x = 0                           # logical px
+y = 0
+scale = 1.5                     # optional; the monitor's own otherwise
+width = 3840                    # optional mode, used if the monitor offers it
+height = 2160
+primary = true                  # optional; the first monitor otherwise
+```
+
+An arrangement applies when it names exactly the connected monitors. A scale or mode set while
+running (the Displays page, #43) holds until the connected monitors change.
