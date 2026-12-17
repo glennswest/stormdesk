@@ -16,6 +16,7 @@ pub mod decoration;
 mod guard;
 pub mod headless;
 pub mod ipc;
+pub mod nested;
 pub mod output_management;
 pub mod policy;
 pub mod slint_surface;

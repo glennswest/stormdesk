@@ -30,11 +30,13 @@ use std::os::fd::OwnedFd;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use smithay::backend::input::{ButtonState, KeyState};
+use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, on_commit_buffer_handler};
 use smithay::desktop::{LayerSurface, Space, Window, WindowSurfaceType, layer_map_for_output};
 use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, XkbConfig};
-use smithay::input::pointer::{ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle};
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle,
+};
 use smithay::input::touch::{DownEvent, MotionEvent as TouchMotion, TouchHandle, UpEvent};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
@@ -2646,6 +2648,46 @@ impl State {
     /// How many drag-and-drop operations clients have started.
     pub fn drags_started(&self) -> u32 {
         self.drags_started
+    }
+
+    /// A scroll wheel turned by `value` (in surface pixels; positive is down or right), with
+    /// `v120` the wheel's steps in 120ths of a notch where the device counts them.
+    pub fn pointer_axis(&mut self, horizontal: bool, value: f64, v120: Option<i32>, time: u32) {
+        self.last_time = time;
+        let axis = if horizontal {
+            Axis::Horizontal
+        } else {
+            Axis::Vertical
+        };
+        let mut frame = AxisFrame::new(time)
+            .source(AxisSource::Wheel)
+            .value(axis, value);
+        if let Some(steps) = v120 {
+            frame = frame.v120(axis, steps);
+        }
+        let pointer = self.pointer.clone();
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    /// A frame of output `name` was shown at `time` (a monotonic clock): the windows and layer
+    /// surfaces on it that asked to hear about the next frame are told, so they draw again only
+    /// when it will be seen (COMP-001: a backend that shows its outputs calls this).
+    pub fn send_frames(&self, name: &str, time: Duration) {
+        let Some(slot) = self.outputs.iter().find(|o| o.output.name() == name) else {
+            return;
+        };
+        let output = &slot.output;
+        let on =
+            |_: &WlSurface, _: &smithay::wayland::compositor::SurfaceData| Some(output.clone());
+        for w in self.space.elements() {
+            if self.space.outputs_for_element(w).contains(output) {
+                w.send_frame(output, time, None, on);
+            }
+        }
+        for l in layer_map_for_output(output).layers() {
+            l.send_frame(output, time, None, on);
+        }
     }
 
     /// A finger goes down at `p` (global logical coordinates).

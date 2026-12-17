@@ -210,6 +210,27 @@ impl Headless {
         Ok(())
     }
 
+    /// Send clients what the compositor has for them now: after input fed in from outside the
+    /// event loop, so it reaches them before the next dispatch.
+    pub fn flush(&mut self) -> Result<(), HeadlessError> {
+        self.comp.state.refresh();
+        self.comp.feed_shells();
+        self.comp.display.flush_clients()?;
+        Ok(())
+    }
+
+    /// Wake the event loop when `fd` can be read: a backend that reads it itself after each
+    /// [`Headless::dispatch`] (the nested backend's connection to its host).
+    pub fn wake_on(&mut self, fd: std::os::fd::OwnedFd) -> Result<(), HeadlessError> {
+        self.event_loop
+            .handle()
+            .insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, _| {
+                Ok(PostAction::Continue)
+            })
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
+        Ok(())
+    }
+
     /// Dispatch until `done` holds or `limit` has passed. Returns whether `done` held.
     pub fn run_until(
         &mut self,

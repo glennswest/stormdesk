@@ -5,16 +5,19 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use stormdesk_compositor::arrangement::Monitor;
 use stormdesk_compositor::headless::{ARRANGEMENTS_POLL, DEFAULT_SIZE, Headless};
+use stormdesk_compositor::nested::Nested;
 use stormdesk_proto::displays;
 use tracing::info;
 
-const USAGE: &str = "stormdesk-compositor --backend headless [--socket NAME] \
+const USAGE: &str = "stormdesk-compositor --backend headless|nested [--socket NAME] \
      [--size WxH[@SCALE][,WxH[@SCALE]...]] [--shell PROGRAM] [--input-method PROGRAM]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
     /// No output hardware; clients connect over a Wayland socket (COMP-001).
     Headless,
+    /// Each output a window on the Wayland session in `WAYLAND_DISPLAY` (COMP-001, ADR-0010).
+    Nested,
 }
 
 #[derive(Debug)]
@@ -68,6 +71,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
             "--backend" => {
                 backend = match args.next().as_deref() {
                     Some("headless") => Some(Backend::Headless),
+                    Some("nested") => Some(Backend::Nested),
                     other => bail!("unknown backend {other:?}\n{USAGE}"),
                 }
             }
@@ -116,49 +120,56 @@ fn main() -> Result<()> {
         proto = stormdesk_proto::PROTO_VERSION,
         "starting stormdesk-compositor"
     );
-    match args.backend {
-        Backend::Headless => {
-            let first = args.outputs.first().map_or(DEFAULT_SIZE, |o| o.0);
-            let mut comp = Headless::new(first)?;
-            let state = comp.state_mut();
-            for (i, &(size, _)) in args.outputs.iter().enumerate().skip(1) {
-                state.add_output(Monitor {
-                    connector: format!("headless-{}", i + 1),
-                    make: "stormdesk".into(),
-                    model: "headless".into(),
-                    serial: String::new(),
-                    modes: vec![size.into()],
-                    scale: 1.0,
-                });
-            }
-            // The saved arrangements, read again when they change (COMP-015, SET-006).
-            comp.watch_arrangements(
-                user_arrangements_path(),
-                PathBuf::from(displays::ADMIN_FILE),
-                ARRANGEMENTS_POLL,
-            )?;
-            let state = comp.state_mut();
-            // Scales given on the command line hold until the monitors change.
-            for (i, &(_, scale)) in args.outputs.iter().enumerate() {
-                if scale != 1.0 {
-                    state.set_output_scale_of(&format!("headless-{}", i + 1), scale);
-                }
-            }
-            let name = comp.listen(args.socket.as_deref())?;
-            let runtime =
-                std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
-            comp.serve_ipc(&stormdesk_proto::compositor_socket(Path::new(&runtime)))?;
-            if let Some(shell) = &args.shell {
-                comp.launch_shell(shell, std::iter::empty::<&str>(), Some(&name))?;
-            }
-            // The one input method clients' text fields talk to (COMP-017, #75).
-            if let Some(program) = &args.input_method {
-                comp.launch_input_method(program, std::iter::empty::<&str>(), Some(&name))?;
-            }
-            // The one line on stdout: what a client sets WAYLAND_DISPLAY to.
-            println!("WAYLAND_DISPLAY={}", name.to_string_lossy());
-            comp.run()?;
+    // The nested backend's host is the session this was started in: connect before this
+    // compositor's own socket exists.
+    let host = match args.backend {
+        Backend::Headless => None,
+        Backend::Nested => Some(
+            wayland_client::Connection::connect_to_env()
+                .context("the nested backend runs inside a Wayland session (WAYLAND_DISPLAY)")?,
+        ),
+    };
+    let first = args.outputs.first().map_or(DEFAULT_SIZE, |o| o.0);
+    let mut comp = Headless::new(first)?;
+    let state = comp.state_mut();
+    for (i, &(size, _)) in args.outputs.iter().enumerate().skip(1) {
+        state.add_output(Monitor {
+            connector: format!("headless-{}", i + 1),
+            make: "stormdesk".into(),
+            model: "headless".into(),
+            serial: String::new(),
+            modes: vec![size.into()],
+            scale: 1.0,
+        });
+    }
+    // The saved arrangements, read again when they change (COMP-015, SET-006).
+    comp.watch_arrangements(
+        user_arrangements_path(),
+        PathBuf::from(displays::ADMIN_FILE),
+        ARRANGEMENTS_POLL,
+    )?;
+    let state = comp.state_mut();
+    // Scales given on the command line hold until the monitors change.
+    for (i, &(_, scale)) in args.outputs.iter().enumerate() {
+        if scale != 1.0 {
+            state.set_output_scale_of(&format!("headless-{}", i + 1), scale);
         }
+    }
+    let name = comp.listen(args.socket.as_deref())?;
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
+    comp.serve_ipc(&stormdesk_proto::compositor_socket(Path::new(&runtime)))?;
+    if let Some(shell) = &args.shell {
+        comp.launch_shell(shell, std::iter::empty::<&str>(), Some(&name))?;
+    }
+    // The one input method clients' text fields talk to (COMP-017, #75).
+    if let Some(program) = &args.input_method {
+        comp.launch_input_method(program, std::iter::empty::<&str>(), Some(&name))?;
+    }
+    // The one line on stdout: what a client sets WAYLAND_DISPLAY to.
+    println!("WAYLAND_DISPLAY={}", name.to_string_lossy());
+    match host {
+        None => comp.run()?,
+        Some(conn) => Nested::new(comp, conn)?.run()?,
     }
     Ok(())
 }
@@ -229,7 +240,11 @@ mod tests {
     #[test]
     fn backend_is_required_and_only_built_ones_exist() {
         assert!(args("").is_err());
-        assert!(args("--backend nested").is_err());
+        assert_eq!(
+            args("--backend nested").unwrap().unwrap().backend,
+            Backend::Nested
+        );
+        assert!(args("--backend drm").is_err());
         assert!(args("--size 0x10 --backend headless").is_err());
     }
 
