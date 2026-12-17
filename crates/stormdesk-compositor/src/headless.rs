@@ -24,11 +24,42 @@ use smithay::reexports::wayland_server::Display;
 pub use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::socket::ListeningSocketSource;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
-use tracing::warn;
+use tracing::{debug, warn};
 
+use crate::arrangement::{Arrangement, ArrangementFile};
 use crate::ipc::{self, Next, Peers};
 use crate::state::{ClientState, State};
 use crate::supervisor::{ShellEvent, ShellSupervisor};
+
+/// How often the display arrangement files are looked at for changes.
+pub const ARRANGEMENTS_POLL: Duration = Duration::from_secs(1);
+
+/// The arrangements in the file at `path` (COMP-015). A missing file has none; one that cannot
+/// be read or parsed is reported and left out: the desktop starts side by side rather than not
+/// at all.
+pub fn load_arrangements(path: &Path) -> Vec<Arrangement> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            warn!(path = %path.display(), %e, "display arrangements not read");
+            return Vec::new();
+        }
+    };
+    match ArrangementFile::parse(&text) {
+        Ok(f) => f.arrangement,
+        Err(e) => {
+            warn!(path = %path.display(), %e, "display arrangements not used");
+            Vec::new()
+        }
+    }
+}
+
+/// What tells a file changed: its modification time and length, or nothing for a missing file.
+fn file_stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
 
 /// How often the supervisor checks on the shell.
 const SUPERVISE_EVERY: Duration = Duration::from_millis(100);
@@ -289,6 +320,40 @@ impl Headless {
                 warn!(%error, "compositor socket: watching a connection");
             }
         }
+    }
+
+    /// Use the user's (`user`) and the administrator's (`admin`) display arrangement files
+    /// (COMP-015) now, and again whenever either changes, looking every `every`: the Displays
+    /// page saves the user's file when the user keeps an arrangement (SET-006).
+    pub fn watch_arrangements(
+        &mut self,
+        user: Option<PathBuf>,
+        admin: PathBuf,
+        every: Duration,
+    ) -> Result<(), HeadlessError> {
+        let stamp = {
+            let (user, admin) = (user.clone(), admin.clone());
+            move || (user.as_deref().and_then(file_stamp), file_stamp(&admin))
+        };
+        let load = move |state: &mut State| {
+            let u = user.as_deref().map(load_arrangements).unwrap_or_default();
+            state.set_arrangements(u, load_arrangements(&admin));
+        };
+        let mut last = stamp();
+        load(&mut self.comp.state);
+        self.event_loop
+            .handle()
+            .insert_source(Timer::from_duration(every), move |_, _, comp| {
+                let now = stamp();
+                if now != last {
+                    last = now;
+                    debug!("display arrangement files changed");
+                    load(&mut comp.state);
+                }
+                TimeoutAction::ToDuration(every)
+            })
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
+        Ok(())
     }
 
     /// Stop offering cursor-shape-v1, as a compositor without it would; for clients that must

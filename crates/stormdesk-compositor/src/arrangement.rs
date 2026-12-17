@@ -6,18 +6,48 @@
 //! 2. the administrator's default for them,
 //! 3. side by side, left to right in connector order, tops aligned, the first primary.
 //!
-//! Both files have the same form (see [`ArrangementFile`]): a list of arrangements, each placing
-//! a set of monitors. A monitor is named by its identity (make, model and serial, as
-//! [`Monitor::identity`] gives it) or, where the identity is not known in advance (an
-//! administrator's default for a fleet), by its connector.
+//! Both files have the same form ([`ArrangementFile`], in `stormdesk_proto::displays`): a list
+//! of arrangements, each placing a set of monitors. A monitor is named by its identity (make,
+//! model and serial, as [`Monitor::identity`] gives it) or, where the identity is not known in
+//! advance (an administrator's default for a fleet), by its connector.
 //!
 //! This module is pure: it reads no files and knows nothing of Wayland. The compositor's state
 //! applies what it decides.
 #![forbid(unsafe_code)]
 
-use serde::Deserialize;
+pub use stormdesk_proto::displays::{
+    Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement,
+};
 
 use crate::policy::Rect;
+
+/// A mode a monitor offers: its size in physical pixels and its refresh rate in millihertz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorMode {
+    pub width: i32,
+    pub height: i32,
+    pub refresh: i32,
+}
+
+impl MonitorMode {
+    /// The refresh rate a mode given only by its size has: 60 Hz.
+    pub const DEFAULT_REFRESH: i32 = 60_000;
+
+    pub fn size(self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+}
+
+impl From<(i32, i32)> for MonitorMode {
+    /// A mode of that size at 60 Hz.
+    fn from((width, height): (i32, i32)) -> Self {
+        Self {
+            width,
+            height,
+            refresh: Self::DEFAULT_REFRESH,
+        }
+    }
+}
 
 /// A connected monitor, as the backend sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,8 +57,8 @@ pub struct Monitor {
     pub make: String,
     pub model: String,
     pub serial: String,
-    /// The modes it offers, in physical pixels; the first is its preferred one. Never empty.
-    pub modes: Vec<(i32, i32)>,
+    /// The modes it offers; the first is its preferred one. Never empty.
+    pub modes: Vec<MonitorMode>,
     /// The scale it starts at where no arrangement gives one.
     pub scale: f64,
 }
@@ -36,109 +66,24 @@ pub struct Monitor {
 impl Monitor {
     /// The monitor's identity: the same monitor has it on any connector.
     pub fn identity(&self) -> String {
-        [
-            self.make.as_str(),
-            self.model.as_str(),
-            self.serial.as_str(),
-        ]
-        .iter()
-        .filter(|s| !s.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(" ")
+        stormdesk_proto::displays::identity(&self.make, &self.model, &self.serial)
     }
 
-    fn preferred_mode(&self) -> (i32, i32) {
-        self.modes.first().copied().unwrap_or((1920, 1080))
+    fn preferred_mode(&self) -> MonitorMode {
+        self.modes
+            .first()
+            .copied()
+            .unwrap_or_else(|| (1920, 1080).into())
     }
-}
 
-/// An arrangements file: `[[arrangement]]` tables, each with `[[arrangement.monitor]]` entries.
-///
-/// ```toml
-/// [[arrangement]]
-/// [[arrangement.monitor]]
-/// identity = "Maker Model 1234"
-/// x = 0
-/// y = 0
-/// scale = 1.5
-/// primary = true
-/// [[arrangement.monitor]]
-/// connector = "DP-2"
-/// x = 2560
-/// y = 0
-/// width = 3840
-/// height = 2160
-/// ```
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ArrangementFile {
-    #[serde(default)]
-    pub arrangement: Vec<Arrangement>,
-}
-
-impl ArrangementFile {
-    pub fn parse(text: &str) -> Result<Self, ArrangementError> {
-        let file: Self = toml::from_str(text).map_err(|e| ArrangementError(e.to_string()))?;
-        for a in &file.arrangement {
-            for p in &a.monitor {
-                if p.identity.is_none() && p.connector.is_none() {
-                    return Err(ArrangementError(
-                        "a monitor needs an identity or a connector".into(),
-                    ));
-                }
-                if p.scale.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
-                    return Err(ArrangementError(format!(
-                        "scale {:?} is not a positive number",
-                        p.scale
-                    )));
-                }
-                if p.width.is_some() != p.height.is_some() {
-                    return Err(ArrangementError(
-                        "a mode needs both width and height".into(),
-                    ));
-                }
-            }
-        }
-        Ok(file)
-    }
-}
-
-/// An arrangements file that could not be read.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-#[error("display arrangement: {0}")]
-pub struct ArrangementError(pub String);
-
-/// One arrangement: where each of a set of monitors goes.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Arrangement {
-    #[serde(default)]
-    pub monitor: Vec<Placement>,
-}
-
-/// One monitor's place in an arrangement, in logical pixels.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Placement {
-    pub identity: Option<String>,
-    pub connector: Option<String>,
-    pub x: i32,
-    pub y: i32,
-    pub scale: Option<f64>,
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    #[serde(default)]
-    pub primary: bool,
-}
-
-impl Placement {
-    fn names(&self, m: &Monitor) -> bool {
-        match (&self.identity, &self.connector) {
-            (Some(id), _) => *id == m.identity(),
-            (None, Some(c)) => *c == m.connector,
-            (None, None) => false,
-        }
+    /// The mode a placement saved, if the monitor offers it: the size, and the refresh rate
+    /// where one was saved (else the first rate at that size).
+    fn saved_mode(&self, p: &Placement) -> Option<MonitorMode> {
+        let (w, h) = p.width.zip(p.height)?;
+        self.modes
+            .iter()
+            .find(|m| m.size() == (w, h) && p.refresh.is_none_or(|r| r == m.refresh))
+            .copied()
     }
 }
 
@@ -155,15 +100,14 @@ pub enum Source {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Override {
     pub scale: Option<f64>,
-    pub mode: Option<(i32, i32)>,
+    pub mode: Option<MonitorMode>,
 }
 
 /// One output as arranged.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutputLayout {
     pub connector: String,
-    /// Physical pixels.
-    pub mode: (i32, i32),
+    pub mode: MonitorMode,
     pub scale: f64,
     /// Logical pixels: the output's top left in the desktop.
     pub position: (i32, i32),
@@ -173,7 +117,7 @@ pub struct OutputLayout {
 impl OutputLayout {
     /// The output's area in the desktop, in logical pixels.
     pub fn rect(&self) -> Rect {
-        let (w, h) = logical_size(self.mode, self.scale);
+        let (w, h) = logical_size(self.mode.size(), self.scale);
         Rect::new(self.position.0, self.position.1, w, h)
     }
 }
@@ -212,7 +156,7 @@ pub fn resolve(
         .zip(placements)
         .map(|(m, p)| {
             let o = override_of(&m.connector);
-            let saved = p.width.zip(p.height).filter(|mode| m.modes.contains(mode));
+            let saved = m.saved_mode(p);
             OutputLayout {
                 connector: m.connector.clone(),
                 mode: o.mode.or(saved).unwrap_or_else(|| m.preferred_mode()),
@@ -242,19 +186,16 @@ fn matching<'a>(
     monitors: &[Monitor],
     arrangements: &'a [Arrangement],
 ) -> Option<Vec<&'a Placement>> {
-    arrangements.iter().find_map(|a| {
-        if a.monitor.len() != monitors.len() {
-            return None;
-        }
-        let mut used = vec![false; a.monitor.len()];
-        let mut out = Vec::with_capacity(monitors.len());
-        for m in monitors {
-            let i = (0..a.monitor.len()).find(|&i| !used[i] && a.monitor[i].names(m))?;
-            used[i] = true;
-            out.push(&a.monitor[i]);
-        }
-        Some(out)
-    })
+    let identities: Vec<String> = monitors.iter().map(Monitor::identity).collect();
+    let names: Vec<MonitorName<'_>> = monitors
+        .iter()
+        .zip(&identities)
+        .map(|(m, identity)| MonitorName {
+            identity,
+            connector: &m.connector,
+        })
+        .collect();
+    stormdesk_proto::displays::find(arrangements, &names)
 }
 
 fn side_by_side(monitors: &[Monitor], override_of: &dyn Fn(&str) -> Override) -> Vec<OutputLayout> {
@@ -273,7 +214,7 @@ fn side_by_side(monitors: &[Monitor], override_of: &dyn Fn(&str) -> Override) ->
                 position: (x, 0),
                 primary: i == 0,
             };
-            x += logical_size(mode, scale).0;
+            x += logical_size(mode.size(), scale).0;
             layout
         })
         .collect()
@@ -373,7 +314,7 @@ mod tests {
             make: "Maker".into(),
             model: "Model".into(),
             serial: serial.into(),
-            modes: vec![mode, (1280, 720)],
+            modes: vec![mode.into(), (1280, 720).into()],
             scale: 1.0,
         }
     }
@@ -449,7 +390,7 @@ mod tests {
         assert_eq!(source, Source::User);
         assert_eq!(layout[0].connector, "DP-1");
         assert_eq!(
-            (layout[0].position, layout[0].mode),
+            (layout[0].position, layout[0].mode.size()),
             ((1536, 100), (1280, 720))
         );
         assert!(!layout[0].primary);
@@ -508,24 +449,30 @@ mod tests {
             &[],
             &[],
         );
-        assert_eq!(layout[0].mode, (1920, 1080));
+        assert_eq!(layout[0].mode.size(), (1920, 1080));
     }
 
     #[test]
-    fn bad_files_are_refused() {
-        for text in [
-            "[[arrangement]]\n[[arrangement.monitor]]\nx = 0\ny = 0\n",
-            "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\nscale = 0.0\n",
-            "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\nwidth = 5\n",
-            "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\ncolour = 1\n",
-            "nonsense",
-        ] {
-            assert!(ArrangementFile::parse(text).is_err(), "{text}");
-        }
-        assert_eq!(
-            ArrangementFile::parse("").unwrap(),
-            ArrangementFile::default()
-        );
+    fn a_saved_refresh_rate_picks_among_modes_of_one_size() {
+        let mut m = monitor("DP-1", "a", (2560, 1440));
+        m.modes.push(MonitorMode {
+            width: 2560,
+            height: 1440,
+            refresh: 144_000,
+        });
+        let file = |refresh: &str| {
+            ArrangementFile::parse(&format!(
+                "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"DP-1\"\nx = 0\ny = 0\n\
+                 width = 2560\nheight = 1440\n{refresh}"
+            ))
+            .unwrap()
+            .arrangement
+        };
+        let at = |user: &[Arrangement]| resolve(std::slice::from_ref(&m), user, &[], &[]).0[0].mode;
+        assert_eq!(at(&file("refresh = 144000\n")).refresh, 144_000);
+        assert_eq!(at(&file("")).refresh, 60_000);
+        // A rate the monitor lacks: its preferred mode.
+        assert_eq!(at(&file("refresh = 75000\n")), m.modes[0]);
     }
 
     #[test]

@@ -1050,7 +1050,7 @@ fn monitor(n: u32, mode: (i32, i32)) -> Monitor {
         make: "stormdesk".into(),
         model: "headless".into(),
         serial: n.to_string(),
-        modes: vec![mode],
+        modes: vec![mode.into()],
         scale: 1.0,
     }
 }

@@ -2,5 +2,6 @@
 //! against the spec IDs cited in each module.
 
 pub mod desktop_entry;
+pub mod displays;
 pub mod menu;
 pub mod windows;

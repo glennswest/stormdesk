@@ -280,7 +280,7 @@ fn panels_follow_their_outputs_scale_and_size() {
         make: "Maker".into(),
         model: "Wide".into(),
         serial: "1".into(),
-        modes: vec![(3840, 2160)],
+        modes: vec![(3840, 2160).into()],
         scale: 1.0,
     });
     let (l, usable) = run.wait_for(|l| {
@@ -309,7 +309,7 @@ fn panel_010_a_a_panel_on_every_output() {
         make: "Maker".into(),
         model: "Model".into(),
         serial: connector.into(),
-        modes: vec![mode],
+        modes: vec![mode.into()],
         scale,
     };
     let mut run = Running::start(ShellSettings::default());

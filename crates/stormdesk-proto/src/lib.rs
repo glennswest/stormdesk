@@ -2,6 +2,7 @@
 //!
 //! Standard Wayland and D-Bus interfaces come first; this crate covers only what they do not.
 
+pub mod displays;
 pub mod ipc;
 pub mod settings;
 

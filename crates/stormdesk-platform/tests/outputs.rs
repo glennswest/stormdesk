@@ -47,7 +47,7 @@ fn a_window_follows_its_outputs_scale() {
         make: "stormdesk".into(),
         model: "headless".into(),
         serial: "2".into(),
-        modes: vec![(3840, 2160)],
+        modes: vec![(3840, 2160).into()],
         scale: 2.0,
     });
     let stream = comp.connect().unwrap();

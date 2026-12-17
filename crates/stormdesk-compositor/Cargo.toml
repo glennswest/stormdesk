@@ -29,9 +29,6 @@ smithay = { workspace = true, features = ["wayland_frontend", "desktop"] }
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
 # renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
-# The display arrangement files (COMP-015, #7).
-serde.workspace = true
-toml.workspace = true
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
 rustix = { version = "1", features = ["net", "process"] }
 

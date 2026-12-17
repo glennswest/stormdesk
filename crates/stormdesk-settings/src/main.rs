@@ -1,5 +1,6 @@
-//! stormdesk settings app. Status: page list (SET-001) and schema-driven key listing (SET-002) with
-//! defaults; reading/writing through settingsd over D-Bus is E8 work.
+//! stormdesk settings app: the page list (SET-001), the schema's keys with their defaults
+//! (SET-002), and the Displays page (SET-006), which arranges the monitors through the
+//! compositor's output management and saves the arrangement for the compositor to use.
 
 mod ui {
     // Generated from ui/settings.slint by build.rs.
@@ -13,9 +14,16 @@ mod ui {
 }
 use ui::*;
 
+mod displays_page;
+mod outputs;
+
+use std::path::PathBuf;
+
 use anyhow::Context as _;
 use slint::{ModelRc, SharedString, VecModel};
+use stormdesk_proto::displays;
 use stormdesk_proto::settings::{KEYS, Value};
+use tracing::warn;
 
 const PAGES: &[&str] = &[
     "Appearance",
@@ -66,27 +74,75 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
 /// The windows' xdg-shell app id.
 const APP_ID: &str = "stormdesk-settings";
 
+/// The user's configuration directory: `$XDG_CONFIG_HOME`, else `~/.config`.
+fn config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+}
+
+/// The Displays page on its own connection to the compositor, if the compositor offers output
+/// management; without it the page shows no monitors.
+fn displays_page(
+    w: &SettingsWindow,
+    conn: wayland_client::Connection,
+    files: displays_page::Files,
+) -> Option<displays_page::DisplaysPage> {
+    match outputs::spawn(conn) {
+        Ok(link) => Some(displays_page::attach(w, link, files)),
+        Err(e) => {
+            warn!(%e, "the Displays page has no monitors");
+            w.set_displays_status(SharedString::from(e.to_string()));
+            None
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
     // The settings app runs on a Wayland compositor; there is no X11 path (ADR-0009).
     let _quit = stormdesk_platform::install_from_env(APP_ID)
         .context("stormdesk-settings needs a Wayland session")?;
     let w = build(std::env::args().any(|a| a == "--dark"))?;
+    let conn = wayland_client::Connection::connect_to_env()
+        .context("stormdesk-settings needs a Wayland session")?;
+    let _displays = displays_page(
+        &w,
+        conn,
+        displays_page::Files {
+            user: config_home().map(|c| displays::user_file(&c)),
+            admin: PathBuf::from(displays::ADMIN_FILE),
+            revert_after: stormdesk_model::displays::REVERT_AFTER,
+        },
+    );
     w.run()?;
     Ok(())
 }
+
+/// How long the page waits in tests before reverting an arrangement nobody kept.
+#[cfg(test)]
+const TEST_REVERT_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[cfg(test)]
 mod tests {
     //! The settings app on stormdesk-platform (#65, ADR-0009), against the headless compositor:
     //! it opens as a toplevel at its preferred size, draws, and a click in the sidebar changes the
-    //! page. Slint takes one platform per process, so one test covers it.
+    //! page; on the Displays page (SET-006) a monitor dragged and applied moves in the
+    //! compositor, is reverted when not kept, and once kept is saved and used. Slint takes one
+    //! platform per process, so one test covers it.
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
-    use slint::{ComponentHandle, Timer, TimerMode};
+    use slint::{ComponentHandle, Model, Timer, TimerMode};
+    use stormdesk_compositor::arrangement::{Monitor, Source};
     use stormdesk_compositor::headless::Headless;
+    use stormdesk_compositor::policy::Rect;
+    use stormdesk_proto::displays::ArrangementFile;
     use wayland_client::Connection;
 
     use super::*;
@@ -94,31 +150,101 @@ mod tests {
     const BTN_LEFT: u32 = 0x110;
     const LIMIT: Duration = Duration::from_secs(20);
 
+    /// What the Displays page shows, as the test sees it.
+    #[derive(Debug, Clone, PartialEq)]
+    struct Snap {
+        canvas: (f32, f32),
+        /// Each monitor's box on the canvas: x, y, width, height.
+        boxes: Vec<(f32, f32, f32, f32)>,
+        confirming: bool,
+        can_apply: bool,
+    }
+
+    /// Buttons the test presses through their callbacks.
+    #[derive(Debug, Clone, Copy)]
+    enum Press {
+        Apply,
+        Keep,
+        Primary,
+    }
+
     #[test]
     fn settings_on_the_platform() {
+        let dir = std::env::temp_dir().join(format!("stormdesk-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let user_file = displays::user_file(&dir);
         let mut comp = Headless::new((1920, 1080)).unwrap();
+        comp.state_mut().add_output(Monitor {
+            connector: "DP-1".into(),
+            make: "Maker".into(),
+            model: "Model".into(),
+            serial: "2".into(),
+            modes: vec![(2560, 1440).into(), (1920, 1080).into()],
+            scale: 1.0,
+        });
+        comp.watch_arrangements(
+            Some(user_file.clone()),
+            dir.join("admin.toml"),
+            Duration::from_millis(100),
+        )
+        .unwrap();
         let stream = comp.connect().unwrap();
+        let displays_stream = comp.connect().unwrap();
         let (pages_tx, pages) = channel();
+        let (snaps_tx, snaps) = channel::<Snap>();
+        let (press_tx, press_rx) = channel::<Press>();
         let (quit_tx, quit_rx) = channel();
+        let files = displays_page::Files {
+            user: Some(user_file.clone()),
+            admin: dir.join("admin.toml"),
+            revert_after: TEST_REVERT_AFTER,
+        };
         let client = std::thread::spawn(move || {
             let conn = Connection::from_socket(stream).unwrap();
             quit_tx
                 .send(stormdesk_platform::install(conn, APP_ID).unwrap())
                 .unwrap();
             let w = build(false).unwrap();
-            // Report the page whenever it changes.
+            let page = displays_page(&w, Connection::from_socket(displays_stream).unwrap(), files);
+            assert!(page.is_some(), "the compositor offers output management");
+            // Report the page and what the Displays page shows whenever they change; press
+            // what the test asks.
             let weak = w.as_weak();
             let mut last = -1;
+            let mut last_snap = None;
             let poll = Timer::default();
             poll.start(TimerMode::Repeated, Duration::from_millis(20), move || {
-                if let Some(w) = weak.upgrade()
-                    && w.get_current_page() != last
-                {
+                let Some(w) = weak.upgrade() else {
+                    return;
+                };
+                if w.get_current_page() != last {
                     last = w.get_current_page();
                     let _ = pages_tx.send(last);
                 }
+                for p in press_rx.try_iter() {
+                    match p {
+                        Press::Apply => w.invoke_apply_displays(),
+                        Press::Keep => w.invoke_keep_displays(),
+                        Press::Primary => w.invoke_make_primary(),
+                    }
+                }
+                let snap = Snap {
+                    canvas: (w.get_canvas_x(), w.get_canvas_y()),
+                    boxes: w
+                        .get_monitors()
+                        .iter()
+                        .map(|m| (m.x, m.y, m.width, m.height))
+                        .collect(),
+                    confirming: w.get_confirming(),
+                    can_apply: w.get_can_apply(),
+                };
+                if last_snap.as_ref() != Some(&snap) {
+                    last_snap = Some(snap.clone());
+                    let _ = snaps_tx.send(snap);
+                }
             });
             w.run().unwrap();
+            drop(page);
         });
         let end = Instant::now() + LIMIT;
         let quit = loop {
@@ -175,6 +301,114 @@ mod tests {
         comp.state_mut().pointer_button(BTN_LEFT, false, 30);
         wait_page(&mut comp, 1);
 
+        // SET-006: the Displays page (the third row) shows both monitors, side by side.
+        let origin = (
+            f64::from(w.geometry.x) + 4.0,
+            f64::from(w.geometry.y) + 28.0,
+        );
+        let click = |comp: &mut Headless, at: (f64, f64), t: u32| {
+            comp.state_mut().pointer_motion(at, t);
+            comp.state_mut().pointer_button(BTN_LEFT, true, t + 1);
+            comp.state_mut().pointer_button(BTN_LEFT, false, t + 2);
+        };
+        click(&mut comp, (origin.0 + 100.0, origin.1 + 140.0), 40);
+        wait_page(&mut comp, 2);
+        let mut seen: Option<Snap> = None;
+        let mut wait_snap = |comp: &mut Headless, what: &str, ok: &dyn Fn(&Snap) -> bool| {
+            let end = Instant::now() + LIMIT;
+            loop {
+                for s in snaps.try_iter() {
+                    seen = Some(s);
+                }
+                if let Some(s) = seen.as_ref().filter(|s| ok(s)) {
+                    return s.clone();
+                }
+                assert!(Instant::now() < end, "{what}: {seen:?}");
+                comp.dispatch(Duration::from_millis(10)).unwrap();
+            }
+        };
+        let geometry = |comp: &Headless, name: &str| {
+            comp.state()
+                .outputs()
+                .into_iter()
+                .find(|o| o.name == name)
+                .map(|o| (o.geometry, o.primary))
+        };
+        let wait_output = |comp: &mut Headless, want: (Rect, bool)| {
+            let ok = comp
+                .run_until(LIMIT, |s| {
+                    s.outputs()
+                        .iter()
+                        .any(|o| o.name == "DP-1" && (o.geometry, o.primary) == want)
+                })
+                .unwrap();
+            assert!(ok, "DP-1 is {want:?}: {:?}", comp.state().outputs());
+        };
+        let side_by_side = (Rect::new(1920, 0, 2560, 1440), false);
+        assert_eq!(geometry(&comp, "DP-1"), Some(side_by_side));
+
+        // Drag DP-1 by the middle of its box until its top left is under the first monitor's.
+        let mut t = 100;
+        let mut drag_below = |comp: &mut Headless, snap: &Snap| {
+            let (a, b) = (snap.boxes[0], snap.boxes[1]);
+            let from = (
+                origin.0 + f64::from(snap.canvas.0 + b.0 + b.2 / 2.0),
+                origin.1 + f64::from(snap.canvas.1 + b.1 + b.3 / 2.0),
+            );
+            let by = (f64::from(a.0 - b.0), f64::from(a.1 + a.3 - b.1));
+            comp.state_mut().pointer_motion(from, t);
+            comp.state_mut().pointer_button(BTN_LEFT, true, t + 1);
+            comp.dispatch(Duration::from_millis(30)).unwrap();
+            for step in 1..=10 {
+                let k = f64::from(step) / 10.0;
+                comp.state_mut()
+                    .pointer_motion((from.0 + by.0 * k, from.1 + by.1 * k), t + 2 + step);
+                comp.dispatch(Duration::from_millis(20)).unwrap();
+            }
+            comp.state_mut().pointer_button(BTN_LEFT, false, t + 20);
+            t += 100;
+        };
+        let snap = wait_snap(&mut comp, "two monitors", &|s| s.boxes.len() == 2);
+        drag_below(&mut comp, &snap);
+        let below = wait_snap(&mut comp, "DP-1 below", &|s| s.can_apply);
+        assert!(
+            (below.boxes[1].1 - (below.boxes[0].1 + below.boxes[0].3)).abs() < 1.0,
+            "{below:?}"
+        );
+        // Applied: the compositor moves it; not kept, it is put back when the time runs out.
+        press_tx.send(Press::Apply).unwrap();
+        wait_output(&mut comp, (Rect::new(0, 1080, 2560, 1440), false));
+        wait_snap(&mut comp, "the keep-or-revert dialog", &|s| s.confirming);
+        wait_output(&mut comp, side_by_side);
+        let back = wait_snap(&mut comp, "reverted", &|s| !s.confirming && !s.can_apply);
+        assert_eq!(back.boxes, snap.boxes);
+        assert!(!user_file.exists(), "nothing saved without keeping");
+
+        // Again, made primary too, and kept: saved for these monitors and used.
+        drag_below(&mut comp, &back);
+        wait_snap(&mut comp, "DP-1 below again", &|s| s.can_apply);
+        press_tx.send(Press::Primary).unwrap();
+        press_tx.send(Press::Apply).unwrap();
+        wait_snap(&mut comp, "the dialog again", &|s| s.confirming);
+        press_tx.send(Press::Keep).unwrap();
+        wait_output(&mut comp, (Rect::new(0, 1080, 2560, 1440), true));
+        wait_snap(&mut comp, "kept", &|s| !s.confirming && !s.can_apply);
+        let saved = ArrangementFile::parse(&std::fs::read_to_string(&user_file).unwrap()).unwrap();
+        let dp1 = saved.arrangement[0]
+            .monitor
+            .iter()
+            .find(|p| p.identity.as_deref() == Some("Maker Model 2"))
+            .unwrap();
+        assert_eq!((dp1.x, dp1.y, dp1.primary), (0, 1080, true), "{saved:?}");
+        assert_eq!(comp.state().arrangement_source(), Source::User);
+        // Past the countdown, it stays.
+        comp.run_until(TEST_REVERT_AFTER + Duration::from_millis(500), |_| false)
+            .unwrap();
+        assert_eq!(
+            geometry(&comp, "DP-1"),
+            Some((Rect::new(0, 1080, 2560, 1440), true))
+        );
+
         quit.quit();
         let end = Instant::now() + LIMIT;
         while !client.is_finished() {
@@ -182,5 +416,6 @@ mod tests {
             comp.dispatch(Duration::from_millis(10)).unwrap();
         }
         client.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

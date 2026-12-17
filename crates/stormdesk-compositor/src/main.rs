@@ -3,15 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use stormdesk_compositor::arrangement::{Arrangement, ArrangementFile, Monitor};
-use stormdesk_compositor::headless::{DEFAULT_SIZE, Headless};
-use tracing::{info, warn};
+use stormdesk_compositor::arrangement::Monitor;
+use stormdesk_compositor::headless::{ARRANGEMENTS_POLL, DEFAULT_SIZE, Headless};
+use stormdesk_proto::displays;
+use tracing::info;
 
 const USAGE: &str = "stormdesk-compositor --backend headless [--socket NAME] \
      [--size WxH[@SCALE][,WxH[@SCALE]...]] [--shell PROGRAM] [--input-method PROGRAM]";
-
-/// The administrator's default display arrangements (COMP-015).
-const ADMIN_ARRANGEMENTS: &str = "/etc/stormdesk/displays.toml";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
@@ -96,25 +94,6 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
     }))
 }
 
-/// The arrangements in `path`; none when it does not exist. A file that cannot be read is
-/// reported and left out: the desktop starts side by side rather than not at all.
-fn load_arrangements(path: &Path) -> Vec<Arrangement> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => {
-            warn!(path = %path.display(), %e, "display arrangements not read");
-            return Vec::new();
-        }
-    };
-    match ArrangementFile::parse(&text) {
-        Ok(f) => f.arrangement,
-        Err(e) => {
-            warn!(path = %path.display(), %e, "display arrangements not used");
-            Vec::new()
-        }
-    }
-}
 
 /// The user's saved display arrangements: `$XDG_CONFIG_HOME/stormdesk/displays.toml`.
 fn user_arrangements_path() -> Option<PathBuf> {
@@ -122,7 +101,7 @@ fn user_arrangements_path() -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(config.join("stormdesk").join("displays.toml"))
+    Some(displays::user_file(&config))
 }
 
 fn main() -> Result<()> {
@@ -149,14 +128,17 @@ fn main() -> Result<()> {
                     make: "stormdesk".into(),
                     model: "headless".into(),
                     serial: String::new(),
-                    modes: vec![size],
+                    modes: vec![size.into()],
                     scale: 1.0,
                 });
             }
-            let user = user_arrangements_path()
-                .map(|p| load_arrangements(&p))
-                .unwrap_or_default();
-            state.set_arrangements(user, load_arrangements(Path::new(ADMIN_ARRANGEMENTS)));
+            // The saved arrangements, read again when they change (COMP-015, SET-006).
+            comp.watch_arrangements(
+                user_arrangements_path(),
+                PathBuf::from(displays::ADMIN_FILE),
+                ARRANGEMENTS_POLL,
+            )?;
+            let state = comp.state_mut();
             // Scales given on the command line hold until the monitors change.
             for (i, &(_, scale)) in args.outputs.iter().enumerate() {
                 if scale != 1.0 {
@@ -184,6 +166,8 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use stormdesk_compositor::headless::load_arrangements;
+
     use super::*;
 
     fn args(s: &str) -> Result<Option<Args>> {

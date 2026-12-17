@@ -96,7 +96,8 @@ use smithay::{
 };
 use tracing::{debug, warn};
 
-use crate::arrangement::{self, Arrangement, Monitor, Override, Source};
+use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
+use crate::output_management::{HeadState, OutputManagementState};
 use crate::backend::shm::{ShmImage, copy_buffer};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
@@ -442,6 +443,10 @@ pub struct State {
     arrangements: (Vec<Arrangement>, Vec<Arrangement>),
     /// Scales and modes set on top of the arrangement, until the connected monitors change.
     overrides: Vec<(String, Override)>,
+    /// An arrangement a client applied through output management (SET-006): ahead of the
+    /// user's saved ones until those are set again.
+    applied: Option<Arrangement>,
+    output_management: OutputManagementState,
     arrangement_source: Source,
     next_window_id: u64,
     /// Buttons held down.
@@ -539,6 +544,8 @@ impl State {
             outputs: Vec::new(),
             arrangements: (Vec::new(), Vec::new()),
             overrides: Vec::new(),
+            applied: None,
+            output_management: OutputManagementState::new(dh),
             arrangement_source: Source::SideBySide,
             next_window_id: 1,
             buttons: Vec::new(),
@@ -552,7 +559,7 @@ impl State {
             make: "stormdesk".into(),
             model: "headless".into(),
             serial: String::new(),
-            modes: vec![size],
+            modes: vec![size.into()],
             scale: 1.0,
         });
         Ok(state)
@@ -1706,11 +1713,16 @@ impl State {
         else {
             return false;
         };
-        if !slot.monitor.modes.contains(&size) {
-            slot.monitor.modes.push(size);
-            slot.output.add_mode(mode(size));
-        }
-        self.override_of(name).mode = Some(size);
+        let m = match slot.monitor.modes.iter().find(|m| m.size() == size) {
+            Some(m) => *m,
+            None => {
+                let m = MonitorMode::from(size);
+                slot.monitor.modes.push(m);
+                slot.output.add_mode(mode(m));
+                m
+            }
+        };
+        self.override_of(name).mode = Some(m);
         self.relayout();
         true
     }
@@ -1719,8 +1731,55 @@ impl State {
     /// again (COMP-015).
     pub fn set_arrangements(&mut self, user: Vec<Arrangement>, admin: Vec<Arrangement>) {
         self.arrangements = (user, admin);
+        self.applied = None;
         self.overrides.clear();
         self.relayout();
+    }
+
+    /// Use `arrangement` for the connected monitors, ahead of the user's saved ones, until
+    /// those are set again (SET-006: the Displays page tries an arrangement out, then saves or
+    /// reverts it).
+    pub fn apply_arrangement(&mut self, arrangement: Arrangement) {
+        self.applied = Some(arrangement);
+        self.overrides.clear();
+        self.relayout();
+    }
+
+    pub(crate) fn output_management_mut(&mut self) -> &mut OutputManagementState {
+        &mut self.output_management
+    }
+
+    /// The outputs as output management shows them.
+    fn head_states(&self) -> Vec<HeadState> {
+        self.outputs
+            .iter()
+            .map(|slot| {
+                let m = &slot.monitor;
+                let current = slot
+                    .output
+                    .current_mode()
+                    .and_then(|c| {
+                        m.modes
+                            .iter()
+                            .find(|x| x.size() == (c.size.w, c.size.h) && x.refresh == c.refresh)
+                            .copied()
+                    })
+                    .unwrap_or_else(|| m.modes.first().copied().unwrap_or((0, 0).into()));
+                let loc = slot.output.current_location();
+                HeadState {
+                    connector: m.connector.clone(),
+                    identity: m.identity(),
+                    make: m.make.clone(),
+                    model: m.model.clone(),
+                    serial: m.serial.clone(),
+                    modes: m.modes.clone(),
+                    current,
+                    position: (loc.x, loc.y),
+                    scale: slot.output.current_scale().fractional_scale(),
+                    primary: slot.primary,
+                }
+            })
+            .collect()
     }
 
     /// Where the current arrangement came from.
@@ -1833,12 +1892,14 @@ impl State {
             .collect();
 
         let monitors: Vec<Monitor> = self.outputs.iter().map(|o| o.monitor.clone()).collect();
-        let (layout, source) = arrangement::resolve(
-            &monitors,
-            &self.arrangements.0,
-            &self.arrangements.1,
-            &self.overrides,
-        );
+        let user: Vec<Arrangement> = self
+            .applied
+            .iter()
+            .chain(&self.arrangements.0)
+            .cloned()
+            .collect();
+        let (layout, source) =
+            arrangement::resolve(&monitors, &user, &self.arrangements.1, &self.overrides);
         debug!(?layout, ?source, "outputs arranged");
         self.arrangement_source = source;
         for l in layout {
@@ -1885,6 +1946,8 @@ impl State {
         self.space.refresh();
         self.refit_maximized();
         self.update_scales();
+        let heads = self.head_states();
+        self.output_management.update(&self.display_handle, heads);
 
         let p = self.pointer_location();
         if let Some(q) = arrangement::clamp_point(&self.output_rects(), None, p)
@@ -2013,11 +2076,11 @@ impl State {
 /// An output and a place on it, relative to its top left.
 type OnOutput = (Output, Point<i32, Logical>);
 
-/// A mode of `size` physical pixels at 60 Hz.
-fn mode(size: (i32, i32)) -> Mode {
+/// A monitor's mode as an output's.
+fn mode(m: MonitorMode) -> Mode {
     Mode {
-        size: size.into(),
-        refresh: 60_000,
+        size: m.size().into(),
+        refresh: m.refresh,
     }
 }
 

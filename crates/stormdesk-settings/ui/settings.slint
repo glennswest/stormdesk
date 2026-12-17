@@ -1,7 +1,7 @@
 // Settings app (specs/settings.md). Pages are listed in SET-001; keys come from the typed schema.
 
 import { Tokens } from "tokens.slint";
-import { ListView } from "std-widgets.slint";
+import { Button, ComboBox, ListView } from "std-widgets.slint";
 
 export struct KeyRow {
     id: string,
@@ -9,11 +9,48 @@ export struct KeyRow {
     value: string,
 }
 
+// A monitor on the Displays page's canvas (SET-006), in canvas coordinates.
+export struct MonitorBox {
+    label: string,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    primary: bool,
+    selected: bool,
+}
+
 export component SettingsWindow inherits Window {
     in property <bool> dark;
     in property <[string]> pages;
     in property <[KeyRow]> keys;
     in-out property <int> current-page: 0;
+
+    // The Displays page (SET-006).
+    in property <[MonitorBox]> monitors;
+    in property <string> selected-name;
+    in property <[string]> modes;
+    in property <int> mode-index;
+    in property <[string]> scales;
+    in property <int> scale-index;
+    in property <bool> selected-primary;
+    in property <bool> can-apply;
+    in property <bool> confirming;
+    in property <int> seconds-left;
+    in property <string> displays-status;
+    // Where the monitor canvas is in the window, for tests that drag monitors on it.
+    out property <length> canvas-x: canvas.absolute-position.x;
+    out property <length> canvas-y: canvas.absolute-position.y;
+    callback monitor-selected(int);
+    // A monitor dropped with its top left at (x, y) on the canvas.
+    callback monitor-dropped(int, length, length);
+    callback mode-chosen(int);
+    callback scale-chosen(int);
+    callback make-primary();
+    callback apply-displays();
+    callback keep-displays();
+    callback revert-displays();
+    property <bool> on-displays: root.pages[root.current-page] == "Displays";
 
     title: "Settings";
     preferred-width: 900px;
@@ -41,20 +78,145 @@ export component SettingsWindow inherits Window {
                 }
             }
         }
-        VerticalLayout {
-            padding: Tokens.space-5;
-            spacing: Tokens.space-3;
-            Text {
-                text: root.pages[root.current-page];
-                color: Tokens.text-primary;
-                font-size: Tokens.font-3;
+        Rectangle {
+            VerticalLayout {
+                visible: !root.on-displays;
+                padding: Tokens.space-5;
+                spacing: Tokens.space-3;
+                Text {
+                    text: root.pages[root.current-page];
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                }
+                for k in root.keys: HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: k.description; color: Tokens.text-primary; horizontal-stretch: 1; }
+                    Text { text: k.value; color: Tokens.text-secondary; }
+                }
+                Rectangle { vertical-stretch: 1; }
             }
-            for k in root.keys: HorizontalLayout {
-                spacing: Tokens.space-4;
-                Text { text: k.description; color: Tokens.text-primary; horizontal-stretch: 1; }
-                Text { text: k.value; color: Tokens.text-secondary; }
+            VerticalLayout {
+                visible: root.on-displays;
+                padding: Tokens.space-5;
+                spacing: Tokens.space-3;
+                alignment: start;
+                Text {
+                    text: "Displays";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                }
+                Text {
+                    text: "Drag the monitors into place. The pointer and windows cross where they meet.";
+                    color: Tokens.text-secondary;
+                    wrap: word-wrap;
+                }
+                canvas := Rectangle {
+                    width: 560px;
+                    height: 240px;
+                    background: Tokens.surface-2;
+                    clip: true;
+                    for m[i] in root.monitors: Rectangle {
+                        // How far the monitor has been dragged; it settles when dropped.
+                        property <length> dx;
+                        property <length> dy;
+                        x: m.x + self.dx;
+                        y: m.y + self.dy;
+                        width: m.width;
+                        height: m.height;
+                        background: m.selected ? Tokens.surface-3 : Tokens.surface-1;
+                        border-width: m.selected ? 2px : 1px;
+                        border-color: m.selected ? Tokens.text-primary : Tokens.text-secondary;
+                        Text {
+                            text: m.primary ? m.label + " (primary)" : m.label;
+                            color: Tokens.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            moved => {
+                                if self.pressed {
+                                    parent.dx += self.mouse-x - self.pressed-x;
+                                    parent.dy += self.mouse-y - self.pressed-y;
+                                }
+                            }
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.down {
+                                    root.monitor-selected(i);
+                                }
+                                if e.kind == PointerEventKind.up {
+                                    if parent.dx != 0 || parent.dy != 0 {
+                                        root.monitor-dropped(i, m.x + parent.dx, m.y + parent.dy);
+                                    }
+                                    parent.dx = 0;
+                                    parent.dy = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+                Text { text: root.selected-name; color: Tokens.text-primary; }
+                HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: "Resolution"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
+                    ComboBox {
+                        model: root.modes;
+                        current-index: root.mode-index;
+                        selected => { root.mode-chosen(self.current-index); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: "Scale"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
+                    ComboBox {
+                        model: root.scales;
+                        current-index: root.scale-index;
+                        selected => { root.scale-chosen(self.current-index); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Button {
+                        text: "Make primary";
+                        enabled: !root.selected-primary;
+                        clicked => { root.make-primary(); }
+                    }
+                    Button {
+                        text: "Apply";
+                        enabled: root.can-apply;
+                        clicked => { root.apply-displays(); }
+                    }
+                }
+                Text { text: root.displays-status; color: Tokens.text-secondary; wrap: word-wrap; }
             }
-            Rectangle { vertical-stretch: 1; }
+            // SET-006: after Apply, keep or revert; it reverts by itself when the time runs out.
+            if root.confirming: Rectangle {
+                background: #00000080;
+                TouchArea {}
+                Rectangle {
+                    width: 380px;
+                    height: 150px;
+                    background: Tokens.surface-2;
+                    border-radius: 8px;
+                    VerticalLayout {
+                        padding: Tokens.space-5;
+                        spacing: Tokens.space-4;
+                        Text {
+                            text: "Keep these display settings?";
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-2;
+                        }
+                        Text {
+                            text: "They are reverted in " + root.seconds-left + " s.";
+                            color: Tokens.text-secondary;
+                        }
+                        HorizontalLayout {
+                            spacing: Tokens.space-4;
+                            Button { text: "Revert"; clicked => { root.revert-displays(); } }
+                            Button { text: "Keep"; primary: true; clicked => { root.keep-displays(); } }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -10,15 +10,22 @@ rust-version.workspace = true
 
 [dependencies]
 stormdesk-proto.workspace = true
+stormdesk-model.workspace = true
 slint.workspace = true
 anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# The Displays page's link to the compositor: output management on a connection of its own
+# (SET-006).
+wayland-client.workspace = true
+smithay-client-toolkit.workspace = true
 # Its windows, on the Rust Wayland client (#65, ADR-0009).
 stormdesk-platform.workspace = true
 
 [dev-dependencies]
 # The app against the headless compositor.
 stormdesk-compositor.workspace = true
-wayland-client.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
