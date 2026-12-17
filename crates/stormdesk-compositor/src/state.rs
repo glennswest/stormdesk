@@ -70,9 +70,8 @@ use smithay::wayland::xdg_activation::{
 };
 use smithay::{
     delegate_compositor, delegate_data_device, delegate_input_method_manager, delegate_layer_shell,
-    delegate_output, delegate_text_input_manager,
-    delegate_primary_selection, delegate_seat, delegate_shm, delegate_xdg_activation,
-    delegate_xdg_shell,
+    delegate_output, delegate_primary_selection, delegate_seat, delegate_shm,
+    delegate_text_input_manager, delegate_xdg_activation, delegate_xdg_shell,
 };
 use tracing::{debug, warn};
 
@@ -1226,7 +1225,8 @@ impl InputMethodHandler for State {
     }
 
     fn dismiss_popup(&mut self, surface: ImePopup) {
-        self.ime_popups.retain(|p| p.wl_surface() != surface.wl_surface());
+        self.ime_popups
+            .retain(|p| p.wl_surface() != surface.wl_surface());
     }
 
     fn popup_repositioned(&mut self, _surface: ImePopup) {}

@@ -7,7 +7,6 @@
 //! committed text and deletions around the cursor) arrives in batches ending with `done`. Each
 //! batch becomes one Slint composition event.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
@@ -62,17 +61,16 @@ impl TextInput {
     /// Make the text input for `seat`, once.
     pub(crate) fn add_seat(&mut self, qh: &QueueHandle<App>, seat: &WlSeat) {
         if self.input.is_none() {
-            self.input = self.manager.as_ref().map(|m| m.get_text_input(seat, qh, ()));
+            self.input = self
+                .manager
+                .as_ref()
+                .map(|m| m.get_text_input(seat, qh, ()));
         }
     }
 
     /// A window's field asks for the input method with `props`, or (`None`) no longer does.
     /// Sent to the compositor if text input is on `surface`.
-    pub(crate) fn request(
-        &mut self,
-        surface: &WlSurface,
-        props: Option<&InputMethodProperties>,
-    ) {
+    pub(crate) fn request(&mut self, surface: &WlSurface, props: Option<&InputMethodProperties>) {
         let Some(input) = &self.input else {
             return;
         };
@@ -276,7 +274,10 @@ impl Dispatch<ZwpTextInputV3, ()> for App {
                     let mut ti = app.shared.text_input.borrow_mut();
                     let batch = std::mem::take(&mut ti.pending);
                     let composing = ti.composing;
-                    ti.composing = batch.preedit.as_ref().is_some_and(|(t, _, _)| !t.is_empty());
+                    ti.composing = batch
+                        .preedit
+                        .as_ref()
+                        .is_some_and(|(t, _, _)| !t.is_empty());
                     composition(batch, composing)
                 };
                 if let (Some(w), Some(e)) = (window, event) {
@@ -306,8 +307,14 @@ mod tests {
         assert!(sent.len() <= SURROUNDING_MAX, "{}", sent.len());
         assert!(sent.chars().all(|c| c == 'é'), "whole characters only");
         assert_eq!(cursor, anchor);
-        assert!(sent.is_char_boundary(cursor as usize), "the cursor is on a boundary");
-        assert!(cursor > 0 && (cursor as usize) < sent.len(), "the cursor is inside: {cursor}");
+        assert!(
+            sent.is_char_boundary(cursor as usize),
+            "the cursor is on a boundary"
+        );
+        assert!(
+            cursor > 0 && (cursor as usize) < sent.len(),
+            "the cursor is inside: {cursor}"
+        );
     }
 
     #[test]

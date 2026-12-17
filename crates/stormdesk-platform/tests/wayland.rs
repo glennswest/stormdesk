@@ -8,13 +8,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use slint::ComponentHandle;
-use stormdesk_compositor::headless::{Headless, SelectionTarget};
-use stormdesk_compositor::state::WindowInfo;
-use stormdesk_platform::QuitHandle;
 use smithay_client_toolkit::reexports::protocols_misc::zwp_input_method_v2::client::{
     zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
     zwp_input_method_v2::{self, ZwpInputMethodV2},
 };
+use stormdesk_compositor::headless::{Headless, SelectionTarget};
+use stormdesk_compositor::state::WindowInfo;
+use stormdesk_platform::QuitHandle;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::{wl_registry::WlRegistry, wl_seat::WlSeat};
 use wayland_client::{Connection, Dispatch, QueueHandle};
