@@ -273,7 +273,13 @@ mod tests {
         let p = find(std::slice::from_ref(&a), &both).unwrap();
         assert_eq!((p[0].x, p[1].x), (1707, 0));
         assert!(find(std::slice::from_ref(&a), &both[..1]).is_none());
-        assert!(find(std::slice::from_ref(&a), &[name("A 1", "DP-1"), name("B", "DP-3")]).is_none());
+        assert!(
+            find(
+                std::slice::from_ref(&a),
+                &[name("A 1", "DP-1"), name("B", "DP-3")]
+            )
+            .is_none()
+        );
     }
 
     #[test]

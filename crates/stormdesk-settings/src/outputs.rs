@@ -171,16 +171,22 @@ impl State {
     /// Send `layout` as a configuration of every head: each monitor's mode, position and scale.
     fn apply(&mut self, layout: &Layout) {
         let mut names: Vec<&str> = self.heads.iter().map(|h| h.name.as_str()).collect();
-        let mut wanted: Vec<&str> = layout.displays.iter().map(|d| d.connector.as_str()).collect();
+        let mut wanted: Vec<&str> = layout
+            .displays
+            .iter()
+            .map(|d| d.connector.as_str())
+            .collect();
         names.sort_unstable();
         wanted.sort_unstable();
         if names != wanted {
-            debug!(?names, ?wanted, "the monitors changed under the arrangement");
+            debug!(
+                ?names,
+                ?wanted,
+                "the monitors changed under the arrangement"
+            );
             return self.send(FromLink::Applied(false));
         }
-        let config = self
-            .manager
-            .create_configuration(self.serial, &self.qh, ());
+        let config = self.manager.create_configuration(self.serial, &self.qh, ());
         for h in &self.heads {
             let Some(d) = layout.displays.iter().find(|d| d.connector == h.name) else {
                 continue;

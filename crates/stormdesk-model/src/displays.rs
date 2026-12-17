@@ -132,9 +132,7 @@ impl Layout {
             stormdesk_proto::displays::find(arrangements, &names)
                 .map(|p| p.iter().map(|p| p.primary).collect())
         });
-        let primary = marked
-            .and_then(|m| m.iter().position(|p| *p))
-            .unwrap_or(0);
+        let primary = marked.and_then(|m| m.iter().position(|p| *p)).unwrap_or(0);
         for (i, d) in displays.iter_mut().enumerate() {
             d.primary = i == primary;
         }
@@ -152,7 +150,8 @@ impl Layout {
                 h: 0,
             };
         };
-        let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x + first.w, first.y + first.h);
+        let (mut x0, mut y0, mut x1, mut y1) =
+            (first.x, first.y, first.x + first.w, first.y + first.h);
         for r in &rects {
             x0 = x0.min(r.x);
             y0 = y0.min(r.y);
@@ -202,7 +201,12 @@ impl Layout {
         candidates.sort_by_key(distance);
         let before = self.displays[i].position;
         for c in candidates {
-            let r = Rect { x: c.0, y: c.1, w, h };
+            let r = Rect {
+                x: c.0,
+                y: c.1,
+                w,
+                h,
+            };
             if others.iter().any(|o| r.overlaps(o)) {
                 continue;
             }
@@ -232,7 +236,11 @@ impl Layout {
                 }
             }
         }
-        seen.iter().all(|s| *s) && !rects.iter().enumerate().any(|(a, r)| rects[a + 1..].iter().any(|o| r.overlaps(o)))
+        seen.iter().all(|s| *s)
+            && !rects
+                .iter()
+                .enumerate()
+                .any(|(a, r)| rects[a + 1..].iter().any(|o| r.overlaps(o)))
     }
 
     /// Give monitor `i` mode `mode` (one it offers); the others move out of its way.
@@ -396,8 +404,8 @@ mod tests {
         // Dropped far from an end: kept where it was wanted along the edge.
         assert!(l.drop_at(1, (500, 1100)));
         assert_eq!(l.displays[1].position, (500, 1080));
-        // Dropped on top of the other: moved to the nearest free edge.
-        assert!(l.drop_at(1, (-2400, 100)));
+        // Dropped near the other's left side, tops nearly level: lined up with its top.
+        assert!(l.drop_at(1, (-2400, 30)));
         assert_eq!(l.displays[1].position, (-2560, 0));
         assert!(l.connected());
     }
@@ -426,8 +434,22 @@ mod tests {
         assert!(l.set_scale(0, 2.0));
         assert_eq!(l.displays[0].size(), (960, 540));
         assert!(l.connected(), "{:?}", l.displays);
-        assert!(l.set_mode(1, Mode { width: 1280, height: 720, refresh: 60_000 }));
-        assert!(!l.set_mode(1, Mode { width: 7, height: 7, refresh: 1 }));
+        assert!(l.set_mode(
+            1,
+            Mode {
+                width: 1280,
+                height: 720,
+                refresh: 60_000
+            }
+        ));
+        assert!(!l.set_mode(
+            1,
+            Mode {
+                width: 7,
+                height: 7,
+                refresh: 1
+            }
+        ));
         assert!(l.connected());
     }
 

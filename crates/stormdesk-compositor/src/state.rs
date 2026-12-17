@@ -97,8 +97,8 @@ use smithay::{
 use tracing::{debug, warn};
 
 use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
-use crate::output_management::{HeadState, OutputManagementState};
 use crate::backend::shm::{ShmImage, copy_buffer};
+use crate::output_management::{HeadState, OutputManagementState};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;

@@ -141,7 +141,11 @@ impl OutputManagementState {
                 keep
             });
             for c in &self.current {
-                match inst.heads.iter_mut().find(|h| h.state.connector == c.connector) {
+                match inst
+                    .heads
+                    .iter_mut()
+                    .find(|h| h.state.connector == c.connector)
+                {
                     Some(h) => send_changes(h, c),
                     None => {
                         if let Some(h) = send_head(dh, &client, &inst.manager, c) {
@@ -411,8 +415,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, Mutex<Configuration>> for State {
                     config.post_error(Error::AlreadyUsed, "the configuration was used");
                     return;
                 }
-                if c.heads.iter().any(|(h, _)| *h == connector) || c.disabled.contains(&connector)
-                {
+                if c.heads.iter().any(|(h, _)| *h == connector) || c.disabled.contains(&connector) {
                     config.post_error(Error::AlreadyConfiguredHead, "the head is configured");
                     return;
                 }
@@ -431,8 +434,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, Mutex<Configuration>> for State {
                     config.post_error(Error::AlreadyUsed, "the configuration was used");
                     return;
                 }
-                if c.heads.iter().any(|(h, _)| *h == connector) || c.disabled.contains(&connector)
-                {
+                if c.heads.iter().any(|(h, _)| *h == connector) || c.disabled.contains(&connector) {
                     config.post_error(Error::AlreadyConfiguredHead, "the head is configured");
                     return;
                 }
@@ -570,7 +572,10 @@ mod tests {
         }
     }
 
-    fn settings(connector: &str, f: impl FnOnce(&mut HeadSettings)) -> (String, Arc<Mutex<HeadSettings>>) {
+    fn settings(
+        connector: &str,
+        f: impl FnOnce(&mut HeadSettings),
+    ) -> (String, Arc<Mutex<HeadSettings>>) {
         let mut s = HeadSettings {
             connector: connector.into(),
             ..HeadSettings::default()
@@ -594,10 +599,16 @@ mod tests {
         };
         let a = arrangement_for(&heads, &config).unwrap();
         assert_eq!(a.monitor[0].identity.as_deref(), Some("Maker A 1"));
-        assert_eq!((a.monitor[0].scale, a.monitor[0].primary), (Some(1.5), true));
+        assert_eq!(
+            (a.monitor[0].scale, a.monitor[0].primary),
+            (Some(1.5), true)
+        );
         assert_eq!(a.monitor[1].connector.as_deref(), Some("B"));
         assert_eq!((a.monitor[1].x, a.monitor[1].y), (1280, -200));
-        assert_eq!((a.monitor[1].width, a.monitor[1].refresh), (Some(1280), Some(60_000)));
+        assert_eq!(
+            (a.monitor[1].width, a.monitor[1].refresh),
+            (Some(1280), Some(60_000))
+        );
     }
 
     #[test]

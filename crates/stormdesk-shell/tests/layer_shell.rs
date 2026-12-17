@@ -328,9 +328,8 @@ fn panel_010_a_a_panel_on_every_output() {
         .state_mut()
         .add_output(monitor("DP-2", (3840, 2160), 2.0));
     run.wait_for_panels(&["DP-1", "DP-2", "headless-1"]);
-    let (l, _) = run.wait_for(|l| {
-        l.output == "DP-2" && l.buffer.as_ref().is_some_and(|b| b.width == 3840)
-    });
+    let (l, _) =
+        run.wait_for(|l| l.output == "DP-2" && l.buffer.as_ref().is_some_and(|b| b.width == 3840));
     assert_eq!(l.geometry, Rect::new(4480, 1040, 1920, 40));
 
     assert!(run.comp.state_mut().remove_output("DP-1"));

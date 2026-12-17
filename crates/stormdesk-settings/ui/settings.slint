@@ -110,45 +110,49 @@ export component SettingsWindow inherits Window {
                     color: Tokens.text-secondary;
                     wrap: word-wrap;
                 }
-                canvas := Rectangle {
-                    width: 560px;
-                    height: 240px;
-                    background: Tokens.surface-2;
-                    clip: true;
-                    for m[i] in root.monitors: Rectangle {
-                        // How far the monitor has been dragged; it settles when dropped.
-                        property <length> dx;
-                        property <length> dy;
-                        x: m.x + self.dx;
-                        y: m.y + self.dy;
-                        width: m.width;
-                        height: m.height;
-                        background: m.selected ? Tokens.surface-3 : Tokens.surface-1;
-                        border-width: m.selected ? 2px : 1px;
-                        border-color: m.selected ? Tokens.text-primary : Tokens.text-secondary;
-                        Text {
-                            text: m.primary ? m.label + " (primary)" : m.label;
-                            color: Tokens.text-primary;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            moved => {
-                                if self.pressed {
-                                    parent.dx += self.mouse-x - self.pressed-x;
-                                    parent.dy += self.mouse-y - self.pressed-y;
-                                }
+                // In a layout of its own, so its fixed width does not cap the window's.
+                HorizontalLayout {
+                    alignment: start;
+                    canvas := Rectangle {
+                        width: 560px;
+                        height: 240px;
+                        background: Tokens.surface-2;
+                        clip: true;
+                        for m[i] in root.monitors: Rectangle {
+                            // How far the monitor has been dragged; it settles when dropped.
+                            property <length> dx;
+                            property <length> dy;
+                            x: m.x + self.dx;
+                            y: m.y + self.dy;
+                            width: m.width;
+                            height: m.height;
+                            background: m.selected ? Tokens.surface-3 : Tokens.surface-1;
+                            border-width: m.selected ? 2px : 1px;
+                            border-color: m.selected ? Tokens.text-primary : Tokens.text-secondary;
+                            Text {
+                                text: m.primary ? m.label + " (primary)" : m.label;
+                                color: Tokens.text-primary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
                             }
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.down {
-                                    root.monitor-selected(i);
-                                }
-                                if e.kind == PointerEventKind.up {
-                                    if parent.dx != 0 || parent.dy != 0 {
-                                        root.monitor-dropped(i, m.x + parent.dx, m.y + parent.dy);
+                            TouchArea {
+                                moved => {
+                                    if self.pressed {
+                                        parent.dx += self.mouse-x - self.pressed-x;
+                                        parent.dy += self.mouse-y - self.pressed-y;
                                     }
-                                    parent.dx = 0;
-                                    parent.dy = 0;
+                                }
+                                pointer-event(e) => {
+                                    if e.kind == PointerEventKind.down {
+                                        root.monitor-selected(i);
+                                    }
+                                    if e.kind == PointerEventKind.up {
+                                        if parent.dx != 0 || parent.dy != 0 {
+                                            root.monitor-dropped(i, m.x + parent.dx, m.y + parent.dy);
+                                        }
+                                        parent.dx = 0;
+                                        parent.dy = 0;
+                                    }
                                 }
                             }
                         }
@@ -190,7 +194,7 @@ export component SettingsWindow inherits Window {
             }
             // SET-006: after Apply, keep or revert; it reverts by itself when the time runs out.
             if root.confirming: Rectangle {
-                background: #00000080;
+                background: Tokens.surface-0.with-alpha(0.7);
                 TouchArea {}
                 Rectangle {
                     width: 380px;

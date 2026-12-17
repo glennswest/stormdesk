@@ -94,7 +94,7 @@ impl Page {
         )
     }
 
-    fn from_link(&mut self, e: FromLink) {
+    fn handle(&mut self, e: FromLink) {
         match e {
             FromLink::Monitors(displays) => {
                 if self.waiting.is_some() || self.countdown.is_some() {
@@ -113,7 +113,8 @@ impl Page {
             FromLink::Applied(ok) => match self.waiting.take() {
                 Some(Waiting::Apply) if ok => {
                     self.previous = Some(std::mem::replace(&mut self.base, self.layout.clone()));
-                    self.countdown = Some(Countdown::start(Instant::now(), self.files.revert_after));
+                    self.countdown =
+                        Some(Countdown::start(Instant::now(), self.files.revert_after));
                     self.status.clear();
                 }
                 Some(Waiting::Apply) => {
@@ -195,7 +196,10 @@ impl Page {
     /// The canvas position of a desktop point, and back.
     fn to_canvas(&self, p: (i32, i32)) -> (f32, f32) {
         let (b, k, off) = self.view;
-        ((p.0 - b.x) as f32 * k + off.0, (p.1 - b.y) as f32 * k + off.1)
+        (
+            (p.0 - b.x) as f32 * k + off.0,
+            (p.1 - b.y) as f32 * k + off.1,
+        )
     }
 
     fn to_desktop(&self, p: (f32, f32)) -> (i32, i32) {
@@ -255,7 +259,9 @@ impl Page {
                 .map(|s| format!("{}%", (s * 100.0).round()).into())
                 .collect();
             w.set_scales(ModelRc::from(Rc::new(VecModel::from(scales))));
-            w.set_scale_index(index(SCALES.iter().position(|s| (s - d.scale).abs() < 1e-6)));
+            w.set_scale_index(index(
+                SCALES.iter().position(|s| (s - d.scale).abs() < 1e-6),
+            ));
             w.set_selected_name(describe(d).into());
             w.set_selected_primary(d.primary);
         }
@@ -264,10 +270,9 @@ impl Page {
         );
         let now = Instant::now();
         w.set_confirming(self.countdown.is_some());
-        w.set_seconds_left(
-            self.countdown
-                .map_or(0, |c| i32::try_from(c.seconds_left(now)).unwrap_or(i32::MAX)),
-        );
+        w.set_seconds_left(self.countdown.map_or(0, |c| {
+            i32::try_from(c.seconds_left(now)).unwrap_or(i32::MAX)
+        }));
         w.set_displays_status(self.status.clone().into());
     }
 }
@@ -378,7 +383,7 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         let news: Vec<FromLink> = page.link.events.try_iter().collect();
         let changed = !news.is_empty() || page.countdown.is_some();
         for e in news {
-            page.from_link(e);
+            page.handle(e);
         }
         if page.countdown.is_some_and(|c| c.expired(Instant::now())) {
             page.revert();

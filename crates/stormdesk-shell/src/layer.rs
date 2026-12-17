@@ -54,9 +54,9 @@ use smithay_client_toolkit::{
     delegate_seat, delegate_shm, registry_handlers,
 };
 use tracing::{debug, warn};
+use wayland_client::Proxy;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
-use wayland_client::Proxy;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 
 use crate::panel::{self, PanelHandle, PanelOptions};

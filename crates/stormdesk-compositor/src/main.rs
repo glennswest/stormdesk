@@ -94,7 +94,6 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
     }))
 }
 
-
 /// The user's saved display arrangements: `$XDG_CONFIG_HOME/stormdesk/displays.toml`.
 fn user_arrangements_path() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
