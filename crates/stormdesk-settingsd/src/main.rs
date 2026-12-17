@@ -1,7 +1,12 @@
 //! org.stormdesk.Settings1 (ADR-0006, specs/settings.md): the typed store with admin defaults and
 //! locks, `Get`/`Set` over D-Bus, and a `Changed` signal after each stored change (SET-003) so
 //! components apply settings live. Edits made to the files while it runs are not picked up.
+//!
+//! THEME-004: it also exports the theme's colours for other toolkits ([`exports`]) and serves
+//! the colour scheme to the settings portal ([`portal`]), following `appearance.color-scheme`.
 
+mod exports;
+mod portal;
 mod store;
 
 use std::io::Write as _;
@@ -17,6 +22,8 @@ use zbus::object_server::SignalEmitter;
 struct Service {
     store: Arc<Mutex<store::Store>>,
     user_file: PathBuf,
+    /// Where the toolkit colour files go (THEME-004).
+    config_home: PathBuf,
 }
 
 /// Replace `path` with `contents` so that a reader sees the old file or the new one, never a
@@ -85,6 +92,7 @@ impl Service {
         id: &str,
         value: &str,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
     ) -> fdo::Result<()> {
         let k = key(id).ok_or_else(|| fdo::Error::InvalidArgs(format!("unknown key {id}")))?;
         let v = k
@@ -97,6 +105,12 @@ impl Service {
                 .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?
         };
         Self::changed(&emitter, id, &effective.to_string()).await?;
+        if id == portal::SCHEME_KEY {
+            let scheme = effective.to_string();
+            exports::write(&self.config_home, exports::variant(&scheme));
+            let portal = SignalEmitter::new(conn, portal::PATH)?;
+            portal::Portal::scheme_changed(&portal, &scheme).await?;
+        }
         Ok(())
     }
 
@@ -173,13 +187,22 @@ async fn main() -> anyhow::Result<()> {
     load_user_file(&mut st, &user_file)
         .map_err(|e| anyhow::anyhow!("user settings file {}: {e}", user_file.display()))?;
 
+    let scheme = st
+        .get(portal::SCHEME_KEY)
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .to_string();
+    let config_home = config_home();
+    exports::write(&config_home, exports::variant(&scheme));
+    let store = Arc::new(Mutex::new(st));
     let svc = Service {
-        store: Arc::new(Mutex::new(st)),
+        store: store.clone(),
         user_file,
+        config_home,
     };
     let _conn = zbus::connection::Builder::session()?
         .name(settings::BUS_NAME)?
         .serve_at(settings::OBJECT_PATH, svc)?
+        .serve_at(portal::PATH, portal::Portal { store })?
         .build()
         .await?;
     tracing::info!("stormdesk-settingsd running");
@@ -190,6 +213,7 @@ async fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     /// A fresh directory under the test's temp dir.
     fn scratch(name: &str) -> PathBuf {
@@ -296,9 +320,11 @@ mod tests {
         use futures_util::StreamExt as _;
 
         let dir = scratch("dbus");
+        let store = Arc::new(Mutex::new(store::Store::default()));
         let svc = Service {
-            store: Arc::new(Mutex::new(store::Store::default())),
+            store: store.clone(),
             user_file: dir.join("settings.toml"),
+            config_home: dir.clone(),
         };
         let (a, b) = tokio::net::UnixStream::pair().unwrap();
         let guid = zbus::Guid::generate();
@@ -307,6 +333,8 @@ mod tests {
             .unwrap()
             .p2p()
             .serve_at(settings::OBJECT_PATH, svc)
+            .unwrap()
+            .serve_at(portal::PATH, portal::Portal { store })
             .unwrap()
             .build();
         let client = zbus::connection::Builder::unix_stream(b).p2p().build();
@@ -345,6 +373,69 @@ mod tests {
         let (id, value): (String, String) = msg.body().deserialize().unwrap();
         assert_eq!((id.as_str(), value.as_str()), ("panel.edge", "top"));
         assert_eq!(get("panel.edge").await.unwrap(), "top");
+
+        // THEME-004: the portal reads the colour scheme, follows a change with SettingChanged,
+        // and the toolkit colour files follow it.
+        let portal = zbus::Proxy::new(
+            &client,
+            settings::BUS_NAME,
+            portal::PATH,
+            "org.freedesktop.impl.portal.Settings",
+        )
+        .await
+        .unwrap();
+        let read = |key: &'static str| {
+            let portal = portal.clone();
+            async move {
+                portal
+                    .call::<_, _, zbus::zvariant::OwnedValue>("Read", &(portal::APPEARANCE, key))
+                    .await
+            }
+        };
+        assert_eq!(
+            u32::try_from(read("color-scheme").await.unwrap()).unwrap(),
+            2
+        );
+        let accent = <(f64, f64, f64)>::try_from(zbus::zvariant::Value::from(
+            read("accent-color").await.unwrap(),
+        ))
+        .unwrap();
+        assert_eq!(accent, portal::accent_color("light"));
+        assert!(read("no-such-key").await.is_err());
+        let all: HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>> = portal
+            .call("ReadAll", &(vec!["org.freedesktop.*"],))
+            .await
+            .unwrap();
+        assert_eq!(all[portal::APPEARANCE].len(), 2);
+        let none: HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>> =
+            portal.call("ReadAll", &(vec!["org.other"],)).await.unwrap();
+        assert!(none.is_empty());
+
+        let mut setting_changed = portal.receive_signal("SettingChanged").await.unwrap();
+        proxy
+            .call::<_, _, ()>("Set", &("appearance.color-scheme", "dark"))
+            .await
+            .unwrap();
+        let msg = tokio::time::timeout(std::time::Duration::from_secs(5), setting_changed.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let (ns, key, value): (String, String, zbus::zvariant::OwnedValue) =
+            msg.body().deserialize().unwrap();
+        assert_eq!(
+            (ns.as_str(), key.as_str()),
+            (portal::APPEARANCE, "color-scheme")
+        );
+        assert_eq!(u32::try_from(value).unwrap(), 1);
+        assert_eq!(
+            u32::try_from(read("color-scheme").await.unwrap()).unwrap(),
+            1
+        );
+        let gtk = std::fs::read_to_string(dir.join("gtk-4.0/gtk.css")).unwrap();
+        assert!(gtk.contains(&format!(
+            "window_bg_color {};",
+            stormdesk_theme::DARK.surface[0].to_hex()
+        )));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
