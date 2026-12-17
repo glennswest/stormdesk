@@ -74,11 +74,13 @@ fn window_panel_on_the_platform() {
         comp.dispatch(Duration::from_millis(10)).unwrap();
     }
     client.join().unwrap();
-    assert!(
-        comp.state()
-            .windows()
-            .iter()
-            .all(|w| w.app_id.as_deref() != Some(APP_ID)),
-        "the toplevel goes away"
-    );
+    // The client's last requests may still be unread when its thread ends.
+    let gone = comp
+        .run_until(LIMIT, |s| {
+            s.windows()
+                .iter()
+                .all(|w| w.app_id.as_deref() != Some(APP_ID))
+        })
+        .unwrap();
+    assert!(gone, "the toplevel goes away");
 }

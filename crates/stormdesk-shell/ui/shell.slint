@@ -87,6 +87,8 @@ export component Panel inherits Window {
     callback clock-clicked();
 
     title: "stormdesk panel";
+    // A panel never has a window frame, even where it falls back to a regular window (#71).
+    no-frame: true;
     // The platform sets the real size; these are what a regular window opens at.
     preferred-width: root.vertical ? root.panel-height : 1280px;
     preferred-height: root.vertical ? 720px : root.panel-height;

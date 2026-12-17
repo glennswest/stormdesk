@@ -129,8 +129,7 @@ mod tests {
         let mapped = comp
             .run_until(LIMIT, |s| {
                 s.windows().iter().any(|w| {
-                    w.app_id.as_deref() == Some(APP_ID)
-                        && (w.geometry.w, w.geometry.h) == (900, 600)
+                    w.app_id.as_deref() == Some(APP_ID) && w.surface_size == Some((900, 600))
                 })
             })
             .unwrap();
@@ -147,7 +146,9 @@ mod tests {
             .unwrap();
         assert_eq!(w.title.as_deref(), Some("Settings"), "the window's title");
 
-        // The sidebar's rows are a panel height (40 px) tall: the second row is "Panel".
+        // The sidebar's rows are a panel height (40 px) tall: the second row is "Panel". Our
+        // compositor draws no decorations, so the window has its own frame: a 4 px border and a
+        // 24 px title bar above the content (#71).
         let wait_page = |comp: &mut Headless, want: i32| {
             let end = Instant::now() + LIMIT;
             loop {
@@ -160,8 +161,8 @@ mod tests {
         };
         wait_page(&mut comp, 0);
         let row = (
-            f64::from(w.geometry.x) + 100.0,
-            f64::from(w.geometry.y) + 60.0,
+            f64::from(w.geometry.x) + 4.0 + 100.0,
+            f64::from(w.geometry.y) + 28.0 + 60.0,
         );
         comp.state_mut().pointer_motion(row, 10);
         comp.state_mut().pointer_button(BTN_LEFT, true, 20);
