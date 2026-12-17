@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (window list, panel keyboard, protocol guard)
+- **fix:** two client requests that panic Smithay 0.7.0 (#59), a `wl_shm_pool.resize` to 0 or
+  less and a `wl_subsurface.place_above`/`place_below` naming the subsurface itself, are answered
+  with their protocol errors before Smithay sees them; headless tests send both.
+- **feat:** desktop-entry resolution (WLIST-010, #20): `stormdesk-model::apps` reads the XDG data
+  directories' entries by desktop-file ID and matches an app-id by ID, `StartupWMClass`, the ID's
+  last part or the program; unknown app-ids get the generic icon and the window title. `Exec`
+  lines are split and their field codes handled (`DesktopEntry::command`).
+- **feat:** the window list on real windows (#21): the compositor sends the shell its windows over
+  the private socket and carries out activate, minimize and close (`PROTO_VERSION` 2). Pinned and
+  running apps share the strip with a running indicator (WLIST-002), a middle click starts a new
+  instance (WLIST-004), a right click opens the app's menu as an overlay (WLIST-005), buttons drag
+  to a new place (WLIST-008); pins and order persist in `$XDG_CONFIG_HOME/stormdesk/window-list.toml`.
+- **feat:** urgency (WLIST-006, #22): an activation request without a good token marks its window
+  urgent, shown on its button until it is focused.
+- **feat:** panel keyboard navigation (PANEL-009, #23): Super+Alt+P gives the panel the keyboard;
+  arrows, Enter, the menu key and Esc. stormdesk-platform's keyboard (`keys`) is public for it.
+
 ### 2026-12-17 (token widgets, title bars, colour exports, icons and cursors)
 - **feat:** the theme's own Slint widgets (THEME-003, #38): `stormdesk-theme/ui/widgets.slint`
   (a button and a combo box drawn from the tokens), written beside `tokens.slint` for the shell,

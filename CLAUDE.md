@@ -92,6 +92,10 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   title bars (COMP-003); #39 GTK/Qt colour exports and the settings portal backend (THEME-004);
   #40 original icon and cursor themes (THEME-005, THEME-006), the cursors drawn by
   `cargo xtask cursors`.
+- Done (2026-12-17): #59 (protocol errors for two requests Smithay 0.7.0 panics on), #20
+  desktop-entry resolution (WLIST-010), #21 window list on the compositor's windows (feed and
+  requests on the private socket, pins, order, menu, middle click, drag), #22 urgency, #23 panel
+  keyboard (Super+Alt+P; Super opening the menu comes with #28). #24 (session) waits for #6.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).
