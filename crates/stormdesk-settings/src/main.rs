@@ -311,7 +311,7 @@ mod tests {
             comp.state_mut().pointer_button(BTN_LEFT, true, t + 1);
             comp.state_mut().pointer_button(BTN_LEFT, false, t + 2);
         };
-        click(&mut comp, (origin.0 + 100.0, origin.1 + 140.0), 40);
+        click(&mut comp, (origin.0 + 100.0, origin.1 + 100.0), 40);
         wait_page(&mut comp, 2);
         let mut seen: Option<Snap> = None;
         let mut wait_snap = |comp: &mut Headless, what: &str, ok: &dyn Fn(&Snap) -> bool| {
