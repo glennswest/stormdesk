@@ -214,7 +214,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             a.outputs,
-            [((1920, 1080), 1.0), ((7680, 4320), 2.0), ((2560, 1440), 1.25)]
+            [
+                ((1920, 1080), 1.0),
+                ((7680, 4320), 2.0),
+                ((2560, 1440), 1.25)
+            ]
         );
         assert!(args("--backend headless --size 10x10@0").is_err());
         assert!(args("--backend headless --size 10x10@x").is_err());

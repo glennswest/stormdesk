@@ -1090,11 +1090,23 @@ fn comp_015_a_pointer_crosses_shared_edges() {
 
     s.pointer_motion((1900.0, 500.0), 1);
     s.pointer_motion((1940.0, 500.0), 2);
-    assert_eq!(s.pointer_position(), (1940.0, 500.0), "on the second output");
+    assert_eq!(
+        s.pointer_position(),
+        (1940.0, 500.0),
+        "on the second output"
+    );
     s.pointer_motion((4000.0, 500.0), 3);
-    assert_eq!(s.pointer_position(), (3839.0, 500.0), "stopped at the outer edge");
+    assert_eq!(
+        s.pointer_position(),
+        (3839.0, 500.0),
+        "stopped at the outer edge"
+    );
     s.pointer_motion((2000.0, -50.0), 4);
-    assert_eq!(s.pointer_position(), (2000.0, 0.0), "stopped at the top edge");
+    assert_eq!(
+        s.pointer_position(),
+        (2000.0, 0.0),
+        "stopped at the top edge"
+    );
 }
 
 /// COMP-015-b: a window dragged by its move grab from the first output to the second is shown
@@ -1110,7 +1122,10 @@ fn comp_015_b_windows_move_between_outputs() {
         Rect::new(560, 240, 800, 600)
     ));
     assert_eq!(
-        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        window(comp.state(), "org.stormdesk.A")
+            .unwrap()
+            .output
+            .as_deref(),
         Some("headless-1")
     );
     super_drag(&mut comp, (600.0, 300.0), (2520.0, 300.0));
@@ -1120,7 +1135,10 @@ fn comp_015_b_windows_move_between_outputs() {
         Rect::new(2480, 240, 800, 600)
     ));
     assert_eq!(
-        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        window(comp.state(), "org.stormdesk.A")
+            .unwrap()
+            .output
+            .as_deref(),
         Some("headless-2")
     );
 
@@ -1178,7 +1196,10 @@ fn comp_015_c_administrator_default_and_saved_arrangement() {
     comp.state_mut().add_output(monitor(2, (1920, 1080)));
     let s = comp.state();
     assert_eq!(s.arrangement_source(), Source::Administrator);
-    assert_eq!(output_rect(s, "headless-2"), Rect::new(0, -1080, 1920, 1080));
+    assert_eq!(
+        output_rect(s, "headless-2"),
+        Rect::new(0, -1080, 1920, 1080)
+    );
     // Up across the shared edge.
     comp.state_mut().pointer_motion((100.0, -100.0), 1);
     assert_eq!(comp.state().pointer_position(), (100.0, -100.0));
@@ -1219,13 +1240,19 @@ fn comp_002_hotplug_moves_windows_off_a_removed_output() {
     ));
     let s = comp.state();
     assert_eq!(s.outputs().len(), 1);
-    assert!(s.pointer_position().0 < 1920.0, "the pointer is on an output");
+    assert!(
+        s.pointer_position().0 < 1920.0,
+        "the pointer is on an output"
+    );
     assert!(!comp.state_mut().remove_output("headless-2"));
 
     comp.state_mut().add_output(monitor(2, (2560, 1440)));
     assert_eq!(comp.state().outputs().len(), 2);
     assert_eq!(
-        window(comp.state(), "org.stormdesk.A").unwrap().output.as_deref(),
+        window(comp.state(), "org.stormdesk.A")
+            .unwrap()
+            .output
+            .as_deref(),
         Some("headless-1")
     );
     a.finish();
@@ -1318,7 +1345,8 @@ fn usable_areas_per_output_and_the_bar_follows_the_primary() {
         "#,
     )
     .unwrap();
-    comp.state_mut().set_arrangements(user.arrangement, Vec::new());
+    comp.state_mut()
+        .set_arrangements(user.arrangement, Vec::new());
     assert!(
         comp.run_until(LIMIT, |s| {
             s.usable_area_of("headless-2") == Some(Rect::new(1920, 0, 3840, 2120))

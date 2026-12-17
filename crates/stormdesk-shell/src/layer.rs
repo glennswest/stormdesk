@@ -24,6 +24,11 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
+use smithay_client_toolkit::output::{OutputHandler, OutputState};
+use smithay_client_toolkit::reexports::calloop::EventLoop;
+use smithay_client_toolkit::reexports::calloop::channel;
+use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
     wp_fractional_scale_v1::{self, WpFractionalScaleV1},
@@ -31,11 +36,6 @@ use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::clie
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
 };
-use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
-use smithay_client_toolkit::output::{OutputHandler, OutputState};
-use smithay_client_toolkit::reexports::calloop::EventLoop;
-use smithay_client_toolkit::reexports::calloop::channel;
-use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
 use smithay_client_toolkit::registry::{ProvidesRegistryState, RegistryState};
 use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
@@ -187,7 +187,11 @@ struct PanelSurface {
 impl PanelSurface {
     /// The buffer's size: the logical size at the scale, rounded up.
     fn physical(&self) -> (u32, u32) {
-        let s = if self.viewport.is_some() { self.scale } else { 1.0 };
+        let s = if self.viewport.is_some() {
+            self.scale
+        } else {
+            1.0
+        };
         (
             (f64::from(self.size.0) * s).ceil() as u32,
             (f64::from(self.size.1) * s).ceil() as u32,
@@ -197,7 +201,11 @@ impl PanelSurface {
     /// Tell Slint the size and scale it draws at.
     fn resize_slint(&mut self) {
         let (w, h) = self.physical();
-        let s = if self.viewport.is_some() { self.scale } else { 1.0 };
+        let s = if self.viewport.is_some() {
+            self.scale
+        } else {
+            1.0
+        };
         self.window
             .window()
             .dispatch_event(WindowEvent::ScaleFactorChanged {

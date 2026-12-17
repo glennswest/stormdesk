@@ -1672,12 +1672,8 @@ impl State {
     /// output before the outputs are arranged again.
     fn primary_output_after_relayout(&mut self) -> Option<Output> {
         let monitors: Vec<Monitor> = self.outputs.iter().map(|o| o.monitor.clone()).collect();
-        let (layout, _) = arrangement::resolve(
-            &monitors,
-            &self.arrangements.0,
-            &self.arrangements.1,
-            &[],
-        );
+        let (layout, _) =
+            arrangement::resolve(&monitors, &self.arrangements.0, &self.arrangements.1, &[]);
         let name = layout.into_iter().find(|l| l.primary)?.connector;
         self.outputs
             .iter()
@@ -1744,9 +1740,7 @@ impl State {
                         .space
                         .output_geometry(o)
                         .map_or(Rect::new(0, 0, 0, 0), to_rect),
-                    mode: o
-                        .current_mode()
-                        .map_or((0, 0), |m| (m.size.w, m.size.h)),
+                    mode: o.current_mode().map_or((0, 0), |m| (m.size.w, m.size.h)),
                     scale: o.current_scale().fractional_scale(),
                     primary: slot.primary,
                     usable: self.usable_of(o),
@@ -1875,7 +1869,10 @@ impl State {
             };
             if let Some(g) = self.space.output_geometry(&o) {
                 let to = g.loc + offset;
-                if self.window_rect(&w).is_some_and(|r| (r.x, r.y) != (to.x, to.y)) {
+                if self
+                    .window_rect(&w)
+                    .is_some_and(|r| (r.x, r.y) != (to.x, to.y))
+                {
                     self.place_at(&w, (to.x, to.y));
                 }
             }

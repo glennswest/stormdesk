@@ -36,12 +36,16 @@ pub struct Monitor {
 impl Monitor {
     /// The monitor's identity: the same monitor has it on any connector.
     pub fn identity(&self) -> String {
-        [self.make.as_str(), self.model.as_str(), self.serial.as_str()]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" ")
+        [
+            self.make.as_str(),
+            self.model.as_str(),
+            self.serial.as_str(),
+        ]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
     }
 
     fn preferred_mode(&self) -> (i32, i32) {
@@ -226,13 +230,18 @@ pub fn resolve(
     // One primary only: the first marked.
     let mut seen = false;
     for l in &mut layout {
-        l.primary = l.primary && !std::mem::replace(&mut seen, seen || l.primary);
+        let first = l.primary && !seen;
+        seen |= l.primary;
+        l.primary = first;
     }
     (layout, source)
 }
 
 /// The first arrangement that places exactly `monitors`, as each monitor's placement.
-fn matching<'a>(monitors: &[Monitor], arrangements: &'a [Arrangement]) -> Option<Vec<&'a Placement>> {
+fn matching<'a>(
+    monitors: &[Monitor],
+    arrangements: &'a [Arrangement],
+) -> Option<Vec<&'a Placement>> {
     arrangements.iter().find_map(|a| {
         if a.monitor.len() != monitors.len() {
             return None;
@@ -386,7 +395,10 @@ mod tests {
 
     #[test]
     fn the_users_arrangement_wins_over_the_administrators() {
-        let ms = [monitor("DP-1", "a", (1920, 1080)), monitor("DP-2", "b", (1920, 1080))];
+        let ms = [
+            monitor("DP-1", "a", (1920, 1080)),
+            monitor("DP-2", "b", (1920, 1080)),
+        ];
         let user = ArrangementFile::parse(
             r#"
             [[arrangement]]
@@ -422,18 +434,27 @@ mod tests {
         let (layout, source) = resolve(&ms, &user.arrangement, &admin.arrangement, &[]);
         assert_eq!(source, Source::User);
         assert_eq!(layout[0].connector, "DP-1");
-        assert_eq!((layout[0].position, layout[0].mode), ((1536, 100), (1280, 720)));
+        assert_eq!(
+            (layout[0].position, layout[0].mode),
+            ((1536, 100), (1280, 720))
+        );
         assert!(!layout[0].primary);
         assert_eq!((layout[1].position, layout[1].scale), ((0, 0), 1.25));
         assert!(layout[1].primary);
 
         // COMP-015-c: no saved arrangement for these monitors, so the administrator's default
         // puts the second above the first.
-        let other = [monitor("DP-1", "x", (1920, 1080)), monitor("DP-2", "y", (1920, 1080))];
+        let other = [
+            monitor("DP-1", "x", (1920, 1080)),
+            monitor("DP-2", "y", (1920, 1080)),
+        ];
         let (layout, source) = resolve(&other, &user.arrangement, &admin.arrangement, &[]);
         assert_eq!(source, Source::Administrator);
         assert_eq!(layout[1].position, (0, -1080));
-        assert!(layout[0].primary, "the first is primary where none is marked");
+        assert!(
+            layout[0].primary,
+            "the first is primary where none is marked"
+        );
     }
 
     #[test]
@@ -448,8 +469,14 @@ mod tests {
             "#,
         )
         .unwrap();
-        let two = [monitor("DP-1", "a", (1920, 1080)), monitor("DP-2", "b", (1920, 1080))];
-        assert_eq!(resolve(&two, &user.arrangement, &[], &[]).1, Source::SideBySide);
+        let two = [
+            monitor("DP-1", "a", (1920, 1080)),
+            monitor("DP-2", "b", (1920, 1080)),
+        ];
+        assert_eq!(
+            resolve(&two, &user.arrangement, &[], &[]).1,
+            Source::SideBySide
+        );
         let one = [monitor("DP-3", "a", (1920, 1080))];
         let (layout, source) = resolve(&one, &user.arrangement, &[], &[]);
         assert_eq!((source, layout[0].position), (Source::User, (500, 0)));
@@ -461,7 +488,12 @@ mod tests {
             "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"DP-1\"\nx = 0\ny = 0\nwidth = 7680\nheight = 4320\n",
         )
         .unwrap();
-        let (layout, _) = resolve(&[monitor("DP-1", "a", (1920, 1080))], &user.arrangement, &[], &[]);
+        let (layout, _) = resolve(
+            &[monitor("DP-1", "a", (1920, 1080))],
+            &user.arrangement,
+            &[],
+            &[],
+        );
         assert_eq!(layout[0].mode, (1920, 1080));
     }
 
@@ -476,19 +508,31 @@ mod tests {
         ] {
             assert!(ArrangementFile::parse(text).is_err(), "{text}");
         }
-        assert_eq!(ArrangementFile::parse("").unwrap(), ArrangementFile::default());
+        assert_eq!(
+            ArrangementFile::parse("").unwrap(),
+            ArrangementFile::default()
+        );
     }
 
     #[test]
     fn the_pointer_crosses_shared_edges_and_stops_at_outer_ones() {
         // COMP-015-a: two 1920×1080 outputs side by side.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080)];
-        assert_eq!(clamp_point(&outputs, (1925.0, 500.0)), Some((1925.0, 500.0)));
-        assert_eq!(clamp_point(&outputs, (4000.0, 500.0)), Some((3839.0, 500.0)));
+        assert_eq!(
+            clamp_point(&outputs, (1925.0, 500.0)),
+            Some((1925.0, 500.0))
+        );
+        assert_eq!(
+            clamp_point(&outputs, (4000.0, 500.0)),
+            Some((3839.0, 500.0))
+        );
         assert_eq!(clamp_point(&outputs, (-5.0, -5.0)), Some((0.0, 0.0)));
         // Different heights: below the shorter output, the pointer stops at its bottom edge.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 720)];
-        assert_eq!(clamp_point(&outputs, (2000.0, 900.0)), Some((2000.0, 719.0)));
+        assert_eq!(
+            clamp_point(&outputs, (2000.0, 900.0)),
+            Some((2000.0, 719.0))
+        );
         assert_eq!(clamp_point(&[], (1.0, 1.0)), None);
     }
 
