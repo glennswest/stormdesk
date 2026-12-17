@@ -28,8 +28,10 @@ slint::slint! {
     }
 }
 
-/// The test window's buffer in pixels and the size it is shown at, and its output.
-fn seen(s: &State) -> Option<((i32, i32), (i32, i32), String)> {
+/// The test window's buffer in pixels, the size it is shown at, and its output.
+type Seen = ((i32, i32), (i32, i32), String);
+
+fn seen(s: &State) -> Option<Seen> {
     let w = s
         .windows()
         .into_iter()

@@ -298,11 +298,7 @@ pub fn clamp_point(
             p.1.clamp(f64::from(r.y), f64::from(r.y + r.h) - 1.0),
         )
     };
-    let came_from = from.and_then(|f| {
-        outputs
-            .iter()
-            .find(|r| r.w > 0 && r.h > 0 && r.contains(f))
-    });
+    let came_from = from.and_then(|f| outputs.iter().find(|r| r.w > 0 && r.h > 0 && r.contains(f)));
     if let Some(r) = came_from {
         return Some(clamp(r));
     }
@@ -537,17 +533,29 @@ mod tests {
         // COMP-015-a: two 1920×1080 outputs side by side.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080)];
         let from = Some((1900.0, 500.0));
-        assert_eq!(clamp_point(&outputs, from, (1925.0, 500.0)), Some((1925.0, 500.0)));
+        assert_eq!(
+            clamp_point(&outputs, from, (1925.0, 500.0)),
+            Some((1925.0, 500.0))
+        );
         let from = Some((3800.0, 500.0));
-        assert_eq!(clamp_point(&outputs, from, (4000.0, 500.0)), Some((3839.0, 500.0)));
+        assert_eq!(
+            clamp_point(&outputs, from, (4000.0, 500.0)),
+            Some((3839.0, 500.0))
+        );
         assert_eq!(clamp_point(&outputs, None, (-5.0, -5.0)), Some((0.0, 0.0)));
         // Different heights: moving down off the shorter output, the pointer stops at its
         // bottom edge rather than jumping onto its neighbour.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 720)];
         let from = Some((2000.0, 700.0));
-        assert_eq!(clamp_point(&outputs, from, (2000.0, 900.0)), Some((2000.0, 719.0)));
+        assert_eq!(
+            clamp_point(&outputs, from, (2000.0, 900.0)),
+            Some((2000.0, 719.0))
+        );
         // With nowhere it came from, the nearest point of an output.
-        assert_eq!(clamp_point(&outputs, None, (2000.0, 900.0)), Some((1919.0, 900.0)));
+        assert_eq!(
+            clamp_point(&outputs, None, (2000.0, 900.0)),
+            Some((1919.0, 900.0))
+        );
         assert_eq!(clamp_point(&[], None, (1.0, 1.0)), None);
     }
 
