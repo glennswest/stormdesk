@@ -32,10 +32,10 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-014 | MUST | M2 | Keyboard shortcuts configurable through settingsd; defaults in `settings.md`. |
 | COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
 | COMP-016 | MUST | M1 | Clipboard and primary selection (wl_data_device, primary-selection): a client with keyboard focus sets them; only the focused client is offered them, so another client's copy is read when it pastes. (#69) |
-| COMP-017 | MUST | M1 | Input methods (text-input-v3, input-method-v2): one client at a time is the seat's input method; it composes and commits text into the focused client's text field, seeing that field's surrounding text, cursor and content type, and passwords are marked hidden and sensitive. (#70) |
-| COMP-018 | MUST | M1 | The compositor offers no server-side decorations, so a window without `no-frame` draws its own frame: borders that resize it, a title bar that moves it (a double click maximizes, a right click opens the window menu), and close, maximize and minimize buttons. The window's geometry takes in the frame. A panel never has one. (#71) |
+| COMP-017 | MUST | M1 | Input methods (text-input-v3, input-method-v2): one client at a time is the seat's input method; it composes and commits text into the focused client's text field, seeing that field's surrounding text, cursor and content type, and passwords are marked hidden and sensitive. (#70) Only the input method the compositor launched (`--input-method PROGRAM`, restarted like the shell) is offered input-method-v2; other clients are not. (#75) |
+| COMP-018 | MUST | M1 | The compositor offers no server-side decorations, so a window without `no-frame` draws its own frame: borders that resize it, a title bar that shows the window's title in the theme's font and text colours (#77) and moves it (a double click maximizes, a right click opens the window menu), and close, maximize and minimize buttons. The window's geometry takes in the frame. A panel never has one. (#71) |
 | COMP-019 | MUST | M1 | Scales: every surface is told the output's scale, fractional ones included (fractional-scale-v1), and is shown at its logical size through a viewport; a client draws scale × logical pixels. Touch: the seat has a touch device, and a tap reaches the surface under it as a press and release. (#72) |
-| COMP-020 | MUST | M1 | Cursors and drag-and-drop: a client sets the pointer's cursor by name (cursor-shape-v1) or as an image surface. A drag (wl_data_device) carries text and file lists from one client's surface to another's, which may accept a copy, a move or a link; the source hears which. (#73) |
+| COMP-020 | MUST | M1 | Cursors and drag-and-drop: a client sets the pointer's cursor by name (cursor-shape-v1) or as an image surface. A drag (wl_data_device) carries text and file lists from one client's surface to another's, which may accept a copy, a move or a link; the source hears which. (#73) On a compositor without cursor-shape-v1, stormdesk's windows show named cursors from the user's cursor theme, or a plain arrow of their own where the theme has none. (#76) |
 
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
@@ -80,3 +80,11 @@ a 450×300 buffer shown at 300×200. A tap on its click area counts as one click
 shows a 16×16 image; over its text field the `text` shape. Text dragged from its drag area to a
 second window's drop area is dropped there as "dragged", through one compositor drag, and the
 source hears it was copied.
+**COMP-017-b** — Given a client of a process the compositor did not launch as the input method,
+it is not offered the input method manager, while text input is offered to it; once the process is
+allowed it is offered, and once forgotten it is not. A process launched with `--input-method` is
+the one allowed.
+**COMP-018-b** — Given a framed Slint window titled "platform test", its title bar left of the
+buttons shows light text on the dark bar.
+**COMP-020-b** — Given a compositor that offers no cursor-shape-v1, when the pointer enters a Slint
+window whose cursor is `text`, the pointer shows an image, not the compositor's named default.

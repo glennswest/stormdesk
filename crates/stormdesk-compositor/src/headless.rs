@@ -131,7 +131,8 @@ impl Headless {
             .handle()
             .insert_source(source, |stream, _, comp| {
                 let mut dh = comp.display.handle();
-                if let Err(e) = dh.insert_client(stream, Arc::new(ClientState::default())) {
+                let state = ClientState::for_stream(&stream);
+                if let Err(e) = dh.insert_client(stream, Arc::new(state)) {
                     warn!(%e, "accepting a client");
                 }
             })
@@ -143,10 +144,11 @@ impl Headless {
     /// `wayland_client::Connection::from_socket`.
     pub fn connect(&mut self) -> Result<UnixStream, HeadlessError> {
         let (server, client) = UnixStream::pair()?;
+        let state = ClientState::for_stream(&server);
         self.comp
             .display
             .handle()
-            .insert_client(server, Arc::new(ClientState::default()))?;
+            .insert_client(server, Arc::new(state))?;
         Ok(client)
     }
 
@@ -289,6 +291,13 @@ impl Headless {
         }
     }
 
+    /// Stop offering cursor-shape-v1, as a compositor without it would; for clients that must
+    /// then draw named cursors themselves (#76). Clients connecting afterwards are not offered it.
+    pub fn withdraw_cursor_shape(&mut self) {
+        let id = self.comp.state.cursor_shape_state.global();
+        self.comp.display.handle().remove_global::<State>(id);
+    }
+
     /// Let process `pid` use the private shell socket.
     pub fn allow_peer(&mut self, pid: u32) {
         self.comp.peers.allow(pid);
@@ -337,6 +346,35 @@ impl Headless {
                                 comp.shell_pid = None;
                             }
                         }
+                    }
+                }
+                TimeoutAction::ToDuration(SUPERVISE_EVERY)
+            })
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
+        Ok(())
+    }
+
+    /// Launch `program args…` as the seat's input method and start it again whenever it exits,
+    /// as the shell is (COMP-009). Only the process it runs as may bind the input method manager
+    /// (COMP-017, #75). Its environment gets `WAYLAND_DISPLAY` when given.
+    pub fn launch_input_method(
+        &mut self,
+        program: impl Into<OsString>,
+        args: impl IntoIterator<Item = impl Into<OsString>>,
+        wayland_display: Option<&OsStr>,
+    ) -> Result<(), HeadlessError> {
+        let env: Vec<(OsString, OsString)> = wayland_display
+            .map(|d| ("WAYLAND_DISPLAY".into(), d.to_os_string()))
+            .into_iter()
+            .collect();
+        let mut supervisor = ShellSupervisor::new(program, args, env);
+        self.event_loop
+            .handle()
+            .insert_source(Timer::immediate(), move |_, _, comp| {
+                for event in supervisor.poll(Instant::now()) {
+                    match event {
+                        ShellEvent::Started(pid) => comp.state.allow_input_method(pid),
+                        ShellEvent::Exited(pid) => comp.state.forget_input_method(pid),
                     }
                 }
                 TimeoutAction::ToDuration(SUPERVISE_EVERY)

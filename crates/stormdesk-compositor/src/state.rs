@@ -17,9 +17,10 @@
 #![forbid(unsafe_code)]
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::io::Write;
 use std::os::fd::OwnedFd;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use smithay::backend::input::{ButtonState, KeyState};
@@ -43,7 +44,7 @@ use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SUBSURFACE_ROLE,
     SubsurfaceCachedState, SurfaceData, TraversalAction, get_parent, is_sync_subsurface,
-    with_states, with_surface_tree_downward,
+    with_states, with_surface_tree_upward,
 };
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::fractional_scale::{
@@ -117,6 +118,21 @@ pub enum StateError {
 #[derive(Debug, Default)]
 pub struct ClientState {
     pub compositor: CompositorClientState,
+    /// The client's process, as its socket said when it connected.
+    pub pid: Option<u32>,
+}
+
+impl ClientState {
+    /// The state of a client connecting on `stream`.
+    pub fn for_stream(stream: &std::os::unix::net::UnixStream) -> Self {
+        let pid = rustix::net::sockopt::socket_peercred(stream)
+            .ok()
+            .and_then(|c| u32::try_from(c.pid.as_raw_pid()).ok());
+        Self {
+            compositor: CompositorClientState::default(),
+            pid,
+        }
+    }
 }
 
 impl ClientData for ClientState {
@@ -249,7 +265,8 @@ fn subsurface_offset(states: &SurfaceData) -> Point<i32, Logical> {
 /// Paint a surface and its subsurfaces, at `at`, onto `canvas` (`size`, premultiplied ARGB).
 /// A buffer drawn at a scale is sampled down to the surface's logical size.
 fn paint_tree(canvas: &mut [u32], size: (i32, i32), surface: &WlSurface, at: Point<i32, Logical>) {
-    with_surface_tree_downward(
+    // Upward: bottom to top, so each surface is painted over the ones below it.
+    with_surface_tree_upward(
         surface,
         at,
         |_, states, loc| TraversalAction::DoChildren(*loc + subsurface_offset(states)),
@@ -308,6 +325,10 @@ fn over(src: u32, dst: u32) -> u32 {
     out
 }
 
+/// One surface of a window, as [`State::window_surfaces`] lists them: its place relative to the
+/// window's main surface and the size of the buffer it shows, if any.
+pub type SurfaceView = ((i32, i32), Option<(i32, i32)>);
+
 /// A width and a height.
 type Size = (i32, i32);
 
@@ -348,6 +369,8 @@ pub struct State {
     /// Text input for clients, and the input method that composes it (#70).
     pub text_input_state: TextInputManagerState,
     pub input_method_state: InputMethodManagerState,
+    /// The processes that may be the seat's input method (#75).
+    input_method_pids: Arc<Mutex<HashSet<u32>>>,
     /// Fractional scales and viewports (#72), touch, cursor shapes and drags (#73).
     pub fractional_scale_state: FractionalScaleManagerState,
     pub viewporter_state: ViewporterState,
@@ -409,8 +432,18 @@ impl State {
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(dh);
         let viewporter_state = ViewporterState::new::<Self>(dh);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(dh);
-        // Any client may be the seat's input method; the seat takes one at a time.
-        let input_method_state = InputMethodManagerState::new::<Self, _>(dh, |_| true);
+        // Only a process the compositor allowed (the input method it launched) sees the input
+        // method manager: an input method reads every focused field and types into it (#75).
+        let input_method_pids: Arc<Mutex<HashSet<u32>>> = Arc::default();
+        let allowed = Arc::clone(&input_method_pids);
+        // The filter runs inside the display's dispatch, so it reads the pid kept when the client
+        // connected rather than asking the display.
+        let input_method_state = InputMethodManagerState::new::<Self, _>(dh, move |client| {
+            let Some(pid) = client.get_data::<ClientState>().and_then(|c| c.pid) else {
+                return false;
+            };
+            allowed.lock().is_ok_and(|pids| pids.contains(&pid))
+        });
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let pointer = seat.add_pointer();
@@ -458,6 +491,7 @@ impl State {
             primary_selection_state,
             text_input_state,
             input_method_state,
+            input_method_pids,
             ime_popups: Vec::new(),
             fractional_scale_state,
             viewporter_state,
@@ -509,6 +543,31 @@ impl State {
                 self.info(w, geometry, false)
             })
             .collect()
+    }
+
+    /// The surfaces of window `id`, bottom to top: each one's place relative to the window's
+    /// main surface and the size of the buffer it shows, if any.
+    pub fn window_surfaces(&self, id: u64) -> Vec<SurfaceView> {
+        let mut out = Vec::new();
+        let Some(t) = self.window_by_id(id).and_then(|w| w.toplevel().cloned()) else {
+            return out;
+        };
+        with_surface_tree_upward(
+            t.wl_surface(),
+            Point::<i32, Logical>::from((0, 0)),
+            |_, states, loc| TraversalAction::DoChildren(*loc + subsurface_offset(states)),
+            |_, states, loc| {
+                let loc = *loc + subsurface_offset(states);
+                let size = states
+                    .data_map
+                    .get::<RendererSurfaceStateUserData>()
+                    .and_then(|d| d.lock().ok()?.surface_size())
+                    .map(|s| (s.w, s.h));
+                out.push(((loc.x, loc.y), size));
+            },
+            |_, _, _| true,
+        );
+        out
     }
 
     /// The id of the window with keyboard focus.
@@ -1459,6 +1518,31 @@ impl State {
             stride: size.0 * 4,
             format: Format::Argb8888,
             bytes: canvas.iter().flat_map(|p| p.to_le_bytes()).collect(),
+        }
+    }
+
+    /// Let process `pid` bind the input method manager and become the seat's input method (#75).
+    pub fn allow_input_method(&mut self, pid: u32) {
+        if let Ok(mut pids) = self.input_method_pids.lock() {
+            pids.insert(pid);
+        }
+    }
+
+    /// The processes that may be the input method.
+    pub fn input_method_pids(&self) -> Vec<u32> {
+        let mut pids: Vec<u32> = self
+            .input_method_pids
+            .lock()
+            .map(|p| p.iter().copied().collect())
+            .unwrap_or_default();
+        pids.sort_unstable();
+        pids
+    }
+
+    /// Take that back, once the process has exited.
+    pub fn forget_input_method(&mut self, pid: u32) {
+        if let Ok(mut pids) = self.input_method_pids.lock() {
+            pids.remove(&pid);
         }
     }
 
