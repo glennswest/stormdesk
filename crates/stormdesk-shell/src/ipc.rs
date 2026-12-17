@@ -2,10 +2,12 @@
 //!
 //! The compositor that launched the shell names its socket in `STORMDESK_COMPOSITOR_SOCKET`;
 //! otherwise the default is `$XDG_RUNTIME_DIR/stormdesk/compositor.sock`. [`connect`] says
-//! `Hello` and waits for the compositor's `Welcome`.
+//! `Hello` and waits for the compositor's `Welcome`. After that the compositor sends the window
+//! list's feed ([`CompositorLink::recv`]) and the panel sends its requests ([`Requests`]).
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use stormdesk_proto::ipc::{
@@ -79,5 +81,32 @@ impl CompositorLink {
     /// The next message from the compositor; blocks until one arrives or the link closes.
     pub fn recv(&mut self) -> Result<CompositorToShell, IpcError> {
         Ok(read_frame(&mut self.stream)?)
+    }
+
+    /// A handle the panel sends its requests on (WLIST), usable from another thread.
+    pub fn requests(&self) -> Result<Requests, IpcError> {
+        Ok(Requests(Arc::new(Mutex::new(self.stream.try_clone()?))))
+    }
+}
+
+/// Sends the window list's requests to the compositor.
+#[derive(Debug, Clone)]
+pub struct Requests(Arc<Mutex<UnixStream>>);
+
+impl Requests {
+    /// Requests written to `stream`, an established connection to the compositor.
+    pub fn from_stream(stream: UnixStream) -> Self {
+        Self(Arc::new(Mutex::new(stream)))
+    }
+
+    /// Send `msg`; a link that is gone is logged, as the shell goes on without it.
+    pub fn send(&self, msg: &ShellToCompositor) {
+        let sent = match self.0.lock() {
+            Ok(mut stream) => write_frame(&mut *stream, msg).map_err(|e| e.to_string()),
+            Err(_) => Err("the link's lock is poisoned".to_string()),
+        };
+        if let Err(e) = sent {
+            tracing::warn!(%e, ?msg, "request to the compositor not sent");
+        }
     }
 }

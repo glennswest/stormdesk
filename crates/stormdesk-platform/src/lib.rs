@@ -34,7 +34,7 @@ mod clipboard;
 mod cursor;
 mod dnd;
 mod ime;
-mod keys;
+pub mod keys;
 mod title;
 mod window;
 

@@ -4,7 +4,9 @@
 //! - [`layer`]: the panel as a wlr-layer-shell surface (PANEL-001), on a Slint platform of ours.
 //! - [`settings`]: the settings the shell applies, followed from settingsd (#56).
 //! - [`ipc`]: the shell's end of the compositor's private socket (ADR-0006).
+//! - [`apps`]: the desktop entries app-ids resolve to (WLIST-010).
 
+pub mod apps;
 pub mod ipc;
 pub mod layer;
 pub mod panel;

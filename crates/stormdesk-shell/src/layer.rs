@@ -13,10 +13,17 @@
 //! viewport; #7): scale × logical pixels, shown at its logical size, so it stays sharp on
 //! high-DPI monitors.
 //!
+//! The window list's menus (WLIST-003, WLIST-005) are overlay surfaces of their own covering the
+//! panel's output, closed by a click outside the menu or Esc (PANEL-008). The panel takes the
+//! keyboard when the compositor gives it (Super+Alt+P, PANEL-009): arrows move between its items,
+//! Enter activates one, the menu key opens a window-list button's menu, Esc gives the keyboard
+//! back. Keys are read with the compositor's keymap (`stormdesk_platform::keys`).
+//!
 //! Slint's platform is per thread: [`run`] installs this module's platform on the calling thread,
 //! so it must run on a thread that has not used Slint yet.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::io::Read as _;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,7 +33,7 @@ use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
 use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use slint::{ComponentHandle as _, LogicalPosition, PhysicalSize, PlatformError};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::EventLoop;
@@ -53,17 +60,20 @@ use smithay_client_toolkit::{
     delegate_compositor, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
     delegate_seat, delegate_shm, registry_handlers,
 };
+use stormdesk_platform::keys::Keyboard;
+use stormdesk_proto::PANEL_NAMESPACE;
+use stormdesk_proto::ipc::CompositorToShell;
 use tracing::{debug, warn};
-use wayland_client::Proxy;
 use wayland_client::globals::registry_queue_init;
-use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
-use crate::panel::{self, PanelHandle, PanelOptions};
+use crate::panel::{self, MenuRequest, PanelHandle, PanelOptions, Shared, Wiring};
 use crate::settings::{Edge, ShellSettings};
+use crate::ui::GroupMenu;
 
 /// The layer-shell namespace of the panel surface.
-pub const NAMESPACE: &str = "stormdesk-panel";
+pub const NAMESPACE: &str = PANEL_NAMESPACE;
 
 /// Errors running the panel on layer-shell.
 #[derive(Debug, thiserror::Error)]
@@ -169,14 +179,12 @@ pub fn slint_event(position: (f64, f64), kind: &PointerEventKind) -> WindowEvent
     }
 }
 
-/// The panel on one output.
-struct OutputPanel {
-    /// Names the panel to its fractional-scale object.
+/// A layer surface Slint draws into: a panel or a menu.
+struct Canvas {
+    /// Names the surface to its fractional-scale object.
     id: u32,
-    output: wl_output::WlOutput,
     layer: LayerSurface,
     window: Rc<MinimalSoftwareWindow>,
-    panel: PanelHandle,
     pool: SlotPool,
     pixels: Vec<PremultipliedRgbaColor>,
     /// The size the compositor configured, in logical pixels.
@@ -188,7 +196,7 @@ struct OutputPanel {
     configured: bool,
 }
 
-impl Drop for OutputPanel {
+impl Drop for Canvas {
     fn drop(&mut self) {
         if let Some(f) = self.fractional.take() {
             f.destroy();
@@ -199,8 +207,8 @@ impl Drop for OutputPanel {
     }
 }
 
-impl OutputPanel {
-    /// The scale the panel draws at: its output's where the viewport can show it, else 1.
+impl Canvas {
+    /// The scale the surface draws at: its output's where the viewport can show it, else 1.
     fn draw_scale(&self) -> f64 {
         if self.viewport.is_some() {
             self.scale
@@ -236,6 +244,8 @@ impl OutputPanel {
         if !self.configured || w == 0 || h == 0 {
             return;
         }
+        // A fresh frame each time: a menu's surface is transparent where the menu is not.
+        self.pixels.clear();
         self.pixels
             .resize(w as usize * h as usize, PremultipliedRgbaColor::default());
         let pixels = &mut self.pixels;
@@ -255,7 +265,7 @@ impl OutputPanel {
             {
                 Ok(b) => b,
                 Err(e) => {
-                    warn!(%e, "no buffer for the panel frame");
+                    warn!(%e, "no buffer for a frame");
                     return;
                 }
             };
@@ -274,7 +284,7 @@ impl OutputPanel {
         }
         surface.damage_buffer(0, 0, wi, hi);
         if let Err(e) = buffer.attach_to(surface) {
-            warn!(?e, "attaching the panel frame");
+            warn!(?e, "attaching a frame");
             return;
         }
         self.layer.commit();
@@ -282,12 +292,35 @@ impl OutputPanel {
 
     fn dispatch_to_slint(&self, event: WindowEvent) {
         if let Err(e) = self.window.window().dispatch_event_with_result(event) {
-            warn!(%e, "panel input");
+            warn!(%e, "input");
         }
     }
 }
 
-/// The shell's Wayland client: one panel per output.
+/// The panel on one output.
+struct OutputPanel {
+    output: wl_output::WlOutput,
+    canvas: Canvas,
+    panel: PanelHandle,
+}
+
+/// A window-list menu (WLIST-003, WLIST-005): an overlay surface covering its panel's output,
+/// with the menu drawn by the button it is for. A click outside the menu or Esc closes it
+/// (PANEL-008); it takes the keyboard while open.
+struct OverlayMenu {
+    canvas: Canvas,
+    menu: GroupMenu,
+    /// The panel it is for, and the button's place in that panel.
+    panel: u32,
+    anchor: (f32, f32, f32, f32),
+    /// Set by the menu's callbacks; the loop then drops the menu.
+    done: Rc<Cell<bool>>,
+}
+
+/// The namespace of the menu overlay surfaces.
+pub const MENU_NAMESPACE: &str = "stormdesk-menu";
+
+/// The shell's Wayland client: one panel per output, and the open menu.
 struct Panels {
     registry_state: RegistryState,
     output_state: OutputState,
@@ -300,25 +333,81 @@ struct Panels {
     made: Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>,
     opts: PanelOptions,
     settings: ShellSettings,
+    shared: Rc<Shared>,
     panels: Vec<OutputPanel>,
+    menu: Option<OverlayMenu>,
     next_id: u32,
     /// The compositor closed a panel whose output is still there: the shell is done.
     closed: bool,
     error: Option<LayerError>,
     pointer: Option<wl_pointer::WlPointer>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    keymap: Option<Keyboard>,
+    /// The surface with keyboard focus, a panel's or the menu's (PANEL-009).
+    key_focus: Option<wl_surface::WlSurface>,
 }
 
 impl Panels {
+    /// A new layer surface for a Slint window, with a fractional scale and viewport when the
+    /// compositor has them. It is committed by the caller once placed.
+    fn canvas(
+        &mut self,
+        qh: &QueueHandle<Self>,
+        window: Rc<MinimalSoftwareWindow>,
+        layer: Layer,
+        namespace: &str,
+        output: &wl_output::WlOutput,
+        pool_bytes: usize,
+    ) -> Option<Canvas> {
+        let pool = match SlotPool::new(pool_bytes, &self.shm) {
+            Ok(p) => p,
+            Err(e) => {
+                warn!(%e, "no buffer pool for a surface");
+                return None;
+            }
+        };
+        let layer = self.layer_shell.create_layer_surface(
+            qh,
+            self.compositor.create_surface(qh),
+            layer,
+            Some(namespace),
+            Some(output),
+        );
+        let id = self.next_id;
+        self.next_id += 1;
+        let (fractional, viewport) = match (&self.fractional_manager, &self.viewporter) {
+            (Some(m), Some(v)) => (
+                Some(m.get_fractional_scale(layer.wl_surface(), qh, id)),
+                Some(v.get_viewport(layer.wl_surface(), qh, ())),
+            ),
+            _ => (None, None),
+        };
+        Some(Canvas {
+            id,
+            layer,
+            window,
+            pool,
+            pixels: Vec::new(),
+            size: (0, 0),
+            scale: 1.0,
+            viewport,
+            fractional,
+            configured: false,
+        })
+    }
+
     /// Make the panel for `output` (PANEL-010): its own Slint panel on its own layer surface,
     /// on that output.
     fn add(&mut self, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
         if self.panels.iter().any(|p| p.output == output) {
             return;
         }
-        let panel = match panel::build(PanelOptions {
+        let id = self.next_id;
+        let opts = PanelOptions {
             settings: self.settings,
             ..self.opts
-        }) {
+        };
+        let panel = match panel::build(opts, self.shared.clone(), id) {
             Ok(p) => p,
             Err(e) => {
                 self.error = Some(e.into());
@@ -335,49 +424,25 @@ impl Panels {
             warn!("the panel made no window");
             return;
         };
-        let pool = match SlotPool::new(1920 * self.settings.panel_height as usize * 4, &self.shm) {
-            Ok(p) => p,
-            Err(e) => {
-                warn!(%e, "no buffer pool for a panel");
-                return;
-            }
+        let bytes = 1920 * self.settings.panel_height as usize * 4;
+        let Some(canvas) = self.canvas(qh, window, Layer::Top, PANEL_NAMESPACE, &output, bytes)
+        else {
+            return;
         };
         // PANEL-001: bottom edge, full width, panel height, exclusive zone of the same height;
-        // or the edge and height from the settings.
-        let layer = self.layer_shell.create_layer_surface(
-            qh,
-            self.compositor.create_surface(qh),
-            Layer::Top,
-            Some(NAMESPACE),
-            Some(&output),
-        );
-        place(&layer, &self.settings);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
-        let id = self.next_id;
-        self.next_id += 1;
-        let (fractional, viewport) = match (&self.fractional_manager, &self.viewporter) {
-            (Some(m), Some(v)) => (
-                Some(m.get_fractional_scale(layer.wl_surface(), qh, id)),
-                Some(v.get_viewport(layer.wl_surface(), qh, ())),
-            ),
-            _ => (None, None),
-        };
+        // or the edge and height from the settings. The keyboard only when the compositor
+        // gives it (PANEL-009: Super+Alt+P).
+        place(&canvas.layer, &self.settings);
+        canvas
+            .layer
+            .set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
         // The first commit carries no buffer; the compositor answers with the size to draw at.
-        layer.commit();
-        debug!(id, output = ?output.id(), "panel added");
+        canvas.layer.commit();
+        debug!(id = canvas.id, output = ?output.id(), "panel added");
         self.panels.push(OutputPanel {
-            id,
             output,
-            layer,
-            window,
+            canvas,
             panel,
-            pool,
-            pixels: Vec::new(),
-            size: (0, 0),
-            scale: 1.0,
-            viewport,
-            fractional,
-            configured: false,
         });
     }
 
@@ -388,12 +453,26 @@ impl Panels {
         if self.panels.len() != before {
             debug!(output = ?output.id(), "panel removed");
         }
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|m| !self.panels.iter().any(|p| p.canvas.id == m.panel))
+        {
+            self.close_menu();
+        }
     }
 
-    fn by_surface(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut OutputPanel> {
+    /// The canvas showing `surface`: a panel's or the menu's.
+    fn canvas_for(&mut self, surface: &wl_surface::WlSurface) -> Option<&mut Canvas> {
+        if let Some(m) = &mut self.menu
+            && m.canvas.layer.wl_surface() == surface
+        {
+            return Some(&mut m.canvas);
+        }
         self.panels
             .iter_mut()
-            .find(|p| p.layer.wl_surface() == surface)
+            .find(|p| p.canvas.layer.wl_surface() == surface)
+            .map(|p| &mut p.canvas)
     }
 
     /// Apply new settings to every panel: the panel's own, and the surface's edge and height,
@@ -404,24 +483,243 @@ impl Panels {
         for p in &mut self.panels {
             p.panel.apply(&settings);
             if moved {
-                place(&p.layer, &settings);
-                p.layer.commit();
+                place(&p.canvas.layer, &settings);
+                p.canvas.layer.commit();
             }
-            p.window.request_redraw();
+            p.canvas.window.request_redraw();
         }
         self.settings = settings;
+        if moved {
+            self.close_menu();
+        }
+    }
+
+    /// Show the menu a panel asked for, in place of any open one.
+    fn open_menu(&mut self, qh: &QueueHandle<Self>, req: MenuRequest) {
+        self.close_menu();
+        let Some(output) = self
+            .panels
+            .iter()
+            .find(|p| p.canvas.id == req.panel)
+            .map(|p| p.output.clone())
+        else {
+            self.shared.dismiss();
+            return;
+        };
+        let menu = match GroupMenu::new() {
+            Ok(m) => m,
+            Err(e) => {
+                warn!(%e, "no menu");
+                self.shared.dismiss();
+                return;
+            }
+        };
+        menu.set_dark(self.settings.dark);
+        menu.set_overlay(true);
+        menu.set_edge(edge_name(self.settings.edge).into());
+        menu.set_entries(panel::entries_model(&req.entries));
+        let done = Rc::new(Cell::new(false));
+        let (shared, d) = (self.shared.clone(), done.clone());
+        menu.on_chosen(move |i| {
+            d.set(true);
+            shared.choose(usize::try_from(i).unwrap_or(usize::MAX));
+        });
+        let (shared, d) = (self.shared.clone(), done.clone());
+        menu.on_dismissed(move || {
+            d.set(true);
+            shared.dismiss();
+        });
+        if let Err(e) = menu.show() {
+            warn!(%e, "showing the menu");
+            self.shared.dismiss();
+            return;
+        }
+        let _ = menu.window();
+        let Some(window) = self.made.borrow_mut().take() else {
+            warn!("the menu made no window");
+            self.shared.dismiss();
+            return;
+        };
+        let Some(canvas) = self.canvas(
+            qh,
+            window,
+            Layer::Overlay,
+            MENU_NAMESPACE,
+            &output,
+            1920 * 1080 * 4,
+        ) else {
+            self.shared.dismiss();
+            return;
+        };
+        // All of the output, over the panel too, and all of the keyboard while open.
+        canvas
+            .layer
+            .set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
+        canvas.layer.set_size(0, 0);
+        canvas.layer.set_exclusive_zone(-1);
+        canvas
+            .layer
+            .set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        canvas.layer.commit();
+        debug!(entries = req.entries.len(), "menu opened");
+        self.menu = Some(OverlayMenu {
+            canvas,
+            menu,
+            panel: req.panel,
+            anchor: req.anchor,
+            done,
+        });
+    }
+
+    fn close_menu(&mut self) {
+        if let Some(m) = self.menu.take() {
+            let _ = m.menu.hide();
+            if self.key_focus.as_ref() == Some(m.canvas.layer.wl_surface()) {
+                self.key_focus = None;
+            }
+            debug!("menu closed");
+        }
+    }
+
+    /// Place the open menu's button in the menu surface's coordinates, which cover the output.
+    fn place_menu(&mut self) {
+        let Some(m) = &mut self.menu else {
+            return;
+        };
+        let Some(panel) = self.panels.iter().find(|p| p.canvas.id == m.panel) else {
+            return;
+        };
+        let (ow, oh) = (m.canvas.size.0 as f32, m.canvas.size.1 as f32);
+        let (pw, ph) = (panel.canvas.size.0 as f32, panel.canvas.size.1 as f32);
+        let (px, py) = match self.settings.edge {
+            Edge::Bottom => (0.0, oh - ph),
+            Edge::Right => (ow - pw, 0.0),
+            Edge::Top | Edge::Left => (0.0, 0.0),
+        };
+        let (x, y, w, h) = m.anchor;
+        m.menu.set_anchor_x(px + x);
+        m.menu.set_anchor_y(py + y);
+        m.menu.set_anchor_w(w);
+        m.menu.set_anchor_h(h);
+    }
+
+    /// PANEL-009: panel `id` gave the keyboard back: let go of it, so the compositor returns it
+    /// to the window that had it, then take it on demand again.
+    fn release_keyboard(&mut self, id: u32) {
+        let Some(p) = self.panels.iter().find(|p| p.canvas.id == id) else {
+            return;
+        };
+        p.panel.set_keyboard(false);
+        let layer = &p.canvas.layer;
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+        layer.commit();
+    }
+
+    /// The keyboard moved to `surface`, or away (`None`).
+    fn keyboard_to(&mut self, surface: Option<wl_surface::WlSurface>) {
+        if let Some(old) = self.key_focus.take()
+            && let Some(c) = self.canvas_for(&old)
+        {
+            c.dispatch_to_slint(WindowEvent::WindowActiveChanged(false));
+        }
+        for p in &self.panels {
+            let has = surface.as_ref() == Some(p.canvas.layer.wl_surface());
+            p.panel.set_keyboard(has);
+        }
+        if let Some(s) = &surface
+            && let Some(c) = self.canvas_for(s)
+        {
+            c.dispatch_to_slint(WindowEvent::WindowActiveChanged(true));
+        }
+        self.key_focus = surface;
+    }
+
+    /// A key went down or up on the surface with the keyboard.
+    fn key(&mut self, code: u32, pressed: bool) {
+        let Some(text) = self.keymap.as_ref().and_then(|k| k.text(code)) else {
+            return;
+        };
+        let Some(surface) = self.key_focus.clone() else {
+            return;
+        };
+        if let Some(c) = self.canvas_for(&surface) {
+            c.dispatch_to_slint(if pressed {
+                WindowEvent::KeyPressed { text }
+            } else {
+                WindowEvent::KeyReleased { text }
+            });
+        }
+    }
+
+    /// Show the menus the panels asked for, let go of the keyboard a panel gave back, and drop
+    /// a menu that is done.
+    fn serve_panels(&mut self, qh: &QueueHandle<Self>) {
+        if self.menu.as_ref().is_some_and(|m| m.done.get()) {
+            self.close_menu();
+        }
+        if let Some(req) = self.shared.take_menu() {
+            self.open_menu(qh, req);
+        }
+        if let Some(id) = self.shared.take_released() {
+            self.release_keyboard(id);
+        }
+    }
+
+    fn draw(&mut self) {
+        for p in &mut self.panels {
+            p.canvas.draw();
+        }
+        if let Some(m) = &mut self.menu {
+            m.canvas.draw();
+        }
+    }
+}
+
+/// The panel's edge as the menu component names it.
+fn edge_name(edge: Edge) -> &'static str {
+    match edge {
+        Edge::Bottom => "bottom",
+        Edge::Top => "top",
+        Edge::Left => "left",
+        Edge::Right => "right",
     }
 }
 
 /// Run the panels on `conn` as layer surfaces, one per output, until `stop` is set or the
 /// compositor closes a panel whose output is still there. Settings sent on `settings` apply as
-/// they arrive.
+/// they arrive. The window list acts on its own windows only.
 ///
 /// Installs a Slint platform on this thread (see the module docs).
 pub fn run(
     conn: Connection,
     opts: PanelOptions,
     settings: Option<SettingsReceiver>,
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<(), LayerError> {
+    run_wired(conn, opts, Wiring::default(), settings, None, stop)
+}
+
+/// Sends the compositor's messages to running panels (see [`compositor_channel`]).
+pub type CompositorSender = channel::Sender<CompositorToShell>;
+/// The panels' end of [`compositor_channel`], handed to [`run_wired`].
+pub type CompositorReceiver = channel::Channel<CompositorToShell>;
+
+/// A channel for the compositor's messages (the window list's feed); the sender can live on the
+/// thread that reads the compositor link.
+pub fn compositor_channel() -> (CompositorSender, CompositorReceiver) {
+    channel::channel()
+}
+
+/// [`run`], with the window list wired to the compositor and the desktop entries (`wiring`), and
+/// the compositor's messages arriving on `from_compositor`.
+pub fn run_wired(
+    conn: Connection,
+    opts: PanelOptions,
+    wiring: Wiring,
+    settings: Option<SettingsReceiver>,
+    from_compositor: Option<CompositorReceiver>,
     stop: Option<Arc<AtomicBool>>,
 ) -> Result<(), LayerError> {
     let (globals, queue) = registry_queue_init::<Panels>(&conn).map_err(wl)?;
@@ -453,11 +751,16 @@ pub fn run(
         made,
         opts,
         settings: opts.settings,
+        shared: Shared::new(opts, wiring),
         panels: Vec::new(),
+        menu: None,
         next_id: 1,
         closed: false,
         error: None,
         pointer: None,
+        keyboard: None,
+        keymap: None,
+        key_focus: None,
     };
 
     let mut event_loop: EventLoop<Panels> = EventLoop::try_new().map_err(wl)?;
@@ -474,15 +777,24 @@ pub fn run(
             })
             .map_err(|e| wl(e.error))?;
     }
+    if let Some(rx) = from_compositor {
+        event_loop
+            .handle()
+            .insert_source(rx, |event, _, panels| {
+                if let channel::Event::Msg(m) = event {
+                    panels.shared.apply(m);
+                }
+            })
+            .map_err(|e| wl(e.error))?;
+    }
 
     while !panels.closed && !stop.as_ref().is_some_and(|s| s.load(Ordering::Relaxed)) {
         if let Some(e) = panels.error.take() {
             return Err(e);
         }
         slint::platform::update_timers_and_animations();
-        for p in &mut panels.panels {
-            p.draw();
-        }
+        panels.serve_panels(&qh);
+        panels.draw();
         conn.flush().map_err(wl)?;
         let wait = slint::platform::duration_until_next_timer_update()
             .unwrap_or(Duration::from_secs(1))
@@ -551,10 +863,19 @@ impl OutputHandler for Panels {
 
 impl LayerShellHandler for Panels {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|m| m.canvas.layer.wl_surface() == layer.wl_surface())
+        {
+            self.close_menu();
+            self.shared.dismiss();
+            return;
+        }
         let Some(i) = self
             .panels
             .iter()
-            .position(|p| p.layer.wl_surface() == layer.wl_surface())
+            .position(|p| p.canvas.layer.wl_surface() == layer.wl_surface())
         else {
             return;
         };
@@ -563,7 +884,7 @@ impl LayerShellHandler for Panels {
         // on an output that is still there means the compositor wants it gone; once none is
         // left the shell is done.
         if self.output_state.outputs().any(|o| o == p.output) {
-            debug!(id = p.id, "the compositor closed a panel");
+            debug!(id = p.canvas.id, "the compositor closed a panel");
             self.closed = self.panels.is_empty();
         }
     }
@@ -577,13 +898,26 @@ impl LayerShellHandler for Panels {
         _: u32,
     ) {
         let settings = self.settings;
+        if let Some(m) = &mut self.menu
+            && m.canvas.layer.wl_surface() == layer.wl_surface()
+        {
+            let (w, h) = configure.new_size;
+            if w > 0 && h > 0 && ((w, h) != m.canvas.size || !m.canvas.configured) {
+                m.canvas.size = (w, h);
+                m.canvas.configured = true;
+                m.canvas.resize_slint();
+            }
+            self.place_menu();
+            return;
+        }
         let Some(p) = self
             .panels
             .iter_mut()
-            .find(|p| p.layer.wl_surface() == layer.wl_surface())
+            .find(|p| p.canvas.layer.wl_surface() == layer.wl_surface())
         else {
             return;
         };
+        let p = &mut p.canvas;
         // Along the edge the compositor picks the length (0 means it has not yet); across it the
         // panel's height applies if the compositor leaves it to us.
         let across = settings.panel_height;
@@ -621,6 +955,10 @@ impl SeatHandler for Panels {
                 Err(e) => warn!(%e, "no pointer for the panel"),
             }
         }
+        // PANEL-009: keys, read with the compositor's keymap.
+        if capability == Capability::Keyboard && self.keyboard.is_none() {
+            self.keyboard = Some(seat.get_keyboard(qh, ()));
+        }
     }
     fn remove_capability(
         &mut self,
@@ -633,6 +971,12 @@ impl SeatHandler for Panels {
             && let Some(p) = self.pointer.take()
         {
             p.release();
+        }
+        if capability == Capability::Keyboard
+            && let Some(k) = self.keyboard.take()
+        {
+            k.release();
+            self.keyboard_to(None);
         }
     }
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -647,8 +991,8 @@ impl PointerHandler for Panels {
         events: &[PointerEvent],
     ) {
         for e in events {
-            if let Some(p) = self.by_surface(&e.surface) {
-                p.dispatch_to_slint(slint_event(e.position, &e.kind));
+            if let Some(c) = self.canvas_for(&e.surface) {
+                c.dispatch_to_slint(slint_event(e.position, &e.kind));
             }
         }
     }
@@ -676,8 +1020,14 @@ impl Dispatch<WpFractionalScaleV1, u32> for Panels {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let canvas = panels
+            .panels
+            .iter_mut()
+            .map(|p| &mut p.canvas)
+            .chain(panels.menu.as_mut().map(|m| &mut m.canvas))
+            .find(|c| c.id == *id);
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event
-            && let Some(p) = panels.panels.iter_mut().find(|p| p.id == *id)
+            && let Some(p) = canvas
         {
             let scale = f64::from(scale) / 120.0;
             if scale != p.scale {
@@ -687,6 +1037,56 @@ impl Dispatch<WpFractionalScaleV1, u32> for Panels {
                     p.resize_slint();
                 }
             }
+        }
+    }
+}
+
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for Panels {
+    fn event(
+        panels: &mut Self,
+        _: &wl_keyboard::WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Keymap { format, fd, size } => {
+                if format != WEnum::Value(wl_keyboard::KeymapFormat::XkbV1) {
+                    warn!(?format, "a keymap format other than XKB");
+                    return;
+                }
+                let mut text = Vec::new();
+                let read = std::fs::File::from(fd)
+                    .take(u64::from(size))
+                    .read_to_end(&mut text);
+                match read
+                    .map_err(|e| e.to_string())
+                    .and_then(|_| Keyboard::from_keymap(&text).map_err(|e| e.to_string()))
+                {
+                    Ok(k) => panels.keymap = Some(k),
+                    Err(e) => warn!(%e, "the compositor's keymap"),
+                }
+            }
+            wl_keyboard::Event::Enter { surface, .. } => panels.keyboard_to(Some(surface)),
+            wl_keyboard::Event::Leave { .. } => panels.keyboard_to(None),
+            wl_keyboard::Event::Key { key, state, .. } => match state {
+                WEnum::Value(wl_keyboard::KeyState::Pressed) => panels.key(key, true),
+                WEnum::Value(wl_keyboard::KeyState::Released) => panels.key(key, false),
+                _ => {}
+            },
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                if let Some(k) = &mut panels.keymap {
+                    k.set_modifiers(mods_depressed, mods_latched, mods_locked, group);
+                }
+            }
+            _ => {}
         }
     }
 }

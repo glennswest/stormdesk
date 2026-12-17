@@ -10,22 +10,34 @@ export struct GroupItem {
     focused: bool,
     urgent: bool,
     pinned: bool,
+    // WLIST-002: the app has a window open.
+    running: bool,
 }
 
 component PanelButton inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> urgent;
+    in property <bool> running;
     in property <int> count;
+    // PANEL-009: the item the keyboard is on.
+    in property <bool> keyboard-focus;
+    // WLIST-008: window-list buttons can be dragged to another place.
+    in property <bool> draggable;
     callback clicked();
     callback middle-clicked();
+    callback menu-requested();
+    // A drag ended this far from where it started.
+    callback dropped(length, length);
 
-    min-width: Tokens.panel-height * 3;
     border-radius: Tokens.radius-1;
-    background: urgent ? Tokens.warning
-        : active ? Tokens.surface-3
-        : touch.has-hover ? Tokens.surface-2
+    // WLIST-006: a window of the app wants attention until it is focused.
+    background: root.urgent ? Tokens.warning
+        : root.active ? Tokens.surface-3
+        : touch.has-hover || touch.dragging ? Tokens.surface-2
         : transparent;
+    border-width: root.keyboard-focus ? Tokens.space-0 : 0px;
+    border-color: Tokens.focus-ring;
     animate background { duration: Tokens.motion-0; }
 
     HorizontalLayout {
@@ -54,20 +66,42 @@ component PanelButton inherits Rectangle {
         }
     }
 
-    // Running indicator along the bottom edge (WLIST-002).
+    // WLIST-002: running indicator along the bottom edge; full width while focused.
     Rectangle {
         y: parent.height - self.height;
         height: Tokens.space-0;
-        width: parent.width - Tokens.space-4;
-        x: Tokens.space-2;
-        background: root.active ? Tokens.accent : transparent;
+        width: root.active ? parent.width - Tokens.space-4 : Tokens.space-4;
+        x: (parent.width - self.width) / 2;
+        background: root.running ? Tokens.accent : transparent;
     }
 
     touch := TouchArea {
-        clicked => { root.clicked(); }
+        property <bool> dragging;
         pointer-event(ev) => {
-            if ev.button == PointerEventButton.middle && ev.kind == PointerEventKind.up {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                self.dragging = false;
+            }
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle {
                 root.middle-clicked();
+            }
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right {
+                root.menu-requested();
+            }
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left
+                && self.dragging {
+                root.dropped(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+            }
+        }
+        moved => {
+            if root.draggable && self.pressed
+                && (abs(self.mouse-x - self.pressed-x) > Tokens.space-3
+                    || abs(self.mouse-y - self.pressed-y) > Tokens.space-3) {
+                self.dragging = true;
+            }
+        }
+        clicked => {
+            if !self.dragging {
+                root.clicked();
             }
         }
     }
@@ -81,10 +115,20 @@ export component Panel inherits Window {
     in property <bool> vertical;
     in property <string> clock: "--:--";
     in property <[GroupItem]> groups;
+    // PANEL-009: the panel has the keyboard; `focus-index` is the item it is on: 0 the menu
+    // button, then the window list's buttons, then the clock.
+    in property <bool> keyboard-active;
+    in-out property <int> focus-index;
     callback menu-clicked();
-    callback group-clicked(string);
+    // A window-list button and where it is in the panel (x, y, width, height), for a menu.
+    callback group-clicked(string, length, length, length, length);
     callback group-middle-clicked(string);
+    callback group-menu(string, length, length, length, length);
+    // WLIST-008: move the app's button to this place in the strip.
+    callback group-moved(string, int);
     callback clock-clicked();
+    // PANEL-009: Esc; the panel gives the keyboard back.
+    callback keyboard-done();
 
     title: "stormdesk panel";
     // A panel never has a window frame, even where it falls back to a regular window (#71).
@@ -94,66 +138,269 @@ export component Panel inherits Window {
     preferred-height: root.vertical ? 720px : root.panel-height;
     background: Tokens.surface-1;
 
+    // Fixed sizes along the panel, so a button's place follows from its index (WLIST-008).
+    property <length> gap: Tokens.space-1;
+    property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2;
+    property <length> button-size: root.vertical ? root.panel-height : root.panel-height * 3;
+    property <length> across: root.panel-height - 2 * root.gap;
+    property <int> last-index: root.groups.length + 1;
+
+    // Where window-list button `i` starts along the panel.
+    pure function group-start(i: int) -> length {
+        root.gap + root.menu-size + root.gap + i * (root.button-size + root.gap)
+    }
+
     init => { Tokens.dark = root.dark; }
     changed dark => { Tokens.dark = root.dark; }
+    // PANEL-009: the panel has the keyboard; its keys go to the panel's items.
+    public function take-keyboard() {
+        keys.focus();
+    }
 
-    if !root.vertical: HorizontalLayout {
-        padding: Tokens.space-1;
-        spacing: Tokens.space-1;
+    // Activate the item the keyboard is on.
+    function activate-focused() {
+        if root.focus-index == 0 {
+            root.menu-clicked();
+        } else if root.focus-index == root.last-index {
+            root.clock-clicked();
+        } else {
+            root.activate-group(root.focus-index - 1);
+        }
+    }
 
+    function activate-group(i: int) {
+        if root.vertical {
+            root.group-clicked(root.groups[i].app-id, root.gap, root.group-start(i), root.across, root.button-size);
+        } else {
+            root.group-clicked(root.groups[i].app-id, root.group-start(i), root.gap, root.button-size, root.across);
+        }
+    }
+
+    function menu-for(i: int) {
+        if root.vertical {
+            root.group-menu(root.groups[i].app-id, root.gap, root.group-start(i), root.across, root.button-size);
+        } else {
+            root.group-menu(root.groups[i].app-id, root.group-start(i), root.gap, root.button-size, root.across);
+        }
+    }
+
+    function dropped(i: int, dx: length, dy: length) {
+        root.group-moved(root.groups[i].app-id,
+            max(0, i + round((root.vertical ? dy : dx) / (root.button-size + root.gap))));
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if !root.keyboard-active {
+                return reject;
+            }
+            if event.text == (root.vertical ? Key.UpArrow : Key.LeftArrow) {
+                root.focus-index = max(0, root.focus-index - 1);
+                return accept;
+            }
+            if event.text == (root.vertical ? Key.DownArrow : Key.RightArrow) {
+                root.focus-index = min(root.last-index, root.focus-index + 1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == " " {
+                root.activate-focused();
+                return accept;
+            }
+            // The window list's menu for the button the keyboard is on (WLIST-005).
+            if event.text == Key.Menu && root.focus-index > 0 && root.focus-index < root.last-index {
+                root.menu-for(root.focus-index - 1);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.keyboard-done();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if !root.vertical: Rectangle {
         PanelButton {
+            x: root.gap;
+            y: root.gap;
+            width: root.menu-size;
+            height: root.across;
             label: "Menu";
-            min-width: Tokens.panel-height * 2;
+            keyboard-focus: root.keyboard-active && root.focus-index == 0;
             clicked => { root.menu-clicked(); }
         }
 
-        for g in root.groups: PanelButton {
+        for g[i] in root.groups: PanelButton {
+            x: root.group-start(i);
+            y: root.gap;
+            width: root.button-size;
+            height: root.across;
             label: g.label;
             active: g.focused;
             urgent: g.urgent;
+            running: g.running;
             count: g.count;
-            clicked => { root.group-clicked(g.app-id); }
+            draggable: true;
+            keyboard-focus: root.keyboard-active && root.focus-index == i + 1;
+            clicked => { root.activate-group(i); }
             middle-clicked => { root.group-middle-clicked(g.app-id); }
+            menu-requested => { root.menu-for(i); }
+            dropped(dx, dy) => { root.dropped(i, dx, dy); }
         }
 
-        Rectangle { horizontal-stretch: 1; }
-
         PanelButton {
+            x: parent.width - self.width - root.gap;
+            y: root.gap;
+            width: root.menu-size;
+            height: root.across;
             label: root.clock;
-            min-width: Tokens.panel-height * 2;
+            keyboard-focus: root.keyboard-active && root.focus-index == root.last-index;
             clicked => { root.clock-clicked(); }
         }
     }
 
-    if root.vertical: VerticalLayout {
-        padding: Tokens.space-1;
-        spacing: Tokens.space-1;
-
+    if root.vertical: Rectangle {
         PanelButton {
+            x: root.gap;
+            y: root.gap;
+            width: root.across;
+            height: root.menu-size;
             label: "Menu";
-            min-width: 0px;
-            min-height: root.panel-height;
+            keyboard-focus: root.keyboard-active && root.focus-index == 0;
             clicked => { root.menu-clicked(); }
         }
 
-        for g in root.groups: PanelButton {
+        for g[i] in root.groups: PanelButton {
+            x: root.gap;
+            y: root.group-start(i);
+            width: root.across;
+            height: root.button-size;
             label: g.label;
             active: g.focused;
             urgent: g.urgent;
+            running: g.running;
             count: g.count;
-            min-width: 0px;
-            min-height: root.panel-height;
-            clicked => { root.group-clicked(g.app-id); }
+            draggable: true;
+            keyboard-focus: root.keyboard-active && root.focus-index == i + 1;
+            clicked => { root.activate-group(i); }
             middle-clicked => { root.group-middle-clicked(g.app-id); }
+            menu-requested => { root.menu-for(i); }
+            dropped(dx, dy) => { root.dropped(i, dx, dy); }
         }
 
-        Rectangle { vertical-stretch: 1; }
-
         PanelButton {
+            x: root.gap;
+            y: parent.height - self.height - root.gap;
+            width: root.across;
+            height: root.menu-size;
             label: root.clock;
-            min-width: 0px;
-            min-height: root.panel-height;
+            keyboard-focus: root.keyboard-active && root.focus-index == root.last-index;
             clicked => { root.clock-clicked(); }
+        }
+    }
+}
+
+// A window-list menu (WLIST-003 picker, WLIST-005 right-click menu). As an overlay it covers its
+// output, sits by the button it is for, and closes on a click outside it or Esc (PANEL-008);
+// otherwise the window is the menu.
+export component GroupMenu inherits Window {
+    in property <bool> dark;
+    in property <[string]> entries;
+    in property <bool> overlay;
+    // The button the menu is for, in the window's coordinates, and the panel's edge.
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-w;
+    in property <length> anchor-h;
+    in property <string> edge: "bottom";
+    in-out property <int> selected: -1;
+    callback chosen(int);
+    callback dismissed();
+
+    title: "stormdesk menu";
+    no-frame: true;
+    background: root.overlay ? transparent : Tokens.surface-2;
+
+    property <length> row-height: Tokens.panel-height - Tokens.space-2;
+    property <length> menu-w: Tokens.panel-height * 7;
+    property <length> menu-h: root.entries.length * root.row-height + 2 * Tokens.space-1;
+    preferred-width: root.overlay ? 1280px : root.menu-w;
+    preferred-height: root.overlay ? 720px : root.menu-h;
+
+    init => {
+        Tokens.dark = root.dark;
+        keys.focus();
+    }
+    changed dark => { Tokens.dark = root.dark; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.selected = root.selected <= 0 ? root.entries.length - 1 : root.selected - 1;
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.selected = root.selected >= root.entries.length - 1 ? 0 : root.selected + 1;
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ") && root.selected >= 0 {
+                root.chosen(root.selected);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.overlay: TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    Rectangle {
+        x: !root.overlay ? 0px
+            : root.edge == "left" ? root.anchor-x + root.anchor-w + Tokens.space-1
+            : root.edge == "right" ? root.anchor-x - root.menu-w - Tokens.space-1
+            : clamp(root.anchor-x, 0px, max(0px, root.width - root.menu-w));
+        y: !root.overlay ? 0px
+            : root.edge == "top" ? root.anchor-y + root.anchor-h + Tokens.space-1
+            : root.edge == "bottom" ? root.anchor-y - root.menu-h - Tokens.space-1
+            : clamp(root.anchor-y, 0px, max(0px, root.height - root.menu-h));
+        width: root.menu-w;
+        height: root.menu-h;
+        background: Tokens.surface-2;
+        border-radius: Tokens.radius-2;
+        border-width: 1px;
+        border-color: Tokens.surface-3;
+        drop-shadow-offset-y: Tokens.shadow-offset-2;
+        drop-shadow-blur: Tokens.shadow-blur-2;
+        drop-shadow-color: Tokens.shadow-color-2;
+
+        // A click on the menu's own padding is not a click outside it.
+        TouchArea { }
+
+        for e[i] in root.entries: Rectangle {
+            x: Tokens.space-1;
+            y: Tokens.space-1 + i * root.row-height;
+            width: parent.width - 2 * Tokens.space-1;
+            height: root.row-height;
+            border-radius: Tokens.radius-1;
+            background: i == root.selected || item.has-hover ? Tokens.surface-3 : transparent;
+            Text {
+                x: Tokens.space-3;
+                width: parent.width - 2 * Tokens.space-3;
+                text: e;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-1;
+                font-family: Tokens.font-family;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            item := TouchArea {
+                clicked => { root.chosen(i); }
+            }
         }
     }
 }

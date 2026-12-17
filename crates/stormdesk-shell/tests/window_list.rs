@@ -1,0 +1,359 @@
+//! The window list on the panel, driven through the headless compositor with real pointer and
+//! keyboard input (#21, #22, #23): the right-click menu (WLIST-005) as an overlay that takes the
+//! keyboard and closes on a click outside (PANEL-008), a middle click starting a new instance
+//! (WLIST-004), dragging a button (WLIST-008), and the keyboard on the panel (PANEL-009).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use stormdesk_compositor::headless::Headless;
+use stormdesk_compositor::state::codes::{
+    BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_ENTER, KEY_ESC, KEY_LEFTALT, KEY_LEFTMETA, KEY_P, KEY_RIGHT,
+};
+use stormdesk_model::apps::AppIndex;
+use stormdesk_proto::PANEL_NAMESPACE;
+use stormdesk_proto::ipc::{
+    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame,
+};
+use stormdesk_proto::window_list::WindowListFile;
+use stormdesk_shell::ipc::Requests;
+use stormdesk_shell::layer::{self, CompositorSender, MENU_NAMESPACE};
+use stormdesk_shell::panel::{PanelOptions, Wiring};
+use wayland_client::Connection;
+
+const LIMIT: Duration = Duration::from_secs(20);
+const BTN_MIDDLE: u32 = 0x112;
+
+/// The panel on a 1920×1080 output: 40 px at the bottom, so its buttons are at y 1044–1076.
+/// The menu button takes 4–84; window-list button `i` starts at 88 + 124 i and is 120 wide.
+const BUTTON_Y: f64 = 1060.0;
+fn button_x(i: u32) -> f64 {
+    f64::from(88 + 124 * i + 60)
+}
+
+struct Shell {
+    comp: Headless,
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+    feed: CompositorSender,
+    requests: mpsc::Receiver<ShellToCompositor>,
+    time: u32,
+}
+
+impl Shell {
+    fn start(dir: &Path) -> Self {
+        let mut comp = Headless::new((1920, 1080)).unwrap();
+        let stream = comp.connect().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        // The compositor's end of the link is this test: it reads the panel's requests.
+        let (shell_end, test_end) = UnixStream::pair().unwrap();
+        let (req_tx, requests) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut r = test_end;
+            while let Ok(m) = read_frame::<_, ShellToCompositor>(&mut r) {
+                if req_tx.send(m).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut apps = AppIndex::new();
+        let launched = dir.join("launched");
+        apps.insert(
+            "org.example.A.desktop",
+            &format!(
+                "[Desktop Entry]\nType=Application\nName=App A\nExec=touch {}\n",
+                launched.display()
+            ),
+            None,
+        );
+        let file = dir.join("window-list.toml");
+        let (feed, from_compositor) = layer::compositor_channel();
+        let thread = {
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let conn = Connection::from_socket(stream).unwrap();
+                let wiring = Wiring {
+                    requests: Some(Requests::from_stream(shell_end)),
+                    apps,
+                    file: Some(file),
+                };
+                layer::run_wired(
+                    conn,
+                    PanelOptions::default(),
+                    wiring,
+                    None,
+                    Some(from_compositor),
+                    Some(stop),
+                )
+                .unwrap();
+            })
+        };
+        Self {
+            comp,
+            stop,
+            thread,
+            feed,
+            requests,
+            time: 0,
+        }
+    }
+
+    fn until(&mut self, what: &str, mut ok: impl FnMut(&mut Self) -> bool) {
+        let end = Instant::now() + LIMIT;
+        while !ok(self) {
+            assert!(Instant::now() < end, "never: {what}");
+            self.comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
+    }
+
+    fn settle(&mut self) {
+        self.comp
+            .run_until(Duration::from_millis(300), |_| false)
+            .unwrap();
+    }
+
+    fn tick(&mut self) -> u32 {
+        self.time += 1;
+        self.time
+    }
+
+    fn button(&mut self, p: (f64, f64), button: u32) {
+        let t = self.tick();
+        self.comp.state_mut().pointer_motion(p, t);
+        let t = self.tick();
+        self.comp.state_mut().pointer_button(button, true, t);
+        let t = self.tick();
+        self.comp.state_mut().pointer_button(button, false, t);
+        self.settle();
+    }
+
+    fn key(&mut self, code: u32) {
+        let t = self.tick();
+        self.comp.state_mut().key(code, true, t);
+        let t = self.tick();
+        self.comp.state_mut().key(code, false, t);
+        self.settle();
+    }
+
+    fn has_layer(&self, namespace: &str) -> bool {
+        self.comp
+            .state()
+            .layers()
+            .iter()
+            .any(|l| l.namespace == namespace && l.buffer.is_some())
+    }
+
+    fn request(&mut self) -> ShellToCompositor {
+        let end = Instant::now() + LIMIT;
+        loop {
+            if let Ok(r) = self.requests.try_recv() {
+                return r;
+            }
+            assert!(Instant::now() < end, "no request from the panel");
+            self.comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
+    }
+
+    fn no_request(&mut self) {
+        self.settle();
+        assert_eq!(self.requests.try_recv().ok(), None);
+    }
+
+    fn finish(self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let mut comp = self.comp;
+        while !self.thread.is_finished() {
+            comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
+        self.thread.join().unwrap();
+    }
+}
+
+fn window(id: u64, app: &str, title: &str) -> ShellWindow {
+    ShellWindow {
+        id: WindowId(id),
+        app_id: app.into(),
+        title: title.into(),
+        minimized: false,
+        urgent: false,
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sd-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Two apps on the panel, A and B, one window each, none focused.
+fn with_two_apps(dir: &Path) -> Shell {
+    let mut shell = Shell::start(dir);
+    shell
+        .feed
+        .send(CompositorToShell::Windows {
+            windows: vec![
+                window(1, "org.example.A", "A document"),
+                window(2, "org.example.B", "B document"),
+            ],
+            focused: None,
+        })
+        .unwrap();
+    shell.until("the panel", |s| s.has_layer(PANEL_NAMESPACE));
+    shell.settle();
+    shell
+}
+
+/// WLIST-005, PANEL-008: a right click opens the app's menu over the output; it has the
+/// keyboard, the arrows and Enter choose a window, and a click outside closes it.
+#[test]
+fn wlist_005_menu_by_pointer_and_keys() {
+    let dir = scratch("wl-menu");
+    let mut shell = with_two_apps(&dir);
+
+    shell.button((button_x(0), BUTTON_Y), BTN_RIGHT);
+    shell.until("the menu", |s| s.has_layer(MENU_NAMESPACE));
+    let menu = shell
+        .comp
+        .state()
+        .layers()
+        .into_iter()
+        .find(|l| l.namespace == MENU_NAMESPACE)
+        .unwrap();
+    assert_eq!(format!("{:?}", menu.layer), "Overlay");
+    assert_eq!((menu.geometry.w, menu.geometry.h), (1920, 1080));
+    shell.until("the menu has the keyboard", |s| {
+        s.comp.state().keyboard_layer().as_deref() == Some(MENU_NAMESPACE)
+    });
+    // The first entry is A's window.
+    shell.key(KEY_DOWN);
+    shell.key(KEY_ENTER);
+    assert_eq!(
+        shell.request(),
+        ShellToCompositor::ActivateWindow {
+            window: WindowId(1)
+        }
+    );
+    shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+
+    // Opened again and dismissed with a click far from it: nothing is asked of the compositor.
+    shell.button((button_x(1), BUTTON_Y), BTN_RIGHT);
+    shell.until("the menu again", |s| s.has_layer(MENU_NAMESPACE));
+    shell.button((1500.0, 200.0), BTN_LEFT);
+    shell.until("the menu closes on a click outside", |s| {
+        !s.has_layer(MENU_NAMESPACE)
+    });
+    shell.no_request();
+
+    // Esc closes it too.
+    shell.button((button_x(1), BUTTON_Y), BTN_RIGHT);
+    shell.until("the menu a third time", |s| {
+        s.has_layer(MENU_NAMESPACE)
+            && s.comp.state().keyboard_layer().as_deref() == Some(MENU_NAMESPACE)
+    });
+    shell.key(KEY_ESC);
+    shell.until("Esc closes the menu", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// WLIST-003 and WLIST-004: a click activates the app's window; a middle click starts a new
+/// instance from its desktop entry.
+#[test]
+fn wlist_003_004_click_and_middle_click() {
+    let dir = scratch("wl-click");
+    let mut shell = with_two_apps(&dir);
+    shell.button((button_x(1), BUTTON_Y), BTN_LEFT);
+    assert_eq!(
+        shell.request(),
+        ShellToCompositor::ActivateWindow {
+            window: WindowId(2)
+        }
+    );
+    shell.button((button_x(0), BUTTON_Y), BTN_MIDDLE);
+    let launched = dir.join("launched");
+    shell.until("the app starts", |_| launched.exists());
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// WLIST-008: dragging A's button one place right puts B first, and the order is kept.
+#[test]
+fn wlist_008_drag_reorders_and_keeps() {
+    let dir = scratch("wl-drag");
+    let mut shell = with_two_apps(&dir);
+    let t = shell.tick();
+    shell
+        .comp
+        .state_mut()
+        .pointer_motion((button_x(0), BUTTON_Y), t);
+    let t = shell.tick();
+    shell.comp.state_mut().pointer_button(BTN_LEFT, true, t);
+    for step in 1..=12 {
+        let t = shell.tick();
+        let x = button_x(0) + 124.0 * f64::from(step) / 12.0;
+        shell.comp.state_mut().pointer_motion((x, BUTTON_Y), t);
+        shell.comp.dispatch(Duration::from_millis(10)).unwrap();
+    }
+    let t = shell.tick();
+    shell.comp.state_mut().pointer_button(BTN_LEFT, false, t);
+    let file = dir.join("window-list.toml");
+    shell.until("the order is saved", |_| {
+        std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| WindowListFile::parse(&t).ok())
+            .is_some_and(|f| f.order == ["org.example.B", "org.example.A"])
+    });
+    // A drag is not a click.
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// PANEL-009: Super+Alt+P gives the panel the keyboard; the arrows move along its items, Enter
+/// activates one, Esc gives the keyboard back.
+#[test]
+fn panel_009_keyboard_navigation() {
+    let dir = scratch("wl-keys");
+    let mut shell = with_two_apps(&dir);
+    let t = shell.tick();
+    shell.comp.state_mut().pointer_motion((960.0, 500.0), t);
+    for (code, pressed) in [
+        (KEY_LEFTMETA, true),
+        (KEY_LEFTALT, true),
+        (KEY_P, true),
+        (KEY_P, false),
+        (KEY_LEFTALT, false),
+        (KEY_LEFTMETA, false),
+    ] {
+        let t = shell.tick();
+        shell.comp.state_mut().key(code, pressed, t);
+    }
+    shell.until("the panel has the keyboard", |s| {
+        s.comp.state().keyboard_layer().as_deref() == Some(PANEL_NAMESPACE)
+    });
+    shell.settle();
+    // From the menu button: right to A, right to B, Enter.
+    shell.key(KEY_RIGHT);
+    shell.key(KEY_RIGHT);
+    shell.key(KEY_ENTER);
+    assert_eq!(
+        shell.request(),
+        ShellToCompositor::ActivateWindow {
+            window: WindowId(2)
+        }
+    );
+    shell.key(KEY_ESC);
+    shell.until("the panel gives the keyboard back", |s| {
+        s.comp.state().keyboard_layer().is_none()
+    });
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

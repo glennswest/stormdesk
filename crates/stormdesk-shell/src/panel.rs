@@ -1,59 +1,444 @@
 //! The panel (PANEL-001..003) and its window list (WLIST), wired to `stormdesk-model`.
 //!
 //! Independent of how the panel reaches the screen: a layer-shell surface (`crate::layer`) or a
-//! regular window.
+//! regular window. Every panel of the shell (one per output, PANEL-010) shows one window list,
+//! [`Shared`]: the compositor's windows as its feed gives them, with the pins and the order the
+//! user chose, which persist in the window-list file (`stormdesk_proto::window_list`).
+//!
+//! What the buttons do:
+//! - a click: WLIST-003 (focus, minimize, or a menu of the app's windows), or starts a pinned app
+//!   with no window;
+//! - a middle click: a new instance (WLIST-004);
+//! - a right click: the app's menu (WLIST-005): its windows, a new window, pin or unpin, close
+//!   all;
+//! - a drag: moves the button (WLIST-008).
+//!
+//! Menus are shown by the panel's host ([`Shared::take_menu`]): an overlay surface on
+//! layer-shell, a window of its own otherwise.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use slint::{ComponentHandle, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel};
-use stormdesk_model::windows::{ClickAction, Window, WindowList};
-use stormdesk_proto::ipc::{WindowId, WorkspaceId};
+use slint::{
+    ComponentHandle, Model as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
+};
+use stormdesk_model::apps::AppIndex;
+use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
+use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
+use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, WindowId, WorkspaceId};
+use stormdesk_proto::window_list::WindowListFile;
+use tracing::{debug, info, warn};
 
+use crate::ipc::Requests;
 use crate::settings::ShellSettings;
-use crate::ui::{GroupItem, Panel};
+use crate::ui::{GroupItem, GroupMenu, Panel};
 
 /// How the panel starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PanelOptions {
-    /// Show sample windows in the window list. Real windows arrive with foreign-toplevel (#14).
+    /// Show sample windows in the window list, for running the shell with no compositor link.
     pub demo: bool,
     /// The settings to start with; settingsd's values replace them as they arrive.
     pub settings: ShellSettings,
 }
 
-/// The window list's state, shared with the panel's callbacks.
-struct WindowListState {
-    list: RefCell<WindowList>,
-    focused: Cell<Option<WindowId>>,
-    all_workspaces: Cell<bool>,
-    items: Rc<VecModel<GroupItem>>,
+/// What the window list is connected to.
+#[derive(Debug, Default)]
+pub struct Wiring {
+    /// The compositor link the window list's requests go on. Without one (the shell run alone),
+    /// the list acts on its own windows only.
+    pub requests: Option<Requests>,
+    /// The desktop entries app-ids resolve to (WLIST-010).
+    pub apps: AppIndex,
+    /// The window-list file the pins and the order are kept in (WLIST-002, WLIST-008).
+    pub file: Option<PathBuf>,
 }
 
-impl WindowListState {
-    fn refresh(&self) {
-        self.items.set_vec(to_items(
-            &self.list.borrow(),
-            self.focused.get(),
-            self.all_workspaces.get(),
-        ));
+/// The window-list file in the configuration directory the environment names.
+pub fn window_list_file() -> Option<PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(stormdesk_proto::window_list::user_file(&config))
+}
+
+/// A menu a panel asks its host to show: which panel, the button's place in it (x, y, width,
+/// height, logical px) and the entries, top to bottom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuRequest {
+    pub panel: u32,
+    pub anchor: (f32, f32, f32, f32),
+    pub entries: Vec<String>,
+}
+
+/// What a menu entry does.
+#[derive(Debug, Clone, PartialEq)]
+enum Choice {
+    Activate(WindowId),
+    Launch(String),
+    Pin(String),
+    Unpin(String),
+    Close(Vec<WindowId>),
+}
+
+/// The window list every panel of the shell shows.
+pub struct Shared {
+    list: RefCell<WindowList>,
+    all_workspaces: Cell<bool>,
+    items: Rc<VecModel<GroupItem>>,
+    wiring: Wiring,
+    /// The menu waiting for its host, and what the entries of the open menu do.
+    pending_menu: RefCell<Option<MenuRequest>>,
+    choices: RefCell<Vec<Choice>>,
+    /// A panel that gave the keyboard back (PANEL-009), for its host.
+    released: Cell<Option<u32>>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("wiring", &self.wiring)
+            .finish_non_exhaustive()
     }
 }
 
-/// A running panel: the Slint component, its window list and the timer that keeps its clock
-/// current.
+impl Shared {
+    /// The window list for `opts`, with the pins and order the window-list file holds.
+    pub fn new(opts: PanelOptions, wiring: Wiring) -> Rc<Self> {
+        let mut list = if opts.demo {
+            demo_list()
+        } else {
+            WindowList::default()
+        };
+        if let Some(saved) = wiring.file.as_deref().and_then(read_file) {
+            list.set_pinned(saved.pinned);
+            list.set_order(saved.order);
+        }
+        let shared = Rc::new(Self {
+            list: RefCell::new(list),
+            all_workspaces: Cell::new(opts.settings.all_workspaces),
+            items: Rc::new(VecModel::default()),
+            wiring,
+            pending_menu: RefCell::new(None),
+            choices: RefCell::new(Vec::new()),
+            released: Cell::new(None),
+        });
+        shared.refresh();
+        shared
+    }
+
+    /// The buttons, as the panels show them.
+    pub fn items(&self) -> Vec<GroupItem> {
+        self.items.iter().collect()
+    }
+
+    fn set_all_workspaces(&self, all: bool) {
+        if self.all_workspaces.replace(all) != all {
+            self.refresh();
+        }
+    }
+
+    /// Take a message from the compositor: the window feed replaces the list's windows.
+    pub fn apply(&self, msg: CompositorToShell) {
+        if let CompositorToShell::Windows { windows, focused } = msg {
+            let windows = windows
+                .into_iter()
+                .map(|w| Window {
+                    id: w.id,
+                    app_id: w.app_id,
+                    title: w.title,
+                    // Workspaces arrive with #31; until then every window is on the first.
+                    workspace: WorkspaceId(0),
+                    minimized: w.minimized,
+                    urgent: w.urgent,
+                })
+                .collect();
+            self.list.borrow_mut().sync(windows, focused);
+            self.refresh();
+        }
+    }
+
+    fn refresh(&self) {
+        self.items.set_vec(to_items(
+            &self.list.borrow(),
+            &self.wiring.apps,
+            self.all_workspaces.get(),
+        ));
+    }
+
+    fn send(&self, msg: ShellToCompositor) -> bool {
+        match &self.wiring.requests {
+            Some(r) => {
+                r.send(&msg);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn activate(&self, id: WindowId) {
+        if !self.send(ShellToCompositor::ActivateWindow { window: id }) {
+            self.list.borrow_mut().focus(id);
+            self.refresh();
+        }
+    }
+
+    fn minimize(&self, id: WindowId) {
+        if !self.send(ShellToCompositor::MinimizeWindow { window: id }) {
+            self.list.borrow_mut().minimize(id);
+            self.refresh();
+        }
+    }
+
+    fn close(&self, ids: &[WindowId]) {
+        for id in ids {
+            if !self.send(ShellToCompositor::CloseWindow { window: *id }) {
+                self.list.borrow_mut().remove(*id);
+            }
+        }
+        self.refresh();
+    }
+
+    /// The command that starts `app_id`, from its desktop entry.
+    fn command(&self, app_id: &str) -> Option<Vec<String>> {
+        self.wiring.apps.resolve(app_id, "").command
+    }
+
+    /// WLIST-004: start a new instance of `app_id`.
+    fn launch(&self, app_id: &str) {
+        let Some(cmd) = self.command(app_id) else {
+            warn!(app_id, "no desktop entry with a command for this app");
+            return;
+        };
+        let Some((program, args)) = cmd.split_first() else {
+            return;
+        };
+        let child = Command::new(program)
+            .args(args)
+            .env_remove(COMPOSITOR_SOCKET_ENV)
+            .stdin(Stdio::null())
+            .spawn();
+        match child {
+            Ok(mut child) => {
+                info!(app_id, pid = child.id(), "launched");
+                // Reap it when it exits.
+                let _ = std::thread::Builder::new()
+                    .name("launched".into())
+                    .spawn(move || child.wait());
+            }
+            Err(e) => warn!(%e, app_id, ?cmd, "launching"),
+        }
+    }
+
+    /// Keep the pins and the order (WLIST-002, WLIST-008).
+    fn save(&self) {
+        let Some(path) = &self.wiring.file else {
+            return;
+        };
+        let list = self.list.borrow();
+        let file = WindowListFile {
+            pinned: list.pinned().to_vec(),
+            order: list.order(),
+        };
+        if let Err(e) = write_file(path, &file) {
+            warn!(%e, path = %path.display(), "saving the window list");
+        }
+    }
+
+    fn with_group<T>(
+        &self,
+        app_id: &str,
+        f: impl FnOnce(&WindowList, &stormdesk_model::windows::Group<'_>) -> T,
+    ) -> Option<T> {
+        let list = self.list.borrow();
+        let groups = list.groups(WorkspaceId(0), self.all_workspaces.get());
+        let group = groups.iter().find(|g| g.app_id == app_id)?;
+        Some(f(&list, group))
+    }
+
+    /// WLIST-003: a click on `app_id`'s button, at `anchor` in panel `panel`.
+    pub fn click(&self, panel: u32, app_id: &str, anchor: (f32, f32, f32, f32)) {
+        let action = self.with_group(app_id, |list, g| list.click(g));
+        debug!(?action, "window list click");
+        match action {
+            Some(ClickAction::Focus(id)) => self.activate(id),
+            Some(ClickAction::Minimize(id)) => self.minimize(id),
+            Some(ClickAction::Launch(app)) => self.launch(&app),
+            Some(ClickAction::ShowPicker(ids)) => {
+                let titles: Vec<(WindowId, String)> = {
+                    let list = self.list.borrow();
+                    let groups = list.groups(WorkspaceId(0), true);
+                    ids.iter()
+                        .map(|id| {
+                            let title = groups
+                                .iter()
+                                .flat_map(|g| g.windows.iter())
+                                .find(|w| w.id == *id)
+                                .map(|w| w.title.clone())
+                                .unwrap_or_default();
+                            (*id, title)
+                        })
+                        .collect()
+                };
+                let (entries, choices) = titles
+                    .into_iter()
+                    .map(|(id, title)| (self.title_or_name(app_id, title), Choice::Activate(id)))
+                    .unzip();
+                self.open_menu(panel, anchor, entries, choices);
+            }
+            None => {}
+        }
+    }
+
+    /// WLIST-004: a middle click on `app_id`'s button.
+    pub fn middle_click(&self, app_id: &str) {
+        if let Some(ClickAction::Launch(app)) = self.with_group(app_id, |l, g| l.middle_click(g)) {
+            self.launch(&app);
+        }
+    }
+
+    /// WLIST-005: the right-click menu of `app_id`'s button.
+    pub fn menu(&self, panel: u32, app_id: &str, anchor: (f32, f32, f32, f32)) {
+        let launchable = self.command(app_id).is_some();
+        let Some(items) = self.with_group(app_id, |l, g| l.menu(g, launchable)) else {
+            return;
+        };
+        let (entries, choices) = items
+            .into_iter()
+            .map(|item| match item {
+                MenuItem::Window { id, title } => {
+                    (self.title_or_name(app_id, title), Choice::Activate(id))
+                }
+                MenuItem::NewWindow => ("New window".into(), Choice::Launch(app_id.into())),
+                MenuItem::Pin => ("Pin to panel".into(), Choice::Pin(app_id.into())),
+                MenuItem::Unpin => ("Unpin from panel".into(), Choice::Unpin(app_id.into())),
+                MenuItem::CloseAll(ids) => {
+                    let label = if ids.len() == 1 {
+                        "Close window"
+                    } else {
+                        "Close all windows"
+                    };
+                    (label.into(), Choice::Close(ids))
+                }
+            })
+            .unzip();
+        self.open_menu(panel, anchor, entries, choices);
+    }
+
+    fn title_or_name(&self, app_id: &str, title: String) -> String {
+        if title.is_empty() {
+            self.wiring.apps.resolve(app_id, "").name
+        } else {
+            title
+        }
+    }
+
+    fn open_menu(
+        &self,
+        panel: u32,
+        anchor: (f32, f32, f32, f32),
+        entries: Vec<String>,
+        choices: Vec<Choice>,
+    ) {
+        *self.choices.borrow_mut() = choices;
+        *self.pending_menu.borrow_mut() = Some(MenuRequest {
+            panel,
+            anchor,
+            entries,
+        });
+    }
+
+    /// The menu a panel asked for, for its host to show.
+    pub fn take_menu(&self) -> Option<MenuRequest> {
+        self.pending_menu.borrow_mut().take()
+    }
+
+    /// Entry `index` of the open menu was chosen.
+    pub fn choose(&self, index: usize) {
+        let choice = self.choices.borrow_mut().drain(..).nth(index);
+        debug!(?choice, "menu entry chosen");
+        match choice {
+            Some(Choice::Activate(id)) => self.activate(id),
+            Some(Choice::Launch(app)) => self.launch(&app),
+            Some(Choice::Pin(app)) => {
+                self.list.borrow_mut().pin(&app);
+                self.refresh();
+                self.save();
+            }
+            Some(Choice::Unpin(app)) => {
+                self.list.borrow_mut().unpin(&app);
+                self.refresh();
+                self.save();
+            }
+            Some(Choice::Close(ids)) => self.close(&ids),
+            None => {}
+        }
+    }
+
+    /// The open menu closed with nothing chosen.
+    pub fn dismiss(&self) {
+        self.choices.borrow_mut().clear();
+    }
+
+    /// WLIST-008: `app_id`'s button was dragged to place `index`.
+    pub fn moved(&self, app_id: &str, index: usize) {
+        self.list
+            .borrow_mut()
+            .move_to(app_id, index, WorkspaceId(0), self.all_workspaces.get());
+        self.refresh();
+        self.save();
+    }
+
+    /// The panel that gave the keyboard back (PANEL-009), for its host to let go of it.
+    pub fn take_released(&self) -> Option<u32> {
+        self.released.take()
+    }
+}
+
+fn read_file(path: &std::path::Path) -> Option<WindowListFile> {
+    let text = std::fs::read_to_string(path).ok()?;
+    match WindowListFile::parse(&text) {
+        Ok(f) => Some(f),
+        Err(e) => {
+            warn!(%e, path = %path.display(), "ignoring the window-list file");
+            None
+        }
+    }
+}
+
+/// Write the file whole: a new file renamed over the old one.
+fn write_file(path: &std::path::Path, file: &WindowListFile) -> std::io::Result<()> {
+    let text = file.to_text().map_err(std::io::Error::other)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.new");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// A running panel: the Slint component, the window list it shows and the timer that keeps its
+/// clock current.
 pub struct PanelHandle {
     panel: Panel,
-    windows: Rc<WindowListState>,
+    id: u32,
+    shared: Rc<Shared>,
     _clock: Timer,
-    settings: Option<Timer>,
+    timers: Vec<Timer>,
+    /// The menu shown as a window of its own (the regular-window path).
+    menu_window: Rc<RefCell<Option<GroupMenu>>>,
 }
 
 impl std::fmt::Debug for PanelHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PanelHandle").finish_non_exhaustive()
+        f.debug_struct("PanelHandle")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
     }
 }
 
@@ -61,6 +446,11 @@ impl PanelHandle {
     /// The Slint window the panel draws into.
     pub fn window(&self) -> &slint::Window {
         self.panel.window()
+    }
+
+    /// The Slint component, for its host to drive.
+    pub fn component(&self) -> &Panel {
+        &self.panel
     }
 
     /// Show the panel and run Slint's own event loop (the regular-window path).
@@ -77,34 +467,115 @@ impl PanelHandle {
     /// for a left or right edge (PANEL-006). Where the surface sits is the layer surface's
     /// business (`crate::layer`).
     pub fn apply(&self, settings: &ShellSettings) {
-        apply(&self.panel, &self.windows, settings);
+        apply(&self.panel, &self.shared, settings);
+    }
+
+    /// PANEL-009: the panel has the keyboard, or no longer has it.
+    pub fn set_keyboard(&self, active: bool) {
+        if active && !self.panel.get_keyboard_active() {
+            // Start on the focused window's button, else on the menu button.
+            let at = self
+                .shared
+                .items()
+                .iter()
+                .position(|g| g.focused)
+                .map_or(0, |i| i + 1);
+            self.panel.set_focus_index(i32::try_from(at).unwrap_or(0));
+        }
+        self.panel.set_keyboard_active(active);
+        if active {
+            self.panel.invoke_take_keyboard();
+        }
     }
 
     /// Apply the settings that arrive on `rx` while Slint's own event loop runs the panel (the
     /// regular-window path; the layer-shell path has its own loop).
     pub fn follow_settings(&mut self, rx: Receiver<ShellSettings>) {
         let panel = self.panel.clone_strong();
-        let windows = self.windows.clone();
+        let shared = self.shared.clone();
         let timer = Timer::default();
-        timer.start(TimerMode::Repeated, SETTINGS_POLL, move || {
+        timer.start(TimerMode::Repeated, POLL, move || {
             while let Ok(s) = rx.try_recv() {
-                apply(&panel, &windows, &s);
+                apply(&panel, &shared, &s);
             }
         });
-        self.settings = Some(timer);
+        self.timers.push(timer);
+    }
+
+    /// Take the compositor's messages that arrive on `rx`, and show the window list's menus as
+    /// windows of their own, while Slint's own event loop runs the panel (the regular-window
+    /// path).
+    pub fn follow_compositor(&mut self, rx: Receiver<CompositorToShell>) {
+        let shared = self.shared.clone();
+        let menu_window = self.menu_window.clone();
+        let dark = self.panel.get_dark();
+        let timer = Timer::default();
+        timer.start(TimerMode::Repeated, POLL, move || {
+            while let Ok(m) = rx.try_recv() {
+                shared.apply(m);
+            }
+            if let Some(req) = shared.take_menu()
+                && let Err(e) = show_menu_window(&shared, &menu_window, &req, dark)
+            {
+                warn!(%e, "no window for the menu");
+                shared.dismiss();
+            }
+        });
+        self.timers.push(timer);
     }
 }
 
-/// How often the regular-window panel looks for new settings.
-const SETTINGS_POLL: Duration = Duration::from_millis(200);
+/// The regular-window path's menu: a window that is the menu, closed by a choice or Esc.
+fn show_menu_window(
+    shared: &Rc<Shared>,
+    slot: &Rc<RefCell<Option<GroupMenu>>>,
+    req: &MenuRequest,
+    dark: bool,
+) -> Result<(), PlatformError> {
+    if let Some(old) = slot.borrow_mut().take() {
+        let _ = old.hide();
+    }
+    let menu = GroupMenu::new()?;
+    menu.set_dark(dark);
+    menu.set_overlay(false);
+    menu.set_entries(entries_model(&req.entries));
+    let (s, w) = (shared.clone(), slot.clone());
+    menu.on_chosen(move |i| {
+        if let Some(m) = w.borrow_mut().take() {
+            let _ = m.hide();
+        }
+        s.choose(usize::try_from(i).unwrap_or(usize::MAX));
+    });
+    let (s, w) = (shared.clone(), slot.clone());
+    menu.on_dismissed(move || {
+        if let Some(m) = w.borrow_mut().take() {
+            let _ = m.hide();
+        }
+        s.dismiss();
+    });
+    menu.show()?;
+    *slot.borrow_mut() = Some(menu);
+    Ok(())
+}
 
-fn apply(panel: &Panel, windows: &WindowListState, settings: &ShellSettings) {
+/// A menu's entries as the model Slint shows.
+pub fn entries_model(entries: &[String]) -> ModelRc<SharedString> {
+    ModelRc::from(Rc::new(VecModel::from(
+        entries
+            .iter()
+            .map(|e| SharedString::from(e.as_str()))
+            .collect::<Vec<_>>(),
+    )))
+}
+
+/// How often the regular-window panel looks for new settings and compositor messages.
+const POLL: Duration = Duration::from_millis(100);
+
+fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
-    if windows.all_workspaces.replace(settings.all_workspaces) != settings.all_workspaces {
-        windows.refresh();
-    }
+    shared.set_all_workspaces(settings.all_workspaces);
 }
 
 fn clock_text() -> SharedString {
@@ -141,67 +612,56 @@ fn demo_list() -> WindowList {
     wl
 }
 
-/// The label a group shows. Desktop-entry names replace this with WLIST-010 (#20).
-fn label_for(app_id: &str) -> String {
-    app_id.rsplit('.').next().unwrap_or(app_id).to_string()
-}
-
-fn to_items(wl: &WindowList, focused: Option<WindowId>, all_workspaces: bool) -> Vec<GroupItem> {
+/// The buttons for the list: WLIST-010 names from the desktop entries, or the most recent
+/// window's title for an app without one.
+fn to_items(wl: &WindowList, apps: &AppIndex, all_workspaces: bool) -> Vec<GroupItem> {
+    let focused = wl.focused();
     wl.groups(WorkspaceId(0), all_workspaces)
         .iter()
-        .map(|g| GroupItem {
-            app_id: g.app_id.into(),
-            label: label_for(g.app_id).into(),
-            count: i32::try_from(g.windows.len()).unwrap_or(i32::MAX),
-            focused: g.windows.iter().any(|w| Some(w.id) == focused),
-            urgent: g.urgent,
-            pinned: g.pinned,
+        .map(|g| {
+            let title = g.windows.first().map_or("", |w| w.title.as_str());
+            GroupItem {
+                app_id: g.app_id.into(),
+                label: apps.resolve(g.app_id, title).name.into(),
+                count: i32::try_from(g.windows.len()).unwrap_or(i32::MAX),
+                focused: g.windows.iter().any(|w| Some(w.id) == focused),
+                urgent: g.urgent,
+                pinned: g.pinned,
+                running: g.running(),
+            }
         })
         .collect()
 }
 
-/// Create the panel on the current thread's Slint platform.
-pub fn build(opts: PanelOptions) -> Result<PanelHandle, PlatformError> {
+fn anchor(x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    (x, y, w, h)
+}
+
+/// Create panel `id` on the current thread's Slint platform, showing `shared`'s window list.
+pub fn build(
+    opts: PanelOptions,
+    shared: Rc<Shared>,
+    id: u32,
+) -> Result<PanelHandle, PlatformError> {
     let panel = Panel::new()?;
     panel.set_clock(clock_text());
+    panel.set_groups(ModelRc::from(shared.items.clone()));
 
-    let windows = Rc::new(WindowListState {
-        list: RefCell::new(if opts.demo {
-            demo_list()
-        } else {
-            WindowList::default()
-        }),
-        focused: Cell::new(opts.demo.then_some(WindowId(3))),
-        all_workspaces: Cell::new(opts.settings.all_workspaces),
-        items: Rc::new(VecModel::default()),
+    let s = shared.clone();
+    panel.on_group_clicked(move |app_id, x, y, w, h| s.click(id, &app_id, anchor(x, y, w, h)));
+    let s = shared.clone();
+    panel.on_group_middle_clicked(move |app_id| s.middle_click(&app_id));
+    let s = shared.clone();
+    panel.on_group_menu(move |app_id, x, y, w, h| s.menu(id, &app_id, anchor(x, y, w, h)));
+    let s = shared.clone();
+    panel.on_group_moved(move |app_id, index| {
+        s.moved(&app_id, usize::try_from(index).unwrap_or(0));
     });
-    windows.refresh();
-    panel.set_groups(ModelRc::from(windows.items.clone()));
-
-    let state = windows.clone();
-    panel.on_group_clicked(move |app_id| {
-        let action = {
-            let wl = state.list.borrow();
-            let groups = wl.groups(WorkspaceId(0), state.all_workspaces.get());
-            groups
-                .iter()
-                .find(|g| g.app_id == app_id.as_str())
-                .map(|g| wl.click(g))
-        };
-        tracing::info!(?action, "window list click");
-        match action {
-            Some(ClickAction::Focus(id)) => {
-                state.list.borrow_mut().focus(id);
-                state.focused.set(Some(id));
-            }
-            Some(ClickAction::Minimize(_)) => state.focused.set(None),
-            _ => {}
-        }
-        state.refresh();
-    });
-    panel.on_menu_clicked(|| tracing::info!("menu button activated"));
-    panel.on_clock_clicked(|| tracing::info!("clock activated"));
-    panel.on_group_middle_clicked(|app| tracing::info!(%app, "group middle-clicked"));
+    let s = shared.clone();
+    panel.on_keyboard_done(move || s.released.set(Some(id)));
+    // The application menu arrives with #28, the calendar with #17.
+    panel.on_menu_clicked(|| debug!("menu button activated"));
+    panel.on_clock_clicked(|| debug!("clock activated"));
 
     // PANEL-003: tick every second; the text changes on the minute boundary.
     let weak = panel.as_weak();
@@ -214,9 +674,11 @@ pub fn build(opts: PanelOptions) -> Result<PanelHandle, PlatformError> {
 
     let handle = PanelHandle {
         panel,
-        windows,
+        id,
+        shared,
         _clock: clock,
-        settings: None,
+        timers: Vec::new(),
+        menu_window: Rc::new(RefCell::new(None)),
     };
     handle.apply(&opts.settings);
     Ok(handle)
@@ -224,21 +686,178 @@ pub fn build(opts: PanelOptions) -> Result<PanelHandle, PlatformError> {
 
 #[cfg(test)]
 mod tests {
+    use stormdesk_proto::ipc::ShellWindow;
+
     use super::*;
 
-    fn labels(all_workspaces: bool) -> Vec<String> {
-        to_items(&demo_list(), None, all_workspaces)
+    fn apps(shared: &Shared, all_workspaces: bool) -> Vec<String> {
+        to_items(&shared.list.borrow(), &shared.wiring.apps, all_workspaces)
             .iter()
-            .map(|g| g.label.to_string())
+            .map(|g| g.app_id.to_string())
             .collect()
+    }
+
+    fn demo() -> Rc<Shared> {
+        Shared::new(
+            PanelOptions {
+                demo: true,
+                ..PanelOptions::default()
+            },
+            Wiring::default(),
+        )
     }
 
     /// window-list.all-workspaces (#56): the window on another workspace shows only with it on.
     #[test]
     fn all_workspaces_setting_widens_the_list() {
-        let (here, all) = (labels(false), labels(true));
-        assert!(!here.iter().any(|l| l == "Music"), "{here:?}");
-        assert!(all.iter().any(|l| l == "Music"), "{all:?}");
+        let shared = demo();
+        let (here, all) = (apps(&shared, false), apps(&shared, true));
+        assert!(!here.iter().any(|l| l == "org.stormdesk.Music"), "{here:?}");
+        assert!(all.iter().any(|l| l == "org.stormdesk.Music"), "{all:?}");
         assert_eq!(all.len(), here.len() + 1);
+    }
+
+    /// WLIST-010: an entry's name labels the button; an unknown app shows its window's title.
+    #[test]
+    fn labels_come_from_desktop_entries() {
+        let mut index = AppIndex::new();
+        index.insert(
+            "org.stormdesk.Editor.desktop",
+            "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=editor\n",
+            None,
+        );
+        let shared = Shared::new(
+            PanelOptions {
+                demo: true,
+                ..PanelOptions::default()
+            },
+            Wiring {
+                apps: index,
+                ..Wiring::default()
+            },
+        );
+        let labels: Vec<String> = shared.items().iter().map(|g| g.label.to_string()).collect();
+        assert!(labels.contains(&"Text Editor".to_string()), "{labels:?}");
+        assert!(
+            labels.contains(&"Terminal — build".to_string()),
+            "{labels:?}"
+        );
+    }
+
+    /// The compositor's feed replaces the list's windows (#21).
+    #[test]
+    fn the_feed_replaces_the_windows() {
+        let shared = Shared::new(PanelOptions::default(), Wiring::default());
+        assert!(shared.items().is_empty());
+        let w = |id, app: &str, urgent| ShellWindow {
+            id: WindowId(id),
+            app_id: app.into(),
+            title: format!("{app} {id}"),
+            minimized: false,
+            urgent,
+        };
+        shared.apply(CompositorToShell::Windows {
+            windows: vec![w(1, "term", false), w(2, "chat", true)],
+            focused: Some(WindowId(1)),
+        });
+        let items = shared.items();
+        assert_eq!(items.len(), 2);
+        assert!(items[0].focused && items[0].running);
+        assert!(items[1].urgent, "WLIST-006");
+        shared.apply(CompositorToShell::Windows {
+            windows: vec![w(2, "chat", false)],
+            focused: Some(WindowId(2)),
+        });
+        let items = shared.items();
+        assert_eq!(items.len(), 1);
+        assert!(!items[0].urgent);
+    }
+
+    /// WLIST-005: the right-click menu's entries do what they say; pins persist (WLIST-002).
+    #[test]
+    fn menu_entries_and_pins_persist() {
+        let dir = std::env::temp_dir().join(format!("sd-wl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("stormdesk/window-list.toml");
+        let mut index = AppIndex::new();
+        index.insert(
+            "term.desktop",
+            "[Desktop Entry]\nType=Application\nName=Terminal\nExec=true\n",
+            None,
+        );
+        let shared = Shared::new(
+            PanelOptions::default(),
+            Wiring {
+                apps: index.clone(),
+                file: Some(file.clone()),
+                ..Wiring::default()
+            },
+        );
+        shared.apply(CompositorToShell::Windows {
+            windows: vec![ShellWindow {
+                id: WindowId(1),
+                app_id: "term".into(),
+                title: "shell".into(),
+                minimized: false,
+                urgent: false,
+            }],
+            focused: None,
+        });
+        shared.menu(1, "term", (10.0, 4.0, 120.0, 32.0));
+        let req = shared.take_menu().unwrap();
+        assert_eq!(req.panel, 1);
+        assert_eq!(req.anchor, (10.0, 4.0, 120.0, 32.0));
+        assert_eq!(
+            req.entries,
+            ["shell", "New window", "Pin to panel", "Close window"]
+        );
+        shared.choose(2);
+        assert!(shared.items()[0].pinned);
+        assert!(file.exists());
+
+        // Without a compositor link, "close" acts on the list itself; the pinned button stays.
+        shared.menu(1, "term", (0.0, 0.0, 0.0, 0.0));
+        shared.take_menu().unwrap();
+        shared.choose(3);
+        let items = shared.items();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].pinned && !items[0].running);
+
+        // A new window list reads the pin back.
+        let again = Shared::new(
+            PanelOptions::default(),
+            Wiring {
+                apps: index,
+                file: Some(file),
+                ..Wiring::default()
+            },
+        );
+        assert_eq!(again.items()[0].app_id, "term");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// WLIST-003-b: a click on a group of several windows, one focused, lists them most recent
+    /// first; choosing one activates it.
+    #[test]
+    fn wlist_003_b_picker() {
+        let shared = demo();
+        // Focus a terminal so its group is the focused one.
+        shared.list.borrow_mut().focus(WindowId(1));
+        shared.click(2, "org.stormdesk.Terminal", (0.0, 0.0, 1.0, 1.0));
+        let req = shared.take_menu().unwrap();
+        assert_eq!(req.entries, ["Terminal", "Terminal — build"]);
+        shared.choose(1);
+        assert_eq!(shared.list.borrow().focused(), Some(WindowId(2)));
+    }
+
+    /// WLIST-008: a drop moves the button and the order is saved.
+    #[test]
+    fn drop_moves_the_button() {
+        let shared = demo();
+        let before = apps(&shared, false);
+        assert_eq!(before[0], "org.stormdesk.Files");
+        shared.moved("org.stormdesk.Files", 2);
+        let after = apps(&shared, false);
+        assert_eq!(after[2], "org.stormdesk.Files", "{after:?}");
     }
 }

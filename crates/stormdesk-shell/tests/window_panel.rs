@@ -24,11 +24,12 @@ fn window_panel_on_the_platform() {
         quit_tx
             .send(stormdesk_platform::install(conn, APP_ID).unwrap())
             .unwrap();
-        let panel = panel::build(PanelOptions {
+        let opts = PanelOptions {
             demo: true,
             ..PanelOptions::default()
-        })
-        .unwrap();
+        };
+        let shared = panel::Shared::new(opts, panel::Wiring::default());
+        let panel = panel::build(opts, shared, 1).unwrap();
         panel.run().unwrap();
     });
     let end = Instant::now() + LIMIT;

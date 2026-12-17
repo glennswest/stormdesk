@@ -97,7 +97,7 @@ fn text_for(sym: Keysym, typed: Option<char>) -> Option<SharedString> {
 }
 
 /// A keyboard: its keymap and the modifiers and layout group the compositor says are active.
-pub(crate) struct Keyboard {
+pub struct Keyboard {
     table: LookupTable,
     components: Components,
 }
@@ -113,7 +113,7 @@ impl std::fmt::Debug for Keyboard {
 impl Keyboard {
     /// Read the keymap text a `wl_keyboard.keymap` event carries (XKB text, NUL-terminated).
     /// The compositor sends it complete, so nothing is looked up on disk.
-    pub(crate) fn from_keymap(text: &[u8]) -> Result<Self, KeymapError> {
+    pub fn from_keymap(text: &[u8]) -> Result<Self, KeymapError> {
         let text = text.split(|b| *b == 0).next().unwrap_or(text);
         let mut builder = Context::builder();
         builder.enable_default_includes(false);
@@ -130,7 +130,7 @@ impl Keyboard {
     }
 
     /// Apply a `wl_keyboard.modifiers` event.
-    pub(crate) fn set_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
+    pub fn set_modifiers(&mut self, depressed: u32, latched: u32, locked: u32, group: u32) {
         self.components.mods_pressed = ModifierMask(depressed);
         self.components.mods_latched = ModifierMask(latched);
         self.components.mods_locked = ModifierMask(locked);
@@ -140,7 +140,7 @@ impl Keyboard {
 
     /// The text Slint takes for the key with Linux input code `code`, under the modifiers now
     /// active; `None` for a key that is neither text nor a key Slint knows.
-    pub(crate) fn text(&self, code: u32) -> Option<SharedString> {
+    pub fn text(&self, code: u32) -> Option<SharedString> {
         let lookup = self
             .table
             .lookup(
@@ -156,7 +156,7 @@ impl Keyboard {
     }
 
     /// Whether holding the key repeats it.
-    pub(crate) fn repeats(&self, code: u32) -> bool {
+    pub fn repeats(&self, code: u32) -> bool {
         self.table.repeats(Keycode::from_evdev(code))
     }
 }
