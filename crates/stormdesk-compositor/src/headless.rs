@@ -84,8 +84,21 @@ pub struct Compositor {
     pub peers: Peers,
     /// Connections accepted on the private socket, waiting to be watched by the event loop.
     accepted: Vec<(i32, UnixStream)>,
+    /// Shells that completed the handshake: they get the window list's feed.
+    links: Vec<ipc::Link>,
     /// The running shell process, if the compositor launched one.
     shell_pid: Option<u32>,
+}
+
+impl Compositor {
+    /// Send each linked shell the window list's feed, if it changed since that shell last had it.
+    fn feed_shells(&mut self) {
+        if self.links.is_empty() {
+            return;
+        }
+        let feed = self.state.shell_windows();
+        self.links.retain_mut(|l| l.send(&feed));
+    }
 }
 
 impl std::fmt::Debug for Compositor {
@@ -143,6 +156,7 @@ impl Headless {
                 state,
                 peers: Peers::new(),
                 accepted: Vec::new(),
+                links: Vec::new(),
                 shell_pid: None,
             },
             ipc_path: None,
@@ -191,6 +205,7 @@ impl Headless {
             .map_err(|e| HeadlessError::EventLoop(e.to_string()))?;
         self.watch_accepted();
         self.comp.state.refresh();
+        self.comp.feed_shells();
         self.comp.display.flush_clients()?;
         Ok(())
     }
@@ -310,9 +325,32 @@ impl Headless {
                 .event_loop
                 .handle()
                 .insert_source(source, move |_, stream, comp| {
-                    Ok(match conn.readable(stream.as_ref(), &mut comp.peers) {
+                    let mut requests = Vec::new();
+                    let next = conn.readable(stream.as_ref(), &mut comp.peers, &mut requests);
+                    let pid = conn.pid();
+                    if conn.greeted() && !comp.links.iter().any(|l| l.pid() == pid) {
+                        match stream.as_ref().try_clone() {
+                            Ok(s) => comp.links.push(ipc::Link::new(pid, s)),
+                            Err(e) => warn!(%e, "compositor socket: no handle to send on"),
+                        }
+                    }
+                    for r in &requests {
+                        if !comp.state.shell_request(r) {
+                            // The switcher's, workspaces' and snapping's requests arrive with
+                            // those features (#30 and the workspace and snap issues).
+                            warn!(
+                                pid,
+                                ?r,
+                                "compositor socket: request this compositor does not handle"
+                            );
+                        }
+                    }
+                    Ok(match next {
                         Next::Keep => PostAction::Continue,
-                        Next::Close => PostAction::Remove,
+                        Next::Close => {
+                            comp.links.retain(|l| l.pid() != pid);
+                            PostAction::Remove
+                        }
                     })
                 });
             if let Err(e) = added {

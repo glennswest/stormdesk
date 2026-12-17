@@ -6,6 +6,10 @@
 //! (`SO_PEERCRED`) are checked before a byte is read. The shell then sends
 //! `Hello { proto_version }`; the compositor answers `Welcome` with its own version and closes the
 //! connection if the versions differ or the first message is something else.
+//!
+//! After the handshake the shell's requests (the window list's, WLIST) go to the compositor
+//! state, and a [`Link`] on the same connection sends the shell the window list's feed whenever
+//! it changes.
 #![forbid(unsafe_code)]
 
 use std::collections::HashSet;
@@ -151,8 +155,24 @@ impl Connection {
         }
     }
 
-    /// Read what `stream` has, handle every complete message, and reply on `stream`.
-    pub fn readable(&mut self, mut stream: &UnixStream, peers: &mut Peers) -> Next {
+    /// Whether the shell has completed the handshake.
+    pub fn greeted(&self) -> bool {
+        self.greeted
+    }
+
+    /// The connecting process.
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// Read what `stream` has, handle every complete message, and reply on `stream`. Requests
+    /// that follow the handshake are added to `requests`, for the compositor state.
+    pub fn readable(
+        &mut self,
+        mut stream: &UnixStream,
+        peers: &mut Peers,
+        requests: &mut Vec<ShellToCompositor>,
+    ) -> Next {
         let mut chunk = [0u8; 4096];
         loop {
             match stream.read(&mut chunk) {
@@ -175,6 +195,10 @@ impl Connection {
                     return self.close(peers, "bad frame");
                 }
             };
+            if self.greeted {
+                requests.push(msg);
+                continue;
+            }
             if self.handle(msg, stream, peers) == Next::Close {
                 return self.close(peers, "protocol");
             }
@@ -187,16 +211,6 @@ impl Connection {
         mut stream: &UnixStream,
         peers: &mut Peers,
     ) -> Next {
-        if self.greeted {
-            // Requests for the switcher, workspaces and snapping arrive with those features
-            // (#30 and the workspace and snap issues); this compositor answers none of them.
-            warn!(
-                pid = self.pid,
-                ?msg,
-                "compositor socket: request this compositor does not handle"
-            );
-            return Next::Keep;
-        }
         let ShellToCompositor::Hello { proto_version } = msg else {
             warn!(
                 pid = self.pid,
@@ -237,6 +251,59 @@ impl Connection {
         }
         debug!(pid = self.pid, why, "compositor socket connection closed");
         Next::Close
+    }
+}
+
+/// The compositor's side of a greeted connection, for what it sends unasked: the window list's
+/// feed. Frames the socket does not take at once wait for the next [`Link::send`].
+#[derive(Debug)]
+pub struct Link {
+    pid: i32,
+    stream: UnixStream,
+    out: Vec<u8>,
+    last: Option<CompositorToShell>,
+}
+
+impl Link {
+    /// `stream` is a handle on the connection of process `pid` (non-blocking, as accepted).
+    pub fn new(pid: i32, stream: UnixStream) -> Self {
+        Self {
+            pid,
+            stream,
+            out: Vec::new(),
+            last: None,
+        }
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// Send `msg` unless it is what this link last sent, and write what is waiting. Returns
+    /// false once the connection is broken.
+    pub fn send(&mut self, msg: &CompositorToShell) -> bool {
+        if self.last.as_ref() != Some(msg) {
+            if let Err(e) = write_frame(&mut self.out, msg) {
+                warn!(%e, pid = self.pid, "compositor socket: framing a message");
+                return false;
+            }
+            self.last = Some(msg.clone());
+        }
+        while !self.out.is_empty() {
+            match self.stream.write(&self.out) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    self.out.drain(..n);
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => {
+                    debug!(%e, pid = self.pid, "compositor socket: write");
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 

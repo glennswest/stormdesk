@@ -13,6 +13,7 @@
 pub mod arrangement;
 pub mod backend;
 pub mod decoration;
+mod guard;
 pub mod headless;
 pub mod ipc;
 pub mod output_management;

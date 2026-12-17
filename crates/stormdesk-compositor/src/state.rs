@@ -74,8 +74,8 @@ use smithay::wayland::selection::primary_selection::{
 };
 use smithay::wayland::selection::{SelectionHandler, SelectionTarget};
 use smithay::wayland::shell::wlr_layer::{
-    Anchor, ExclusiveZone, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData,
-    WlrLayerShellHandler, WlrLayerShellState,
+    Anchor, ExclusiveZone, KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface,
+    LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState,
 };
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::wayland::shell::xdg::decoration::{XdgDecorationHandler, XdgDecorationState};
@@ -91,11 +91,13 @@ use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_compositor, delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
+    delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
     delegate_input_method_manager, delegate_layer_shell, delegate_output,
-    delegate_primary_selection, delegate_seat, delegate_shm, delegate_text_input_manager,
+    delegate_primary_selection, delegate_seat, delegate_text_input_manager,
     delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
 };
+use stormdesk_proto::PANEL_NAMESPACE;
+use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, ShellWindow, WindowId};
 use tracing::{debug, warn};
 
 use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
@@ -114,6 +116,12 @@ pub mod codes {
     pub const BTN_RIGHT: u32 = 0x111;
     /// The left Super key.
     pub const KEY_LEFTMETA: u32 = 125;
+    pub const KEY_LEFTALT: u32 = 56;
+    pub const KEY_P: u32 = 25;
+    pub const KEY_ESC: u32 = 1;
+    pub const KEY_ENTER: u32 = 28;
+    pub const KEY_LEFT: u32 = 105;
+    pub const KEY_RIGHT: u32 = 106;
     pub const KEY_UP: u32 = 103;
     pub const KEY_DOWN: u32 = 108;
 }
@@ -239,6 +247,8 @@ struct WmData {
     fitted: Option<Rect>,
     /// COMP-003: the part of its title bar under the pointer.
     hovered: Option<Part>,
+    /// WLIST-006: it asked to be activated without a good token and has not had focus since.
+    urgent: bool,
 }
 
 /// A press on a title bar the compositor draws, until its release (COMP-003).
@@ -312,6 +322,8 @@ enum GrabKind {
 enum KeyAction {
     Maximize,
     Restore,
+    /// PANEL-009: Super+Alt+P gives the panel the keyboard.
+    FocusPanel,
 }
 
 /// A layer-shell surface as the compositor arranged it.
@@ -535,6 +547,12 @@ pub struct State {
     last_title_click: Option<(u64, u32)>,
     /// Draws the title bars, made on first use; `None` inside once it could not be made.
     painter: RefCell<Option<Option<Painter>>>,
+    /// Activation tokens handed out for a recent input event (COMP-005); a request with any
+    /// other token marks its window urgent instead (WLIST-006).
+    good_tokens: HashSet<XdgActivationToken>,
+    /// While a layer surface has the keyboard (the panel, PANEL-009, or a menu that takes it),
+    /// the window to give it back to.
+    layer_focus_return: Option<Option<Window>>,
 }
 
 impl std::fmt::Debug for State {
@@ -635,6 +653,8 @@ impl State {
             title_press: None,
             last_title_click: None,
             painter: RefCell::new(None),
+            good_tokens: HashSet::new(),
+            layer_focus_return: None,
         };
         state.add_output(Monitor {
             connector: "headless-1".into(),
@@ -780,6 +800,10 @@ impl State {
 
     /// COMP-005: give `window` keyboard focus, show it active and raise it to the top.
     fn focus_window(&mut self, window: &Window, serial: Serial) {
+        // WLIST-006: focus ends a request for attention; a window taking focus ends a layer
+        // surface's hold on the keyboard.
+        with_wm(window, |d| d.urgent = false);
+        self.layer_focus_return = None;
         self.space.raise_element(window, true);
         self.send_activation_states();
         let surface = window.toplevel().map(|t| t.wl_surface().clone());
@@ -815,6 +839,156 @@ impl State {
         self.focus_window(&window, SERIAL_COUNTER.next_serial());
         self.refocus_pointer();
         true
+    }
+
+    /// COMP-008 for the window list: minimize window `id`. Returns whether there was such a
+    /// mapped window.
+    pub fn minimize_window(&mut self, id: u64) -> bool {
+        let Some(window) = self
+            .space
+            .elements()
+            .find(|w| with_wm(w, |d| d.id) == id)
+            .cloned()
+        else {
+            return false;
+        };
+        self.minimize(&window);
+        true
+    }
+
+    /// WLIST-005: ask window `id` to close; the client decides. Returns whether there was such a
+    /// window.
+    pub fn close_window(&mut self, id: u64) -> bool {
+        match self.window_by_id(id).and_then(|w| w.toplevel().cloned()) {
+            Some(t) => {
+                t.send_close();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether window `id` asked for attention and has not had focus since (WLIST-006).
+    pub fn urgent(&self, id: u64) -> bool {
+        self.window_by_id(id)
+            .is_some_and(|w| with_wm(&w, |d| d.urgent))
+    }
+
+    /// What the shell's window list shows (ADR-0006): every toplevel, shown or minimized, in the
+    /// order they opened, and the focused one. While a layer surface has the keyboard (the
+    /// panel, PANEL-009), the window that gets it back counts as focused.
+    pub fn shell_windows(&self) -> CompositorToShell {
+        let focused = self.focused_window();
+        let mut windows: Vec<(u64, ShellWindow)> = self
+            .space
+            .elements()
+            .map(|w| (w, false))
+            .chain(self.minimized.iter().map(|w| (w, true)))
+            .map(|(w, minimized)| {
+                let info = self.info(w, Rect::new(0, 0, 0, 0), false);
+                let urgent = with_wm(w, |d| d.urgent);
+                (
+                    info.id,
+                    ShellWindow {
+                        id: WindowId(info.id),
+                        app_id: info.app_id.unwrap_or_default(),
+                        title: info.title.unwrap_or_default(),
+                        minimized,
+                        urgent,
+                    },
+                )
+            })
+            .collect();
+        windows.sort_by_key(|(id, _)| *id);
+        let focused = focused
+            .or_else(|| self.layer_focus_return.clone().flatten())
+            .filter(|w| self.space.elements().any(|e| e == w))
+            .map(|w| WindowId(with_wm(&w, |d| d.id)));
+        CompositorToShell::Windows {
+            windows: windows.into_iter().map(|(_, w)| w).collect(),
+            focused,
+        }
+    }
+
+    /// Carry out a request from the shell (ADR-0006). Returns whether this compositor handles
+    /// that request.
+    pub fn shell_request(&mut self, msg: &ShellToCompositor) -> bool {
+        match *msg {
+            ShellToCompositor::ActivateWindow { window } => {
+                self.activate(window.0);
+            }
+            ShellToCompositor::MinimizeWindow { window } => {
+                self.minimize_window(window.0);
+            }
+            ShellToCompositor::CloseWindow { window } => {
+                self.close_window(window.0);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The namespace of the layer surface with keyboard focus, if one has it (PANEL-009).
+    pub fn keyboard_layer(&self) -> Option<String> {
+        let focus = self.keyboard.current_focus()?;
+        self.outputs.iter().find_map(|slot| {
+            layer_map_for_output(&slot.output)
+                .layer_for_surface(&focus, WindowSurfaceType::TOPLEVEL)
+                .map(|l| l.namespace().to_string())
+        })
+    }
+
+    /// PANEL-009: give the keyboard to the panel on the output under the pointer (or the
+    /// primary), if its surface takes keyboard focus.
+    fn focus_panel(&mut self) {
+        let Some(output) = self
+            .output_at(self.pointer_location())
+            .or_else(|| self.primary_output())
+        else {
+            return;
+        };
+        let panel = layer_map_for_output(&output)
+            .layers()
+            .find(|l| {
+                l.namespace() == PANEL_NAMESPACE
+                    && l.cached_state().keyboard_interactivity != KeyboardInteractivity::None
+            })
+            .map(|l| l.wl_surface().clone());
+        if let Some(surface) = panel {
+            self.focus_layer(surface);
+        }
+    }
+
+    /// Give the keyboard to a layer surface, remembering the window to give it back to.
+    fn focus_layer(&mut self, surface: WlSurface) {
+        if self.keyboard.current_focus().as_ref() == Some(&surface) {
+            return;
+        }
+        if self.layer_focus_return.is_none() {
+            self.layer_focus_return = Some(self.focused_window());
+        }
+        for w in self.space.elements() {
+            w.set_activated(false);
+        }
+        self.send_activation_states();
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+    }
+
+    /// A layer surface let go of the keyboard: the window it took it from gets it back, if that
+    /// window is still shown.
+    fn return_layer_focus(&mut self) {
+        let Some(prev) = self.layer_focus_return.take() else {
+            return;
+        };
+        let serial = SERIAL_COUNTER.next_serial();
+        match prev.filter(|w| self.space.elements().any(|e| e == w)) {
+            Some(w) => self.focus_window(&w, serial),
+            None => {
+                let keyboard = self.keyboard.clone();
+                keyboard.set_focus(self, None, serial);
+            }
+        }
     }
 
     /// COMP-008: hide a mapped window. If it had focus, nothing has focus after: focus moves only
@@ -1376,6 +1550,9 @@ impl State {
             |_, mods, sym| {
                 if pressed && mods.logo {
                     let sym = sym.modified_sym();
+                    if mods.alt && (sym == Keysym::p || sym == Keysym::P) {
+                        return FilterResult::Intercept(Some(KeyAction::FocusPanel));
+                    }
                     if sym == Keysym::Up {
                         return FilterResult::Intercept(Some(KeyAction::Maximize));
                     }
@@ -1387,11 +1564,13 @@ impl State {
             },
         );
         match action.flatten() {
+            Some(KeyAction::FocusPanel) => self.focus_panel(),
             Some(action) => {
                 if let Some(window) = self.focused_window() {
                     match action {
                         KeyAction::Maximize => self.maximize(&window),
                         KeyAction::Restore => self.unmaximize(&window),
+                        KeyAction::FocusPanel => {}
                     }
                     self.refocus_pointer();
                 }
@@ -1586,6 +1765,20 @@ impl State {
         });
         if !initial_sent {
             let _ = layer.layer_surface().send_configure();
+        }
+        // The keyboard: a surface on the top or overlay layer that asks for all of it gets it
+        // once it shows (a menu, PANEL-008); one that gives it up hands it back.
+        let has_focus = self.keyboard.current_focus().as_ref() == Some(surface);
+        match layer.cached_state().keyboard_interactivity {
+            KeyboardInteractivity::Exclusive
+                if !has_focus
+                    && matches!(layer.layer(), Layer::Top | Layer::Overlay)
+                    && has_buffer(surface) =>
+            {
+                self.focus_layer(surface.clone());
+            }
+            KeyboardInteractivity::None if has_focus => self.return_layer_focus(),
+            _ => {}
         }
     }
 }
@@ -2726,6 +2919,14 @@ impl WlrLayerShellHandler for State {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        let focus = self.keyboard.current_focus();
+        if self.layer_focus_return.is_some()
+            && focus
+                .as_ref()
+                .is_none_or(|f| f == surface.wl_surface() || !f.is_alive())
+        {
+            self.return_layer_focus();
+        }
         for slot in &self.outputs {
             let mut map = layer_map_for_output(&slot.output);
             let layer = map
@@ -2748,16 +2949,25 @@ impl XdgActivationHandler for State {
 
     /// COMP-005: a token is good only when the client asked for it with the serial of the latest
     /// input event the seat sent, and sent it to that client: the user just acted in it.
-    fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+    ///
+    /// Every token is kept, so a request with one that is not good still arrives: its window is
+    /// marked urgent instead of activated (WLIST-006).
+    fn token_created(&mut self, token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
         self.xdg_activation_state
             .retain_tokens(|_, d| d.timestamp.elapsed() < TOKEN_LIFETIME);
-        let Some((serial, _)) = data.serial else {
-            return false;
-        };
-        match (&self.last_input, &data.client_id) {
-            (Some((last, client)), Some(asker)) => *last == serial && client == asker,
+        let activation = &self.xdg_activation_state;
+        self.good_tokens
+            .retain(|t| activation.data_for_token(t).is_some());
+        let good = match (data.serial.as_ref(), &self.last_input, &data.client_id) {
+            (Some((serial, _)), Some((last, client)), Some(asker)) => {
+                last == serial && client == asker
+            }
             _ => false,
+        };
+        if good {
+            self.good_tokens.insert(token);
         }
+        true
     }
 
     fn request_activation(
@@ -2767,9 +2977,8 @@ impl XdgActivationHandler for State {
         surface: WlSurface,
     ) {
         self.xdg_activation_state.remove_token(&token);
-        if token_data.timestamp.elapsed() >= TOKEN_LIFETIME {
-            return;
-        }
+        let good =
+            self.good_tokens.remove(&token) && token_data.timestamp.elapsed() < TOKEN_LIFETIME;
         let known = self
             .space
             .elements()
@@ -2777,7 +2986,17 @@ impl XdgActivationHandler for State {
             .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &surface))
             .map(|w| with_wm(w, |d| d.id));
         if let Some(id) = known {
-            self.activate(id);
+            if good {
+                self.activate(id);
+            } else if self.focused() != Some(id)
+                && let Some(w) = self.window_by_id(id)
+            {
+                // WLIST-006: no good token, so no focus; the window list shows it wants it.
+                with_wm(&w, |d| d.urgent = true);
+            }
+            return;
+        }
+        if !good {
             return;
         }
         if let Some(w) = self
@@ -2790,9 +3009,7 @@ impl XdgActivationHandler for State {
     }
 }
 
-delegate_compositor!(State);
 delegate_xdg_activation!(State);
-delegate_shm!(State);
 delegate_output!(State);
 delegate_seat!(State);
 delegate_data_device!(State);

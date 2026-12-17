@@ -24,7 +24,8 @@ use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, Poin
 use smithay_client_toolkit::seat::{Capability, SeatHandler, SeatState};
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shell::wlr_layer::{
-    Anchor, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+    Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface,
+    LayerSurfaceConfigure,
 };
 use smithay_client_toolkit::shell::xdg::XdgShell;
 use smithay_client_toolkit::shell::xdg::window::{
@@ -40,10 +41,14 @@ use smithay_client_toolkit::{
 use stormdesk_compositor::arrangement::{ArrangementFile, Monitor, Source};
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
-use stormdesk_compositor::state::codes::{BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTMETA, KEY_UP};
+use stormdesk_compositor::state::codes::{
+    BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTALT, KEY_LEFTMETA, KEY_P, KEY_UP,
+};
 use stormdesk_compositor::state::{State, WindowInfo};
-use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, read_frame, write_frame};
-use stormdesk_proto::{COMPOSITOR_SOCKET_ENV, PROTO_VERSION};
+use stormdesk_proto::ipc::{
+    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame, write_frame,
+};
+use stormdesk_proto::{COMPOSITOR_SOCKET_ENV, PANEL_NAMESPACE, PROTO_VERSION};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use wayland_client::{Connection, QueueHandle};
@@ -72,6 +77,8 @@ enum Cmd {
     /// Ask for an activation token with no serial.
     RequestTokenWithoutSerial,
     Activate(String),
+    /// A layer surface's keyboard interactivity, committed.
+    Keyboard(KeyboardInteractivity),
 }
 
 #[derive(Debug)]
@@ -80,6 +87,8 @@ enum Report {
     Token(String),
     /// A request was sent and flushed.
     Sent,
+    /// The compositor asked the window to close.
+    CloseRequested,
 }
 
 enum Surface {
@@ -180,6 +189,12 @@ impl Client {
                 let surface = self.wl_surface().clone();
                 self.activation.activate::<Self>(&surface, token);
             }
+            Cmd::Keyboard(k) => {
+                if let Surface::Layer(l) = &self.surface {
+                    l.set_keyboard_interactivity(k);
+                    l.commit();
+                }
+            }
         }
         let _ = self.reports.send(Report::Sent);
     }
@@ -187,8 +202,17 @@ impl Client {
 
 #[derive(Debug, Clone)]
 enum Role {
-    Toplevel { app_id: String, size: (u32, u32) },
-    BottomBar { height: u32 },
+    Toplevel {
+        app_id: String,
+        size: (u32, u32),
+    },
+    BottomBar {
+        height: u32,
+    },
+    /// A bar like the shell's panel: its namespace, and the keyboard on demand (PANEL-009).
+    Panel {
+        height: u32,
+    },
 }
 
 struct Running {
@@ -270,15 +294,20 @@ fn start(comp: &mut Headless, role: Role) -> Running {
                 xdg_global = Some(xdg);
                 (Surface::Window(window), *size)
             }
-            Role::BottomBar { height } => {
+            Role::BottomBar { height } | Role::Panel { height } => {
                 let shell = LayerShell::bind(&globals, &qh).unwrap();
+                let panel = matches!(role, Role::Panel { .. });
+                let namespace = if panel { PANEL_NAMESPACE } else { "test-bar" };
                 let layer = shell.create_layer_surface(
                     &qh,
                     wl_surface,
                     Layer::Top,
-                    Some("test-bar".to_string()),
+                    Some(namespace.to_string()),
                     None,
                 );
+                if panel {
+                    layer.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
+                }
                 layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
                 layer.set_size(0, *height);
                 layer.set_exclusive_zone(*height as i32);
@@ -381,7 +410,9 @@ impl OutputHandler for Client {
 }
 
 impl WindowHandler for Client {
-    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {}
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        let _ = self.reports.send(Report::CloseRequested);
+    }
     fn configure(
         &mut self,
         _: &Connection,
@@ -1365,4 +1396,208 @@ fn usable_areas_per_output_and_the_bar_follows_the_primary() {
     ));
     a.finish();
     bar.finish();
+}
+
+/// The window list's view of the compositor's windows.
+fn feed(state: &State) -> (Vec<ShellWindow>, Option<WindowId>) {
+    match state.shell_windows() {
+        CompositorToShell::Windows { windows, focused } => (windows, focused),
+        other => panic!("not a window feed: {other:?}"),
+    }
+}
+
+/// WLIST-006 (#22): an activation request without a good token does not move focus; it marks the
+/// window urgent until it is focused.
+#[test]
+fn wlist_006_activation_without_good_token_is_urgent() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let (a, b) = two_windows(&mut comp);
+    let (a_id, b_id) = (id(&comp, "org.stormdesk.A"), id(&comp, "org.stormdesk.B"));
+    click(&mut comp, (1380.0, 860.0));
+    b.wait(&mut comp, |r| matches!(r, Report::Pressed));
+    assert_eq!(comp.state().focused(), Some(b_id));
+
+    let token = a.token(&mut comp, Cmd::RequestTokenWithoutSerial);
+    a.request(&mut comp, Cmd::Activate(token));
+    assert_eq!(
+        comp.state().focused(),
+        Some(b_id),
+        "no good token, no focus"
+    );
+    assert!(comp.state().urgent(a_id));
+    let (windows, _) = feed(comp.state());
+    assert!(windows.iter().any(|w| w.id == WindowId(a_id) && w.urgent));
+    assert!(!comp.state().urgent(b_id));
+
+    // A garbage token is not a request with one: nothing happens to A or B.
+    b.request(&mut comp, Cmd::Activate("no-such-token".into()));
+    assert!(!comp.state().urgent(b_id));
+
+    click(&mut comp, (570.0, 250.0));
+    assert_eq!(comp.state().focused(), Some(a_id));
+    assert!(!comp.state().urgent(a_id), "focus did not end the urgency");
+    a.finish();
+    b.finish();
+}
+
+/// The shell's window list (#21, ADR-0006): it gets every window, minimized ones too, as they
+/// change, and its requests activate, minimize and close them.
+#[test]
+fn window_list_feed_and_requests() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let dir = std::env::temp_dir().join(format!("sd-feed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("c.sock");
+    comp.serve_ipc(&path).unwrap();
+    comp.allow_peer(std::process::id());
+    let mut shell = UnixStream::connect(&path).unwrap();
+    write_frame(
+        &mut shell,
+        &ShellToCompositor::Hello {
+            proto_version: PROTO_VERSION,
+        },
+    )
+    .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut reader = shell.try_clone().unwrap();
+    std::thread::spawn(move || {
+        while let Ok(m) = read_frame::<_, CompositorToShell>(&mut reader) {
+            if tx.send(m).is_err() {
+                return;
+            }
+        }
+    });
+    let mut last = None;
+    let mut until = |comp: &mut Headless,
+                     want: &dyn Fn(&[ShellWindow], Option<WindowId>) -> bool| {
+        let end = std::time::Instant::now() + LIMIT;
+        loop {
+            while let Ok(m) = rx.try_recv() {
+                if let CompositorToShell::Windows { windows, focused } = m {
+                    last = Some((windows, focused));
+                }
+            }
+            if let Some((w, f)) = &last
+                && want(w, *f)
+            {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < end,
+                "the feed never showed it: {last:?}"
+            );
+            comp.dispatch(Duration::from_millis(10)).unwrap();
+        }
+    };
+    until(&mut comp, &|w, _| w.is_empty());
+
+    let (a, b) = two_windows(&mut comp);
+    let (a_id, b_id) = (
+        WindowId(id(&comp, "org.stormdesk.A")),
+        WindowId(id(&comp, "org.stormdesk.B")),
+    );
+    until(&mut comp, &|w, f| {
+        w.len() == 2
+            && w[0].id == a_id
+            && w[0].app_id == "org.stormdesk.A"
+            && w[0].title == "org.stormdesk.A"
+            && f.is_none()
+    });
+
+    write_frame(
+        &mut shell,
+        &ShellToCompositor::ActivateWindow { window: a_id },
+    )
+    .unwrap();
+    until(&mut comp, &|_, f| f == Some(a_id));
+    write_frame(
+        &mut shell,
+        &ShellToCompositor::MinimizeWindow { window: a_id },
+    )
+    .unwrap();
+    until(&mut comp, &|w, f| w[0].minimized && f.is_none());
+    assert!(window(comp.state(), "org.stormdesk.A").is_none());
+    write_frame(
+        &mut shell,
+        &ShellToCompositor::ActivateWindow { window: a_id },
+    )
+    .unwrap();
+    until(&mut comp, &|w, f| !w[0].minimized && f == Some(a_id));
+
+    write_frame(&mut shell, &ShellToCompositor::CloseWindow { window: b_id }).unwrap();
+    b.wait(&mut comp, |r| matches!(r, Report::CloseRequested));
+    b.finish();
+    until(&mut comp, &|w, _| w.len() == 1);
+    a.finish();
+}
+
+/// Press Super+Alt+P and let go.
+fn super_alt_p(comp: &mut Headless) {
+    let s = comp.state_mut();
+    s.key(KEY_LEFTMETA, true, 1);
+    s.key(KEY_LEFTALT, true, 2);
+    s.key(KEY_P, true, 3);
+    s.key(KEY_P, false, 4);
+    s.key(KEY_LEFTALT, false, 5);
+    s.key(KEY_LEFTMETA, false, 6);
+    settle(comp);
+}
+
+/// PANEL-009 (#23): Super+Alt+P gives the panel the keyboard; when the panel lets go, the window
+/// that had it gets it back. The window list still counts that window as focused meanwhile.
+#[test]
+fn panel_009_super_alt_p_gives_the_panel_the_keyboard() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let bar = start(&mut comp, Role::BottomBar { height: 40 });
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    let a_id = id(&comp, "org.stormdesk.A");
+    let r = window(comp.state(), "org.stormdesk.A").unwrap().geometry;
+    click(&mut comp, (f64::from(r.x + 10), f64::from(r.y + 10)));
+    assert_eq!(comp.state().focused(), Some(a_id));
+
+    // A bar that takes no keyboard is not the panel: nothing happens.
+    super_alt_p(&mut comp);
+    assert_eq!(comp.state().keyboard_layer(), None);
+    assert_eq!(comp.state().focused(), Some(a_id));
+    bar.finish();
+
+    let panel = start(&mut comp, Role::Panel { height: 40 });
+    assert!(
+        comp.run_until(LIMIT, |s| s
+            .layers()
+            .iter()
+            .any(|l| l.namespace == PANEL_NAMESPACE && l.buffer.is_some()))
+            .unwrap()
+    );
+    super_alt_p(&mut comp);
+    assert_eq!(
+        comp.state().keyboard_layer().as_deref(),
+        Some(PANEL_NAMESPACE)
+    );
+    assert_eq!(comp.state().focused(), None);
+    assert!(!window(comp.state(), "org.stormdesk.A").unwrap().focused);
+    assert_eq!(feed(comp.state()).1, Some(WindowId(a_id)));
+
+    panel.request(&mut comp, Cmd::Keyboard(KeyboardInteractivity::None));
+    assert_eq!(comp.state().keyboard_layer(), None);
+    assert_eq!(
+        comp.state().focused(),
+        Some(a_id),
+        "focus did not come back"
+    );
+
+    // A surface that asks for all of the keyboard gets it once shown, and gives it back.
+    panel.request(&mut comp, Cmd::Keyboard(KeyboardInteractivity::Exclusive));
+    assert_eq!(
+        comp.state().keyboard_layer().as_deref(),
+        Some(PANEL_NAMESPACE)
+    );
+    panel.finish();
+    assert!(
+        comp.run_until(LIMIT, |s| s.focused() == Some(a_id))
+            .unwrap(),
+        "focus did not come back when the surface went"
+    );
+    a.finish();
 }
