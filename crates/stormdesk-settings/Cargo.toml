@@ -12,10 +12,11 @@ rust-version.workspace = true
 stormdesk-proto.workspace = true
 slint.workspace = true
 anyhow.workspace = true
+# Its windows, on the Rust Wayland client (#65, ADR-0009).
+stormdesk-platform.workspace = true
 
 [dev-dependencies]
-# The app on the C-free platform against the headless compositor (#65, ADR-0009).
-stormdesk-platform.workspace = true
+# The app against the headless compositor.
 stormdesk-compositor.workspace = true
 wayland-client.workspace = true
 

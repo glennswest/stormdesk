@@ -45,16 +45,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 # desktop
 smithay = { version = "0.7", default-features = false }
 # Slint's defaults without `system-tray`: that feature makes the process a tray *item* (and pulls an
-# Unlicense crate); the shell *hosts* the tray (PANEL-004). ADR-0008. The winit backend (with the C
-# Wayland library under it) stays until stormdesk-platform replaces it (ADR-0009, #65).
-slint = { version = "1.19", default-features = false, features = [
-    "std",
-    "compat-1-2",
-    "backend-winit",
-    "renderer-femtovg",
-    "renderer-software",
-    "accessibility",
-] }
+# Unlicense crate); the shell *hosts* the tray (PANEL-004). ADR-0008. No backend: the apps run on
+# stormdesk-platform, which draws with the software renderer and speaks Wayland and AT-SPI in Rust
+# (ADR-0009, #65).
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 slint-build = "1.19"
 # p2p: the tests serve and call interfaces over a socket pair, with no session bus.
 zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }

@@ -28,6 +28,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # PANEL-001: the panel as a wlr-layer-shell surface.
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
+# The panel as a regular window, where the compositor has no layer-shell (#65, ADR-0009).
+stormdesk-platform.workspace = true
 # #56: follow stormdesk-settingsd over D-Bus, on a thread with its own runtime.
 zbus.workspace = true
 tokio.workspace = true
@@ -40,8 +42,6 @@ stormdesk-theme.workspace = true
 [dev-dependencies]
 # The headless compositor is the test harness for the layer-shell panel (COMP-001).
 stormdesk-compositor.workspace = true
-# The regular-window panel on the C-free platform (#65, ADR-0009).
-stormdesk-platform.workspace = true
 
 # Slint's generated code carries #[allow(unsafe_code)], which `forbid` rejects. `deny` still blocks
 # any unsafe we write ourselves.

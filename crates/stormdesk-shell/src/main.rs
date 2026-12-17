@@ -5,10 +5,14 @@
 //! window. It follows `stormdesk-settingsd` (#56) and, when the stormdesk compositor runs it,
 //! connects to the compositor's private socket (ADR-0006).
 
+use anyhow::Context as _;
 use stormdesk_shell::layer::{self, LayerError};
 use stormdesk_shell::panel::{self, PanelOptions};
 use stormdesk_shell::{ipc, settings};
 use tracing::{debug, info, warn};
+
+/// The panel window's xdg-shell app id.
+const APP_ID: &str = "stormdesk-shell";
 
 const USAGE: &str = "stormdesk-shell [--demo] [--dark] [--window]\n\
   --dark  start dark; settingsd's appearance.color-scheme replaces it once it answers";
@@ -79,6 +83,9 @@ fn main() -> anyhow::Result<()> {
             other => return Ok(other?),
         }
     }
+    // A regular window, on stormdesk-platform: Wayland only, there is no X11 path (ADR-0009).
+    let _quit = stormdesk_platform::install_from_env(APP_ID)
+        .context("stormdesk-shell needs a Wayland session")?;
     let (tx, rx) = std::sync::mpsc::channel();
     settings::spawn_follower(opts.settings, move |s| tx.send(s).is_ok())?;
     let mut panel = panel::build(opts)?;

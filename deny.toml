@@ -50,10 +50,6 @@ crate = "i-slint-backend-selector"
 allow = ["GPL-3.0-only"]
 
 [[licenses.exceptions]]
-crate = "i-slint-backend-winit"
-allow = ["GPL-3.0-only"]
-
-[[licenses.exceptions]]
 crate = "i-slint-common"
 allow = ["GPL-3.0-only"]
 
@@ -67,10 +63,6 @@ allow = ["GPL-3.0-only"]
 
 [[licenses.exceptions]]
 crate = "i-slint-core-macros"
-allow = ["GPL-3.0-only"]
-
-[[licenses.exceptions]]
-crate = "i-slint-renderer-femtovg"
 allow = ["GPL-3.0-only"]
 
 [[licenses.exceptions]]
@@ -98,6 +90,15 @@ allow-wildcard-paths = true
 # #65: no C font configuration library. fontique is patched to read the configuration in Rust
 # (vendor/fontique/VENDORED.md); this keeps the C binding from coming back through another crate.
 deny = [{ crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured in Rust (vendor/fontique)" }]
+
+# #65: no C Wayland client library. The apps run on stormdesk-platform, which uses the Rust
+# Wayland client; every Rust Wayland crate depends on wayland-sys for declarations, so the crate
+# stays and its features that load or link libwayland-client (and its cursor and EGL helpers) are
+# banned. Its `server` feature (Smithay's `use_system_lib`, for importing client GPU buffers) is
+# the compositor's choice in #6.
+[[bans.features]]
+crate = "wayland-sys"
+deny = ["client", "cursor", "egl", "dlopen"]
 
 [sources]
 unknown-registry = "deny"

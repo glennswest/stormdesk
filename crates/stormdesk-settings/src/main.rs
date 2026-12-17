@@ -13,6 +13,7 @@ mod ui {
 }
 use ui::*;
 
+use anyhow::Context as _;
 use slint::{ModelRc, SharedString, VecModel};
 use stormdesk_proto::settings::{KEYS, Value};
 
@@ -62,7 +63,13 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
     Ok(w)
 }
 
+/// The windows' xdg-shell app id.
+const APP_ID: &str = "stormdesk-settings";
+
 fn main() -> anyhow::Result<()> {
+    // The settings app runs on a Wayland compositor; there is no X11 path (ADR-0009).
+    let _quit = stormdesk_platform::install_from_env(APP_ID)
+        .context("stormdesk-settings needs a Wayland session")?;
     let w = build(std::env::args().any(|a| a == "--dark"))?;
     w.run()?;
     Ok(())
@@ -84,7 +91,6 @@ mod tests {
 
     use super::*;
 
-    const APP_ID: &str = "stormdesk-settings";
     const BTN_LEFT: u32 = 0x110;
     const LIMIT: Duration = Duration::from_secs(20);
 
