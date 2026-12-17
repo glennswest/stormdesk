@@ -19,6 +19,11 @@ i-slint-core = { version = "=1.19.1", default-features = false, features = ["std
 # The Rust Wayland client, without its C-library mode or the xkbcommon keyboard (ADR-0009).
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
+# Cursor themes, where the compositor has no cursor-shape-v1 (#76). Rust; already under the
+# client toolkit.
+wayland-cursor = "0.31"
+# The window title's font and text colours (#77).
+stormdesk-theme.workspace = true
 # Keyboard maps in Rust (XKB keymaps from the compositor).
 kbvm = { version = "0.2", default-features = false }
 # Screen readers: the accessibility tree, published on the AT-SPI bus over zbus (Rust).

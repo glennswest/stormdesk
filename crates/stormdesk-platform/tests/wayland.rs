@@ -507,6 +507,45 @@ fn a_window_on_the_platform() {
     });
     let o = client.content();
     client.shot("1-framed-and-moved");
+    // The title lies over the title bar: a 24-pixel-high surface left of the buttons, above the
+    // bar's own surface in the stack.
+    {
+        let s = client.comp.state();
+        let id = s
+            .windows()
+            .iter()
+            .find(|w| w.title.as_deref() == Some("platform test"))
+            .map(|w| w.id)
+            .unwrap();
+        let surfaces = s.window_surfaces(id);
+        let bar = surfaces
+            .iter()
+            .position(|&(at, size)| at == (0, -24) && size == Some((300, 24)));
+        let title = surfaces
+            .iter()
+            .position(|&(at, size)| at == (0, -24) && size == Some((300 - 72, 24)));
+        assert!(
+            matches!((bar, title), (Some(b), Some(t)) if t > b),
+            "the title is stacked above the title bar: {surfaces:?}"
+        );
+    }
+
+    // The title bar shows the window's title (#77): light text on the dark bar, left of the
+    // buttons. Without it the bar is one dark colour there.
+    client.until("the title bar shows the title", |s| {
+        let shot = s.screenshot();
+        let mut light = 0;
+        for y in (o.1 - HEADER) as i32..o.1 as i32 {
+            for x in o.0 as i32..(o.0 + 200.0) as i32 {
+                let p = shot.argb(x, y).unwrap_or(0);
+                let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
+                if r + g + b > 3 * 0xa0 {
+                    light += 1;
+                }
+            }
+        }
+        light > 30
+    });
 
     // Clicks reach Slint.
     let top = (o.0 + 150.0, o.1 + 50.0);
@@ -613,6 +652,11 @@ fn a_window_on_the_platform() {
 
     // An input method: once it registers, the focused field turns text input on and sends its
     // text and cursor; what the input method composes and commits reaches the field (#70).
+    // Only a process the compositor allows may be the input method (#75): here, the test's own.
+    client
+        .comp
+        .state_mut()
+        .allow_input_method(std::process::id());
     let stream = client.comp.connect().unwrap();
     let (saw_tx, saw) = channel();
     let ime = std::thread::spawn(move || run_input_method(stream, saw_tx));

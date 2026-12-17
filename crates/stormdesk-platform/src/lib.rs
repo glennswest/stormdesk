@@ -25,9 +25,9 @@
 //! Slint takes one platform per process: [`install`] sets this one, and the calling thread is the
 //! one that then creates and runs Slint's windows.
 
-// The unit tests' Slint code carries #[allow(unsafe_code)], which `forbid` rejects.
-#![cfg_attr(not(test), forbid(unsafe_code))]
-#![cfg_attr(test, deny(unsafe_code))]
+// Slint's generated code (the window title, #77) carries #[allow(unsafe_code)], which `forbid`
+// rejects; `deny` still blocks any unsafe we write ourselves, as in the shell.
+#![deny(unsafe_code)]
 
 mod access;
 mod clipboard;
@@ -35,6 +35,7 @@ mod cursor;
 mod dnd;
 mod ime;
 mod keys;
+mod title;
 mod window;
 
 use std::cell::RefCell;
@@ -47,7 +48,7 @@ use i_slint_core::input::{TouchHistory, TouchPhase};
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::platform::InternalEvent;
 use slint::platform::{Clipboard, EventLoopProxy, Platform, PointerEventButton, WindowAdapter, WindowEvent};
-use slint::{EventLoopError, LogicalPosition, PlatformError, SharedString};
+use slint::{ComponentHandle, EventLoopError, LogicalPosition, PlatformError, SharedString};
 use smithay_client_toolkit::compositor::{CompositorHandler, CompositorState};
 use smithay_client_toolkit::output::{OutputHandler, OutputState};
 use smithay_client_toolkit::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -84,7 +85,8 @@ use tracing::{debug, warn};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard};
 use wayland_client::protocol::{
-    wl_output, wl_pointer::WlPointer, wl_seat, wl_surface::WlSurface, wl_touch::WlTouch,
+    wl_output, wl_pointer::WlPointer, wl_seat, wl_shm::WlShm, wl_surface::WlSurface,
+    wl_touch::WlTouch,
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 
@@ -131,8 +133,15 @@ pub(crate) struct Shared {
     pub(crate) viewporter: Option<WpViewporter>,
     pub(crate) pictures: RefCell<Option<SlotPool>>,
     cursor_surface: WlSurface,
+    wl_shm: WlShm,
+    /// The cursor theme, once a named cursor was wanted with no cursor-shape-v1 (#76); `Some(None)`
+    /// when it could not be loaded.
+    themed: RefCell<Option<Option<cursor::Themed>>>,
     pub(crate) conn: Connection,
     pub(crate) drags: RefCell<dnd::Drags>,
+    /// The adapter the next window Slint asks for gets, instead of a toplevel (see
+    /// [`Shared::make_offscreen`]).
+    next_adapter: RefCell<Option<Rc<dyn WindowAdapter>>>,
 }
 
 /// The pointer, the surface it is over since which enter, and the window whose frame it is on.
@@ -162,6 +171,34 @@ impl Shared {
         self.windows().into_iter().find(|w| w.id() == id)
     }
 
+    /// Make a Slint component whose window is `adapter`, drawn by us and never a toplevel (the
+    /// window titles, #77). `None` if Slint cannot make it.
+    pub(crate) fn make_offscreen<C: ComponentHandle>(
+        &self,
+        adapter: &Rc<title::Offscreen>,
+        make: impl FnOnce() -> Result<C, PlatformError>,
+    ) -> Option<C> {
+        *self.next_adapter.borrow_mut() = Some(adapter.clone() as Rc<dyn WindowAdapter>);
+        let made = make();
+        // Slint asks for a component's window when it is first used: use it while the adapter
+        // waits, so the component gets it.
+        let made = made.inspect(|c| {
+            let _ = c.window();
+        });
+        let unused = self.next_adapter.borrow_mut().take().is_some();
+        match made {
+            Ok(c) if !unused => Some(c),
+            Ok(_) => {
+                warn!("Slint made a window title without asking for its window");
+                None
+            }
+            Err(e) => {
+                warn!(%e, "no window title");
+                None
+            }
+        }
+    }
+
     /// A new window's id, for messages that name it from other threads.
     pub(crate) fn new_window_id(&self) -> u64 {
         let id = self.next_window.get() + 1;
@@ -185,9 +222,25 @@ impl Shared {
         match cursor {
             Cursor::Hidden => pointer.set_cursor(focus.serial, None, 0, 0),
             Cursor::Shape(shape) => {
-                // Without the cursor-shape protocol the compositor's cursor stays as it is.
                 if let Some(device) = &focus.shape_device {
                     device.set_shape(focus.serial, *shape);
+                    return;
+                }
+                // No cursor-shape-v1: the cursor theme's image, or our arrow (#76).
+                let mut themed = self.themed.borrow_mut();
+                let themed = themed
+                    .get_or_insert_with(|| cursor::Themed::load(&self.conn, self.wl_shm.clone()));
+                let hotspot = themed
+                    .as_mut()
+                    .and_then(|t| t.show(*shape, &self.cursor_surface))
+                    .or_else(|| {
+                        let (picture, hotspot) = cursor::arrow(24);
+                        let mut pool = self.pictures.borrow_mut();
+                        let pool = pool.as_mut()?;
+                        picture.paint(&self.cursor_surface, pool).then_some(hotspot)
+                    });
+                if let Some((x, y)) = hotspot {
+                    pointer.set_cursor(focus.serial, Some(&self.cursor_surface), x, y);
                 }
             }
             Cursor::Image(picture, (x, y)) => {
@@ -410,6 +463,9 @@ struct WaylandPlatform {
 
 impl Platform for WaylandPlatform {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        if let Some(adapter) = self.shared.next_adapter.borrow_mut().take() {
+            return Ok(adapter);
+        }
         let window = WlWindow::new(self.shared.clone());
         self.shared
             .windows
@@ -539,8 +595,11 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         viewporter,
         pictures: RefCell::new(pictures),
         cursor_surface,
+        wl_shm: shm.wl_shm().clone(),
+        themed: RefCell::new(None),
         conn: conn.clone(),
         drags: RefCell::new(dnd::Drags::default()),
+        next_adapter: RefCell::new(None),
     });
 
     let app = App {

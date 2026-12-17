@@ -22,7 +22,7 @@ use slint::platform::software_renderer::{
 use slint::platform::{Renderer, WindowAdapter, WindowEvent, WindowProperties};
 use slint::{LogicalSize, PhysicalSize, PlatformError, WindowSize};
 use smithay_client_toolkit::reexports::csd_frame::{
-    DecorationsFrame, FrameAction, FrameClick, ResizeEdge as FrameEdge,
+    DecorationsFrame, FrameAction, FrameClick, ResizeEdge as FrameEdge, WindowState,
 };
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
 use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1;
@@ -43,6 +43,7 @@ use wayland_client::protocol::{wl_seat::WlSeat, wl_shm, wl_surface::WlSurface};
 
 use crate::access::{self, Access, Request};
 use crate::cursor::{Cursor, Picture};
+use crate::title::Title;
 use crate::{App, Shared};
 
 /// The frame drawn around the window when the compositor draws none.
@@ -80,6 +81,8 @@ pub(crate) struct WlWindow {
     fractional: RefCell<Option<(WpFractionalScaleV1, WpViewport)>>,
     /// The frame, while the window draws its own (#71).
     frame: RefCell<Option<Frame>>,
+    /// The title in the frame's title bar (#77), with the frame.
+    title: RefCell<Option<Title>>,
     /// Whether the Slint window asks for no frame.
     no_frame: Cell<bool>,
     preferred: Cell<(u32, u32)>,
@@ -122,6 +125,7 @@ impl WlWindow {
                 scale: Cell::new(1.0),
                 fractional: RefCell::new(None),
                 frame: RefCell::new(None),
+                title: RefCell::new(None),
                 no_frame: Cell::new(false),
                 preferred: Cell::new((0, 0)),
                 configured: Cell::new(false),
@@ -237,6 +241,9 @@ impl WlWindow {
                 frame.update_state(configure.state);
                 frame.update_wm_capabilities(configure.capabilities);
             }
+            if let Some(title) = self.title.borrow_mut().as_mut() {
+                title.set_active(configure.state.contains(WindowState::ACTIVATED));
+            }
             match (configure.new_size, frame.as_ref()) {
                 ((Some(w), Some(h)), Some(frame)) => frame.subtract_borders(w, h),
                 ((w, h), _) => (w, h),
@@ -268,6 +275,7 @@ impl WlWindow {
             return;
         }
         if !framed {
+            self.title.borrow_mut().take();
             if let Some(mut f) = frame.take() {
                 f.set_hidden(true);
             }
@@ -280,8 +288,16 @@ impl WlWindow {
         match FallbackFrame::new(xdg, shm, subcompositor.clone(), self.shared.qh.clone()) {
             Ok(mut f) => {
                 f.set_scaling_factor(f64::from(self.scale.get()));
-                f.set_title(self.pending.borrow().title.clone());
+                let title = self.pending.borrow().title.clone();
+                f.set_title(title.clone());
                 *frame = Some(f);
+                // Made after the frame, so it lies above the title bar.
+                let mut made = Title::new(&self.shared, xdg.wl_surface(), &title);
+                if let Some(t) = made.as_mut() {
+                    t.set_scale(self.scale.get());
+                    t.set_width(self.logical.get().0);
+                }
+                *self.title.borrow_mut() = made;
             }
             Err(e) => warn!(%e, "no window frame"),
         }
@@ -290,6 +306,9 @@ impl WlWindow {
     /// Tell the compositor where the window is within its surfaces: the frame and the content.
     fn place(&self) {
         let (w, h) = self.logical.get();
+        if let Some(title) = self.title.borrow_mut().as_mut() {
+            title.set_width(w);
+        }
         let mut frame = self.frame.borrow_mut();
         let ((x, y), (gw, gh)) = match frame.as_mut() {
             Some(frame) => {
@@ -393,6 +412,9 @@ impl WlWindow {
         if let Some(frame) = self.frame.borrow_mut().as_mut() {
             frame.set_scaling_factor(f64::from(scale));
         }
+        if let Some(title) = self.title.borrow_mut().as_mut() {
+            title.set_scale(scale);
+        }
         self.dispatch(WindowEvent::ScaleFactorChanged {
             scale_factor: scale,
         });
@@ -405,7 +427,7 @@ impl WlWindow {
         if !self.configured.get() {
             return false;
         }
-        let frame_synced = self.draw_frame();
+        let frame_synced = self.draw_frame(shm);
         if !self.dirty.replace(false) {
             if frame_synced && let Some(xdg) = self.xdg.borrow().as_ref() {
                 xdg.commit();
@@ -482,11 +504,17 @@ impl WlWindow {
     }
 
     /// Draw the frame if it changed. Returns whether the window must be committed for it to show.
-    fn draw_frame(&self) -> bool {
-        match self.frame.borrow_mut().as_mut() {
+    fn draw_frame(&self, shm: &Shm) -> bool {
+        let frame = match self.frame.borrow_mut().as_mut() {
             Some(frame) if frame.is_dirty() && !frame.is_hidden() => frame.draw(),
             _ => false,
-        }
+        };
+        let title = self
+            .title
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|t| t.draw(shm));
+        frame || title
     }
 
     fn show(&self) {
@@ -522,6 +550,7 @@ impl WlWindow {
         // Dropping the toplevel destroys it and its surface; dropping the link takes the window
         // off the accessibility bus.
         self.access.borrow_mut().take();
+        self.title.borrow_mut().take();
         if let Some(mut frame) = self.frame.borrow_mut().take() {
             frame.set_hidden(true);
         }
@@ -546,6 +575,9 @@ impl WlWindow {
             xdg.set_title(pending.title.clone());
             if let Some(frame) = self.frame.borrow_mut().as_mut() {
                 frame.set_title(pending.title.clone());
+            }
+            if let Some(title) = self.title.borrow_mut().as_mut() {
+                title.set_title(&pending.title);
             }
         }
         // The compositor's limits are on the whole window, frame included.
