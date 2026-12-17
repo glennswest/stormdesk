@@ -5,9 +5,15 @@
 pub mod displays;
 pub mod ipc;
 pub mod settings;
+pub mod window_list;
 
-/// Bumped on any breaking change to [`ipc`] types.
-pub const PROTO_VERSION: u32 = 1;
+/// Bumped on any breaking change to [`ipc`] types. 2: the window list's feed and requests
+/// (WLIST, #21).
+pub const PROTO_VERSION: u32 = 2;
+
+/// The layer-shell namespace of the shell's panel surfaces; the compositor gives the panel the
+/// keyboard by it (PANEL-009).
+pub const PANEL_NAMESPACE: &str = "stormdesk-panel";
 
 /// Socket path relative to `$XDG_RUNTIME_DIR`.
 pub const COMPOSITOR_SOCKET: &str = "stormdesk/compositor.sock";

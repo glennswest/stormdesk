@@ -124,7 +124,7 @@ impl MenuIndex {
                 let mut fields = vec![fold(&entry.name)];
                 fields.extend(entry.generic_name.as_deref().map(fold));
                 fields.extend(entry.keywords.iter().map(|k| fold(k)));
-                fields.extend(entry.exec_basename().map(fold));
+                fields.extend(entry.exec_basename().as_deref().map(fold));
                 Indexed {
                     category: Category::from_xdg(&entry.categories),
                     entry,

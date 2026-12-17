@@ -117,11 +117,108 @@ impl DesktopEntry {
         self.try_exec.as_deref().is_none_or(try_exec_ok)
     }
 
-    /// Basename of the executable in `Exec`, without field codes.
-    pub fn exec_basename(&self) -> Option<&str> {
-        let first = self.exec.as_deref()?.split_whitespace().next()?;
-        Some(first.rsplit('/').next().unwrap_or(first))
+    /// Basename of the program `Exec` runs.
+    pub fn exec_basename(&self) -> Option<String> {
+        let program = self.command()?.into_iter().next()?;
+        Some(program.rsplit('/').next().unwrap_or(&program).to_string())
     }
+
+    /// The command line `Exec` gives, to start the application with no files (WLIST-004): split
+    /// into arguments as the specification's quoting rules say, with the field codes for files
+    /// and URLs dropped, `%i` as `--icon <Icon>`, `%c` as the name and `%%` as `%`. `None` when
+    /// there is no `Exec` or it does not parse (an unclosed quote).
+    pub fn command(&self) -> Option<Vec<String>> {
+        let args = split_exec(&unescape(self.exec.as_deref()?))?;
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            match arg.as_str() {
+                "%i" => {
+                    if let Some(icon) = self.icon.as_deref().filter(|i| !i.is_empty()) {
+                        out.push("--icon".to_string());
+                        out.push(icon.to_string());
+                    }
+                }
+                "%c" => out.push(self.name.clone()),
+                "%f" | "%F" | "%u" | "%U" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {}
+                _ => {
+                    let a = expand_codes(&arg, &self.name);
+                    if !a.is_empty() || arg.is_empty() {
+                        out.push(a);
+                    }
+                }
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+/// The escapes every string value may hold: `\s`, `\n`, `\t`, `\r` and `\\`.
+fn unescape(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+/// Split an `Exec` value into arguments: spaces separate them outside double quotes; inside, a
+/// backslash takes the next character as it is.
+fn split_exec(v: &str) -> Option<Vec<String>> {
+    let mut args = Vec::new();
+    let mut cur: Option<String> = None;
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                let arg = cur.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => arg.push(chars.next()?),
+                        other => arg.push(other),
+                    }
+                }
+            }
+            c if c.is_whitespace() => {
+                if let Some(a) = cur.take() {
+                    args.push(a);
+                }
+            }
+            c => cur.get_or_insert_with(String::new).push(c),
+        }
+    }
+    args.extend(cur);
+    Some(args)
+}
+
+/// Field codes inside an argument: `%%` is `%`, `%c` the name, any other is dropped.
+fn expand_codes(arg: &str, name: &str) -> String {
+    let mut out = String::with_capacity(arg.len());
+    let mut chars = arg.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('c') => out.push_str(name),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The `[locale]` suffixes to try for a POSIX locale `lang_COUNTRY.ENCODING@MODIFIER`, most specific
@@ -182,7 +279,7 @@ Name=New Window
         assert_eq!(e.name, "Text Editor");
         assert_eq!(e.keywords, vec!["notepad", "text"]);
         assert_eq!(e.categories, vec!["Utility", "TextEditor"]);
-        assert_eq!(e.exec_basename(), Some("editor"));
+        assert_eq!(e.exec_basename().as_deref(), Some("editor"));
     }
 
     #[test]
@@ -233,6 +330,46 @@ Name=New Window
         assert!(e.visible(|_| true));
         e.try_exec = Some("missing-binary".into());
         assert!(!e.visible(|_| false));
+    }
+
+    #[test]
+    fn exec_command_lines() {
+        let cmd = |exec: &str| {
+            let text =
+                format!("[Desktop Entry]\nType=Application\nName=My App\nIcon=app\nExec={exec}\n");
+            DesktopEntry::parse("a.desktop", &text, None)
+                .unwrap()
+                .command()
+        };
+        let v = |xs: &[&str]| Some(xs.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(cmd("editor %U"), v(&["editor"]));
+        assert_eq!(
+            cmd("viewer --new-window %f"),
+            v(&["viewer", "--new-window"])
+        );
+        assert_eq!(
+            cmd(r#""/opt/my app/run" "a \\"quoted\\" arg" %i %c"#),
+            v(&[
+                "/opt/my app/run",
+                "a \"quoted\" arg",
+                "--icon",
+                "app",
+                "My App"
+            ])
+        );
+        assert_eq!(cmd("calc --rate=100%%"), v(&["calc", "--rate=100%"]));
+        // General escapes come off first; a space that is not quoted still splits.
+        assert_eq!(cmd(r"run\sthis"), v(&["run", "this"]));
+        assert_eq!(cmd(r#""run\sthis""#), v(&["run this"]));
+        assert_eq!(cmd(r#"broken "quote"#), None);
+        assert_eq!(cmd("%U"), None);
+        let e = DesktopEntry::parse(
+            "a.desktop",
+            "[Desktop Entry]\nType=Application\nName=x\nExec=\"/opt/view er/viewer\" -n\n",
+            None,
+        )
+        .unwrap();
+        assert_eq!(e.exec_basename().as_deref(), Some("viewer"));
     }
 
     #[test]

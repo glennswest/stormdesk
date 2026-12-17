@@ -49,6 +49,28 @@ pub enum ShellToCompositor {
     },
     ShowOverview,
     ShowWindowSpread,
+    /// The window list (WLIST-003, WLIST-005): restore if minimized, raise and focus.
+    ActivateWindow {
+        window: WindowId,
+    },
+    MinimizeWindow {
+        window: WindowId,
+    },
+    /// Ask the window's client to close it.
+    CloseWindow {
+        window: WindowId,
+    },
+}
+
+/// A toplevel as the shell's window list sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellWindow {
+    pub id: WindowId,
+    pub app_id: String,
+    pub title: String,
+    pub minimized: bool,
+    /// WLIST-006: it asked for attention and has not had focus since.
+    pub urgent: bool,
 }
 
 /// Messages sent by the compositor.
@@ -72,6 +94,12 @@ pub enum CompositorToShell {
     },
     HotCorner {
         action: HotCornerAction,
+    },
+    /// Every toplevel, in the order they opened, and the focused one. Sent after the handshake
+    /// and again whenever any of it changes.
+    Windows {
+        windows: Vec<ShellWindow>,
+        focused: Option<WindowId>,
     },
 }
 
