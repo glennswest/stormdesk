@@ -16,7 +16,7 @@ a headless backend, so there is no session manager or session file until it can 
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
+| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
 | `stormdesk-shell` | A panel with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page); read-only | reading and writing through settingsd (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside | picking up edits to the files while it runs |
@@ -24,7 +24,7 @@ a headless backend, so there is no session manager or session file until it can 
 | `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
 | `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
 | `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
-| `stormdesk-platform` | Slint platform on the Rust Wayland client (no C): windows, pointer, keyboard (kbvm), cursor shapes, screen readers (accesskit) | used by the apps once it replaces Slint's winit backend (#65) |
+| `stormdesk-platform` | Slint platform on the Rust Wayland client (no C): windows with their own frame where the compositor draws none, pointer, touch, keyboard (kbvm), clipboard and primary selection, input methods, fractional scales, cursor shapes and image cursors, drag-and-drop, screen readers (accesskit) | used by the apps once it replaces Slint's winit backend (#65) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the
@@ -110,7 +110,9 @@ open (COMP-009-a). The shell's layer-shell panel is tested the same way
 (`crates/stormdesk-shell/tests/layer_shell.rs`), including settings applied live; the private
 socket in `crates/stormdesk-compositor/tests/ipc.rs` and `crates/stormdesk-shell/tests/compositor_link.rs`.
 D-Bus tests (settingsd, notifyd, the shell's settings follower) run over a socket pair, without a
-session bus. Spike reports are in `docs/spikes/`.
+session bus. The platform's Wayland test (`crates/stormdesk-platform/tests/wayland.rs`) drives a
+Slint window through every input path and saves screenshots of its steps when `STORMDESK_SHOTS`
+names a directory. Spike reports are in `docs/spikes/`.
 
 ## Rules
 

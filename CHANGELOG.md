@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (window frame, scales, touch, cursors, drag-and-drop)
+- **feat:** window frame (COMP-018, #71). Our compositor draws no decorations, so a
+  stormdesk-platform window draws its own: borders that resize it, a title bar that moves it, and
+  close, maximize and minimize buttons. The window's geometry includes the frame. The panel has
+  none (`no-frame`). The title bar shows no title text yet (#77).
+- **feat:** fractional scale and touch (COMP-019, #72). The compositor tells every surface the
+  output's scale (fractional-scale-v1) and shows it at its logical size through a viewport. The
+  platform draws scale × logical pixels. The seat has a touch device, and taps reach Slint.
+- **feat:** image cursors and drag-and-drop (COMP-020, #73). The compositor offers cursor-shape-v1
+  and image cursors. The platform shows Slint's custom cursors as images. Slint DragAreas start a
+  native drag over wl_data_device with text and file lists, and DropAreas take drops from any
+  client. Cursors on compositors without cursor-shape-v1 are #76.
+- **test:** the headless compositor captures its output as an image (`State::screenshot`). The
+  platform's Wayland test saves four PNGs when `STORMDESK_SHOTS` names a directory.
+
 ### 2026-12-16 (input methods)
 - **feat:** input methods (COMP-017, #70). The compositor offers text-input-v3 to apps and
   input-method-v2 to one input method at a time. stormdesk-platform enables text input for the

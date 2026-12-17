@@ -20,11 +20,13 @@ upstream setting turns that off.
   smithay-client-toolkit (without its xkbcommon feature). It reads keyboards with kbvm, a Rust XKB
   implementation (MIT OR Apache-2.0), from the keymap the compositor sends.
 - It depends on `i-slint-core` at the exact version `slint` pins, for the window adapter hooks Slint
-  keeps out of its public API (cursor changes). A Slint upgrade upgrades both together.
+  keeps out of its public API (cursor changes, input methods, native drags, touch). A Slint upgrade upgrades both together.
 - Until the switch it is a library with its own tests against the headless compositor. #65 tracks
   the switch.
 
 ## Consequences
 - After the switch, stormdesk's windows need a Wayland compositor. There is no X11 path.
 - Slint popups draw inside their window, as Slint does when a platform makes no child windows.
+- Where the compositor draws no decorations (ours draws none), a window draws its frame with the
+  client toolkit's fallback frame, which has no title text (#77).
 - A Slint upgrade that changes the adapter hooks fails to compile here first, not at run time.
