@@ -279,20 +279,38 @@ fn side_by_side(monitors: &[Monitor], override_of: &dyn Fn(&str) -> Override) ->
         .collect()
 }
 
-/// COMP-015: where the pointer goes when moved to `p`. Inside an output it is there; anywhere
-/// else (past an outer edge, or into a gap between outputs) it stops at the nearest point of an
-/// output. `None` when there are no outputs.
-pub fn clamp_point(outputs: &[Rect], p: (f64, f64)) -> Option<(f64, f64)> {
+/// COMP-015: where the pointer goes when moved from `from` to `p`. Inside an output it is there;
+/// anywhere else (past an outer edge, or into a gap between outputs) it stops at the edge of the
+/// output it came from, or where it came from no output (outputs changed under it), at the
+/// nearest point of one. `None` when there are no outputs.
+pub fn clamp_point(
+    outputs: &[Rect],
+    from: Option<(f64, f64)>,
+    p: (f64, f64),
+) -> Option<(f64, f64)> {
     if outputs.iter().any(|r| r.contains(p)) {
         return Some(p);
+    }
+    let clamp = |r: &Rect| {
+        // The right and bottom edges are outside the output: stop just short of them.
+        (
+            p.0.clamp(f64::from(r.x), f64::from(r.x + r.w) - 1.0),
+            p.1.clamp(f64::from(r.y), f64::from(r.y + r.h) - 1.0),
+        )
+    };
+    let came_from = from.and_then(|f| {
+        outputs
+            .iter()
+            .find(|r| r.w > 0 && r.h > 0 && r.contains(f))
+    });
+    if let Some(r) = came_from {
+        return Some(clamp(r));
     }
     outputs
         .iter()
         .filter(|r| r.w > 0 && r.h > 0)
         .map(|r| {
-            // The right and bottom edges are outside the output: stop just short of them.
-            let x = p.0.clamp(f64::from(r.x), f64::from(r.x + r.w) - 1.0);
-            let y = p.1.clamp(f64::from(r.y), f64::from(r.y + r.h) - 1.0);
+            let (x, y) = clamp(r);
             let d = (x - p.0).powi(2) + (y - p.1).powi(2);
             (d, (x, y))
         })
@@ -518,22 +536,19 @@ mod tests {
     fn the_pointer_crosses_shared_edges_and_stops_at_outer_ones() {
         // COMP-015-a: two 1920×1080 outputs side by side.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080)];
-        assert_eq!(
-            clamp_point(&outputs, (1925.0, 500.0)),
-            Some((1925.0, 500.0))
-        );
-        assert_eq!(
-            clamp_point(&outputs, (4000.0, 500.0)),
-            Some((3839.0, 500.0))
-        );
-        assert_eq!(clamp_point(&outputs, (-5.0, -5.0)), Some((0.0, 0.0)));
-        // Different heights: below the shorter output, the pointer stops at its bottom edge.
+        let from = Some((1900.0, 500.0));
+        assert_eq!(clamp_point(&outputs, from, (1925.0, 500.0)), Some((1925.0, 500.0)));
+        let from = Some((3800.0, 500.0));
+        assert_eq!(clamp_point(&outputs, from, (4000.0, 500.0)), Some((3839.0, 500.0)));
+        assert_eq!(clamp_point(&outputs, None, (-5.0, -5.0)), Some((0.0, 0.0)));
+        // Different heights: moving down off the shorter output, the pointer stops at its
+        // bottom edge rather than jumping onto its neighbour.
         let outputs = [Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1280, 720)];
-        assert_eq!(
-            clamp_point(&outputs, (2000.0, 900.0)),
-            Some((2000.0, 719.0))
-        );
-        assert_eq!(clamp_point(&[], (1.0, 1.0)), None);
+        let from = Some((2000.0, 700.0));
+        assert_eq!(clamp_point(&outputs, from, (2000.0, 900.0)), Some((2000.0, 719.0)));
+        // With nowhere it came from, the nearest point of an output.
+        assert_eq!(clamp_point(&outputs, None, (2000.0, 900.0)), Some((1919.0, 900.0)));
+        assert_eq!(clamp_point(&[], None, (1.0, 1.0)), None);
     }
 
     #[test]

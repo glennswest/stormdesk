@@ -930,7 +930,8 @@ impl State {
     /// The pointer moved to `p`, in global logical px, at `time` ms.
     pub fn pointer_motion(&mut self, p: (f64, f64), time: u32) {
         // COMP-015: across shared edges, but no further than the outer ones.
-        let p = arrangement::clamp_point(&self.output_rects(), p).unwrap_or(p);
+        let from = Some(self.pointer_location());
+        let p = arrangement::clamp_point(&self.output_rects(), from, p).unwrap_or(p);
         self.last_time = time;
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.pointer.clone();
@@ -1818,7 +1819,7 @@ impl State {
     /// pointer stays on an output.
     fn relayout(&mut self) {
         // Each window's output and its place on it, before.
-        let before: Vec<(Window, Option<(Output, Point<i32, Logical>)>)> = self
+        let before: Vec<(Window, Option<OnOutput>)> = self
             .space
             .elements()
             .map(|w| {
@@ -1886,7 +1887,7 @@ impl State {
         self.update_scales();
 
         let p = self.pointer_location();
-        if let Some(q) = arrangement::clamp_point(&self.output_rects(), p)
+        if let Some(q) = arrangement::clamp_point(&self.output_rects(), None, p)
             && q != p
         {
             self.pointer_motion(q, self.last_time);
@@ -2008,6 +2009,9 @@ impl State {
         }
     }
 }
+
+/// An output and a place on it, relative to its top left.
+type OnOutput = (Output, Point<i32, Logical>);
 
 /// A mode of `size` physical pixels at 60 Hz.
 fn mode(size: (i32, i32)) -> Mode {

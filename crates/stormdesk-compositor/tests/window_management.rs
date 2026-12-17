@@ -1276,7 +1276,7 @@ fn a_scale_change_brings_windows_back_onto_the_output() {
         Rect::new(890, 540, 300, 200)
     ));
     comp.state_mut().set_output_scale(1.5);
-    // 1280×800 at 1.5 is 854×534 logical.
+    // 1280×800 at 1.5 is 854×534 logical; the layer map rounds the usable area to 853×533.
     assert_eq!(
         comp.state().outputs()[0].geometry,
         Rect::new(0, 0, 854, 534)
@@ -1284,7 +1284,7 @@ fn a_scale_change_brings_windows_back_onto_the_output() {
     assert!(geometry_is(
         &mut comp,
         "org.stormdesk.A",
-        Rect::new(554, 334, 300, 200)
+        Rect::new(553, 333, 300, 200)
     ));
     a.finish();
 }
