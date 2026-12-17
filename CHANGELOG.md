@@ -2,11 +2,27 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (C-free Slint stack, input method gate, title text, cursor themes)
+- **feat:** the settings app and the shell's window fallback run on stormdesk-platform (#65).
+  Slint is built without its winit backend, GL renderer and own accessibility feature, so no C
+  Wayland client is in the graph; `deny.toml` bans wayland-sys's `client`, `cursor`, `egl` and
+  `dlopen` features. Both apps now need a Wayland session.
+- **feat:** only the session's input method gets input-method-v2 (#75). The compositor's new
+  `--input-method PROGRAM` launches it and restarts it like the shell; other clients are not
+  offered the global. Text input stays open to every client.
+- **feat:** the window frame's title bar shows the window's title (#77), in the theme's font and
+  text colours, dimmer when the window is inactive.
+- **feat:** where the compositor offers no cursor-shape-v1, stormdesk windows show named cursors
+  from the user's cursor theme (`XCURSOR_THEME`, `XCURSOR_SIZE`), or a plain arrow of their own
+  (#76).
+- **fix:** the headless compositor's screenshots painted a window's surfaces top first, hiding
+  subsurfaces under the ones below them; they paint bottom to top now.
+
 ### 2026-12-16 (window frame, scales, touch, cursors, drag-and-drop)
 - **feat:** window frame (COMP-018, #71). Our compositor draws no decorations, so a
   stormdesk-platform window draws its own: borders that resize it, a title bar that moves it, and
   close, maximize and minimize buttons. The window's geometry includes the frame. The panel has
-  none (`no-frame`). The title bar shows no title text yet (#77).
+  none (`no-frame`). The title bar showed no title text then (#77).
 - **feat:** fractional scale and touch (COMP-019, #72). The compositor tells every surface the
   output's scale (fractional-scale-v1) and shows it at its logical size through a viewport. The
   platform draws scale × logical pixels. The seat has a touch device, and taps reach Slint.

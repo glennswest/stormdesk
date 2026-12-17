@@ -72,13 +72,13 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
 - Done (2026-12-16): #65 fontconfig half: fontique vendored with a Rust font configuration
   backend (`vendor/fontique/VENDORED.md`, ADR-0008); #66 reviews it against upstream. The
   Wayland client C (Slint's winit backend) is still in the graph.
-- In progress (2026-12-16): #65 Wayland half. `stormdesk-platform` (ADR-0009) replaces Slint's
+- Done (2026-12-16): #65 Wayland half. `stormdesk-platform` (ADR-0009) replaces Slint's
   winit backend; the apps switch once its gap issues are done, and deny.toml then bans
   wayland-sys's C features. Gaps done (2026-12-16): #69 clipboard (COMP-016), #70 input methods
   (COMP-017), #71 window frame (COMP-018), #72 fractional scale and touch (COMP-019), #73 image
-  cursors and drag-and-drop (COMP-020). Next: switch the apps to the platform and drop winit (#65).
-  Follow-ups: #75 (input method restricted to the session's), #76 (cursor theme fallback), #77
-  (title text in the frame).
+  cursors and drag-and-drop (COMP-020). Done (2026-12-16): the apps run on the platform, winit gone, wayland-sys's C features
+  banned (#65); #75 (only the launched input method), #76 (cursor theme fallback), #77 (title text
+  in the frame).
   Owner 2026-12-16: the platform works and is tested before multi-monitor. Next after it: #7 multi-output (P1, COMP-002/015), then #67 (panel per
   output) and #43 (Displays arrangement, admin default).
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs

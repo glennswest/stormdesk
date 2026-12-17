@@ -21,12 +21,16 @@ upstream setting turns that off.
   implementation (MIT OR Apache-2.0), from the keymap the compositor sends.
 - It depends on `i-slint-core` at the exact version `slint` pins, for the window adapter hooks Slint
   keeps out of its public API (cursor changes, input methods, native drags, touch). A Slint upgrade upgrades both together.
-- Until the switch it is a library with its own tests against the headless compositor. #65 tracks
-  the switch.
+- The switch is done (#65): the apps install the platform before their windows. `deny.toml` bans
+  the wayland-sys features that load or link the C client (`client`, `cursor`, `egl`, `dlopen`)
+  rather than the crate, which the Rust client still names; its `server` feature is the
+  compositor's DRM/KMS backend's to decide (#6).
 
 ## Consequences
 - After the switch, stormdesk's windows need a Wayland compositor. There is no X11 path.
 - Slint popups draw inside their window, as Slint does when a platform makes no child windows.
 - Where the compositor draws no decorations (ours draws none), a window draws its frame with the
-  client toolkit's fallback frame, which has no title text (#77).
+  client toolkit's fallback frame, with the title drawn over its title bar by Slint (#77).
+- Where the compositor has no cursor-shape-v1, named cursors come from the user's cursor theme,
+  read in Rust (#76).
 - A Slint upgrade that changes the adapter hooks fails to compile here first, not at run time.

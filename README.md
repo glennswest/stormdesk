@@ -16,7 +16,7 @@ a headless backend, so there is no session manager or session file until it can 
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
+| `stormdesk-compositor` | Headless only: one virtual output, shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; input comes from the embedding program (the tests), as no backend has input devices yet; launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check) | winit and DRM/KMS with real input (#6), server-side title bars and buttons (#8), the window list restoring minimized windows (#14), XWayland; any request on the private socket beyond the handshake (#30) |
 | `stormdesk-shell` | A panel with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live; the list is empty unless `--demo`; links to the compositor's private socket | real windows (#14), menu (#28), calendar (#17), tray (#18) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page); read-only | reading and writing through settingsd (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside | picking up edits to the files while it runs |
@@ -24,7 +24,7 @@ a headless backend, so there is no session manager or session file until it can 
 | `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
 | `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
 | `stormdesk-theme` | Design tokens, the generated Slint `Tokens` global, GTK colour definitions (no component writes them out) | Qt export, icons, cursors (#39, #40) |
-| `stormdesk-platform` | Slint platform on the Rust Wayland client (no C): windows with their own frame where the compositor draws none, pointer, touch, keyboard (kbvm), clipboard and primary selection, input methods, fractional scales, cursor shapes and image cursors, drag-and-drop, screen readers (accesskit) | used by the apps once it replaces Slint's winit backend (#65) |
+| `stormdesk-platform` | Slint platform on the Rust Wayland client (no C), used by the settings app and the shell's window fallback: windows with their own frame and title where the compositor draws none, pointer, touch, keyboard (kbvm), clipboard and primary selection, input methods, fractional scales, cursor shapes, image cursors and cursor themes, drag-and-drop, screen readers (accesskit) | X11 |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the
@@ -51,10 +51,13 @@ cargo xtask help          # every task
 
 ```
 stormdesk-compositor --backend headless [--socket NAME] [--size WxH] [--shell PROGRAM]
+                     [--input-method PROGRAM]
     # --backend is required; --size defaults to 1920x1080; prints WAYLAND_DISPLAY=<name>
     # (the socket name is chosen automatically without --socket); needs XDG_RUNTIME_DIR.
     # --shell launches PROGRAM with WAYLAND_DISPLAY and STORMDESK_COMPOSITOR_SOCKET set, and
-    # restarts it when it exits after 0.5 s, 1 s, 2 s, … up to 10 s (COMP-009)
+    # restarts it when it exits after 0.5 s, 1 s, 2 s, … up to 10 s (COMP-009);
+    # --input-method launches and restarts PROGRAM the same way, and only it may be the
+    # input method (COMP-017)
 stormdesk-shell [--demo] [--dark] [--window]
     # the panel: a layer-shell surface (bottom edge by default) where the compositor offers
     # wlr-layer-shell, a regular window elsewhere or with --window; --dark holds until
@@ -65,7 +68,8 @@ stormdesk-notifyd         # session bus
 ```
 
 The compositor's winit and DRM/KMS backends are #6. Until then `run-nested` shows the panel as a
-window rather than inside a nested compositor. The daemons, compositor and shell log through
+window of the current Wayland session rather than inside a nested compositor. The shell and the
+settings app need a Wayland session. The daemons, compositor and shell log through
 `RUST_LOG`.
 
 ## Configuration
