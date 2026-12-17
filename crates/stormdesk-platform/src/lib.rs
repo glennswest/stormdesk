@@ -11,7 +11,8 @@
 //! - pointer motion, buttons and scrolling;
 //! - keyboard focus, keys with repeat at the compositor's rate, and modifiers;
 //! - cursor shapes, where the compositor offers wp_cursor_shape_v1;
-//! - the clipboard and the primary selection, for copy and paste (`clipboard`).
+//! - the clipboard and the primary selection, for copy and paste (`clipboard`);
+//! - input methods, composing text into the focused field (`ime`).
 //!
 //! Screen readers see each window's accessible items on the AT-SPI bus, and can focus, press,
 //! change and expand them (`access`).
@@ -25,6 +26,7 @@
 
 mod access;
 mod clipboard;
+mod ime;
 mod keys;
 mod window;
 
@@ -98,6 +100,7 @@ pub(crate) struct Shared {
     pub(crate) proxy: Proxy,
     next_window: std::cell::Cell<u64>,
     clipboard: RefCell<clipboard::Clipboards>,
+    text_input: RefCell<ime::TextInput>,
 }
 
 /// The pointer, and the surface it is over since which enter.
@@ -472,6 +475,7 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         proxy: proxy.clone(),
         next_window: std::cell::Cell::new(0),
         clipboard: RefCell::new(clipboard::Clipboards::bind(&globals, &qh)),
+        text_input: RefCell::new(ime::TextInput::bind(&globals, &qh)),
     });
 
     let app = App {
@@ -585,6 +589,7 @@ impl SeatHandler for App {
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             self.keyboard = Some(seat.get_keyboard(qh, ()));
             self.shared.clipboard.borrow_mut().add_seat(qh, &seat);
+            self.shared.text_input.borrow_mut().add_seat(qh, &seat);
         }
         if capability == Capability::Pointer && self.shared.pointer.borrow().pointer.is_none() {
             match self.seat_state.get_pointer(qh, &seat) {

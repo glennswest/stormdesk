@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 
 use i_slint_core::cursor::{MouseCursorHandling, MouseCursorInner};
 use i_slint_core::items::BuiltInMouseCursor;
-use i_slint_core::window::WindowAdapterInternal;
+use i_slint_core::window::{InputMethodProperties, InputMethodRequest, WindowAdapterInternal};
 use slint::platform::software_renderer::{
     PremultipliedRgbaColor, RepaintBufferType, SoftwareRenderer,
 };
@@ -61,6 +61,8 @@ pub(crate) struct WlWindow {
     pixels: RefCell<Vec<PremultipliedRgbaColor>>,
     /// The link to screen readers, while the window is shown.
     access: RefCell<Option<Access>>,
+    /// What the focused text field last asked of the input method (#70), while it wants one.
+    ime: RefCell<Option<InputMethodProperties>>,
 }
 
 impl std::fmt::Debug for WlWindow {
@@ -95,6 +97,7 @@ impl WlWindow {
                 pool: RefCell::new(None),
                 pixels: RefCell::new(Vec::new()),
                 access: RefCell::new(None),
+                ime: RefCell::new(None),
             }
         })
     }
@@ -156,6 +159,17 @@ impl WlWindow {
             .borrow()
             .as_ref()
             .is_some_and(|w| w.wl_surface() == surface)
+    }
+
+    /// Send the input method what the focused field asked for, now that text input is here.
+    pub(crate) fn resend_input_method(&self) {
+        if let Some(xdg) = self.xdg.borrow().as_ref() {
+            let ime = self.ime.borrow();
+            self.shared
+                .text_input
+                .borrow_mut()
+                .request(xdg.wl_surface(), ime.as_ref());
+        }
     }
 
     pub(crate) fn dispatch(&self, event: WindowEvent) {
@@ -471,5 +485,15 @@ impl WindowAdapterInternal for WlWindow {
         _new: Option<i_slint_core::items::ItemRc>,
     ) {
         self.update_access();
+    }
+
+    fn input_method_request(&self, request: InputMethodRequest) {
+        let props = match request {
+            InputMethodRequest::Enable(p) | InputMethodRequest::Update(p) => Some(p),
+            InputMethodRequest::Disable => None,
+            _ => return,
+        };
+        *self.ime.borrow_mut() = props;
+        self.resend_input_method();
     }
 }

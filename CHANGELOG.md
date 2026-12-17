@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### 2026-12-16 (input methods)
+- **feat:** input methods (COMP-017, #70). The compositor offers text-input-v3 to apps and
+  input-method-v2 to one input method at a time. stormdesk-platform enables text input for the
+  focused Slint field. It sends the field's text (up to 4000 bytes around the cursor), the
+  cursor rectangle and the content type (passwords hidden and sensitive). It applies what the
+  input method composes, commits and deletes as Slint composition events.
+
 ### 2026-12-16 (clipboard)
 - **feat:** clipboard and primary selection (COMP-016, #69). The compositor offers wl_data_device
   and primary selection to the client with keyboard focus. stormdesk-platform copies and pastes

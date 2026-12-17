@@ -9,7 +9,8 @@ Display windows, route input, and enforce window-management policy for a traditi
 - Wayland core; xdg-shell (stable); wlr-layer-shell-unstable-v1; xdg-decoration-unstable-v1;
   ext-foreign-toplevel-list-v1; wlr-foreign-toplevel-management-unstable-v1; ext-session-lock-v1;
   ext-idle-notify-v1; ext-image-copy-capture-v1; xdg-activation-v1; fractional-scale-v1;
-  cursor-shape-v1; viewporter; linux-dmabuf-v1; presentation-time; primary-selection-unstable-v1.
+  cursor-shape-v1; viewporter; linux-dmabuf-v1; presentation-time; primary-selection-unstable-v1; text-input-unstable-v3;
+  input-method-unstable-v2.
 - XWayland for X11 clients.
 
 ## Requirements
@@ -31,6 +32,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-014 | MUST | M2 | Keyboard shortcuts configurable through settingsd; defaults in `settings.md`. |
 | COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
 | COMP-016 | MUST | M1 | Clipboard and primary selection (wl_data_device, primary-selection): a client with keyboard focus sets them; only the focused client is offered them, so another client's copy is read when it pastes. (#69) |
+| COMP-017 | MUST | M1 | Input methods (text-input-v3, input-method-v2): one client at a time is the seat's input method; it composes and commits text into the focused client's text field, seeing that field's surrounding text, cursor and content type, and passwords are marked hidden and sensitive. (#70) |
 
 ## Acceptance tests
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
@@ -62,3 +64,7 @@ both are connected and the user has no saved arrangement, then the second output
 Ctrl+C, then the clipboard holds the text; when the clipboard holds other text and the user presses
 Ctrl+V, the window receives it. A double-click on a word makes it the primary selection, and a
 middle click pastes the primary selection.
+**COMP-017-a** — Given a focused Slint text field holding "pasted middle" with the cursor at its
+end, when an input method registers, then it is activated with that text and cursor; when it
+composes "ka" and then deletes the 7 bytes before the cursor and commits "か", the field holds
+"pastedか".

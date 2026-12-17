@@ -42,6 +42,9 @@ use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface,
     with_states,
 };
+use smithay::wayland::input_method::{
+    InputMethodHandler, InputMethodManagerState, PopupSurface as ImePopup,
+};
 use smithay::wayland::output::{OutputHandler, OutputManagerState};
 use smithay::wayland::selection::data_device::{
     ClientDndGrabHandler, DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
@@ -61,11 +64,13 @@ use smithay::wayland::shell::xdg::{
     XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
+use smithay::wayland::text_input::TextInputManagerState;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_compositor, delegate_data_device, delegate_layer_shell, delegate_output,
+    delegate_compositor, delegate_data_device, delegate_input_method_manager, delegate_layer_shell,
+    delegate_output, delegate_text_input_manager,
     delegate_primary_selection, delegate_seat, delegate_shm, delegate_xdg_activation,
     delegate_xdg_shell,
 };
@@ -217,6 +222,12 @@ pub struct State {
     /// The clipboard and the primary selection (#69): offered to the client with keyboard focus.
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
+    /// Text input for clients, and the input method that composes it (#70).
+    pub text_input_state: TextInputManagerState,
+    pub input_method_state: InputMethodManagerState,
+    /// The input method's popups (candidate lists), placed by its text field. They are drawn
+    /// with the other surfaces once the compositor draws to a display (#6).
+    ime_popups: Vec<ImePopup>,
     /// The one seat, with a pointer and a keyboard the backend feeds.
     pub seat: Seat<State>,
     pointer: PointerHandle<State>,
@@ -262,6 +273,9 @@ impl State {
         let xdg_activation_state = XdgActivationState::new::<Self>(dh);
         let data_device_state = DataDeviceState::new::<Self>(dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
+        let text_input_state = TextInputManagerState::new::<Self>(dh);
+        // Any client may be the seat's input method; the seat takes one at a time.
+        let input_method_state = InputMethodManagerState::new::<Self, _>(dh, |_| true);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(dh, "seat0");
         let pointer = seat.add_pointer();
@@ -306,6 +320,9 @@ impl State {
             xdg_activation_state,
             data_device_state,
             primary_selection_state,
+            text_input_state,
+            input_method_state,
+            ime_popups: Vec::new(),
             seat,
             pointer,
             keyboard,
@@ -1203,6 +1220,27 @@ impl DataDeviceHandler for State {
 impl ClientDndGrabHandler for State {}
 impl ServerDndGrabHandler for State {}
 
+impl InputMethodHandler for State {
+    fn new_popup(&mut self, surface: ImePopup) {
+        self.ime_popups.push(surface);
+    }
+
+    fn dismiss_popup(&mut self, surface: ImePopup) {
+        self.ime_popups.retain(|p| p.wl_surface() != surface.wl_surface());
+    }
+
+    fn popup_repositioned(&mut self, _surface: ImePopup) {}
+
+    /// Where the text field's window is, for placing the popup by its cursor.
+    fn parent_geometry(&self, parent: &WlSurface) -> smithay::utils::Rectangle<i32, Logical> {
+        self.space
+            .elements()
+            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == parent))
+            .and_then(|w| self.space.element_geometry(w))
+            .unwrap_or_default()
+    }
+}
+
 impl PrimarySelectionHandler for State {
     fn primary_selection_state(&self) -> &PrimarySelectionState {
         &self.primary_selection_state
@@ -1445,5 +1483,7 @@ delegate_output!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
 delegate_primary_selection!(State);
+delegate_text_input_manager!(State);
+delegate_input_method_manager!(State);
 delegate_xdg_shell!(State);
 delegate_layer_shell!(State);

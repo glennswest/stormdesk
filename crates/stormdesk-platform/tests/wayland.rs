@@ -1,6 +1,7 @@
 //! stormdesk-platform against the headless compositor: a Slint window opens as a toplevel at its
 //! preferred size, takes clicks and typing (with Shift and key repeat), copies and pastes through
-//! the clipboard and the primary selection, and goes away when the event loop ends.
+//! the clipboard and the primary selection, takes text from an input method, and goes away when
+//! the event loop ends.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -10,7 +11,13 @@ use slint::ComponentHandle;
 use stormdesk_compositor::headless::{Headless, SelectionTarget};
 use stormdesk_compositor::state::WindowInfo;
 use stormdesk_platform::QuitHandle;
-use wayland_client::Connection;
+use smithay_client_toolkit::reexports::protocols_misc::zwp_input_method_v2::client::{
+    zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
+    zwp_input_method_v2::{self, ZwpInputMethodV2},
+};
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::{wl_registry::WlRegistry, wl_seat::WlSeat};
+use wayland_client::{Connection, Dispatch, QueueHandle};
 
 const LIMIT: Duration = Duration::from_secs(20);
 const APP_ID: &str = "platform-test";
@@ -192,6 +199,91 @@ impl Client {
     }
 }
 
+/// What the test's input method saw, reported to the test.
+#[derive(Debug, PartialEq)]
+enum ImeSaw {
+    /// Activated on a field holding this text, with the cursor at this byte.
+    Active(String, u32),
+}
+
+/// The input method's state: what the compositor last sent, applied on `done`.
+#[derive(Default)]
+struct Ime {
+    pending: (bool, Option<(String, u32)>),
+    active: bool,
+    surrounding: Option<(String, u32)>,
+    dones: u32,
+}
+
+impl Dispatch<ZwpInputMethodV2, ()> for Ime {
+    fn event(
+        ime: &mut Self,
+        _: &ZwpInputMethodV2,
+        event: zwp_input_method_v2::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_input_method_v2::Event::Activate => ime.pending = (true, None),
+            zwp_input_method_v2::Event::Deactivate => ime.pending = (false, None),
+            zwp_input_method_v2::Event::SurroundingText { text, cursor, .. } => {
+                ime.pending.1 = Some((text, cursor));
+            }
+            zwp_input_method_v2::Event::Done => {
+                ime.dones += 1;
+                let (active, surrounding) = std::mem::take(&mut ime.pending);
+                ime.active = active;
+                ime.surrounding = surrounding;
+                ime.pending.0 = active;
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for Ime {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: <WlRegistry as wayland_client::Proxy>::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+wayland_client::delegate_noop!(Ime: ignore WlSeat);
+wayland_client::delegate_noop!(Ime: ZwpInputMethodManagerV2);
+
+/// An input method on its own connection: once active on a field, it composes "ka", then
+/// replaces the 7 bytes before the cursor with "か" (committing it).
+fn run_input_method(stream: std::os::unix::net::UnixStream, saw: Sender<ImeSaw>) {
+    let conn = Connection::from_socket(stream).unwrap();
+    let (globals, mut queue) = registry_queue_init::<Ime>(&conn).unwrap();
+    let qh = queue.handle();
+    let seat: WlSeat = globals.bind(&qh, 1..=7, ()).unwrap();
+    let manager: ZwpInputMethodManagerV2 = globals.bind(&qh, 1..=1, ()).unwrap();
+    let im = manager.get_input_method(&seat, &qh, ());
+    let mut ime = Ime::default();
+    let end = Instant::now() + LIMIT;
+    while !(ime.active && ime.surrounding.is_some()) {
+        assert!(Instant::now() < end, "the input method is activated");
+        queue.blocking_dispatch(&mut ime).unwrap();
+    }
+    let (text, cursor) = ime.surrounding.clone().unwrap();
+    saw.send(ImeSaw::Active(text, cursor)).unwrap();
+    im.set_preedit_string("ka".into(), 2, 2);
+    im.commit(ime.dones);
+    im.delete_surrounding_text(7, 0);
+    im.commit_string("か".into());
+    im.commit(ime.dones);
+    conn.flush().unwrap();
+    // Stay registered until the compositor goes away.
+    while queue.blocking_dispatch(&mut ime).is_ok() {}
+}
+
 fn run_window(stream: std::os::unix::net::UnixStream, tx: Sender<Event>, quit: Sender<QuitHandle>) {
     let conn = Connection::from_socket(stream).unwrap();
     quit.send(stormdesk_platform::install(conn, APP_ID).unwrap())
@@ -303,6 +395,29 @@ fn a_window_on_the_platform() {
     client.click_with(BTN_MIDDLE, (f64::from(g.x) + 290.0, f64::from(g.y) + 108.0));
     client.wait_for(|e| *e == Event::Edited("pasted middle".into()));
 
+    // An input method: once it registers, the focused field turns text input on and sends its
+    // text and cursor; what the input method composes and commits reaches the field (#70).
+    let stream = client.comp.connect().unwrap();
+    let (saw_tx, saw) = channel();
+    let ime = std::thread::spawn(move || run_input_method(stream, saw_tx));
+    let end = Instant::now() + LIMIT;
+    let active = loop {
+        if let Ok(s) = saw.try_recv() {
+            break s;
+        }
+        assert!(
+            Instant::now() < end && !ime.is_finished(),
+            "the input method is activated"
+        );
+        client.comp.dispatch(Duration::from_millis(10)).unwrap();
+    };
+    assert_eq!(
+        active,
+        ImeSaw::Active("pasted middle".into(), 13),
+        "the input method sees the field's text and cursor"
+    );
+    client.wait_for(|e| *e == Event::Edited("pastedか".into()));
+
     // The toplevel goes away when the event loop ends.
     let comp = client.finish();
     assert!(
@@ -312,4 +427,7 @@ fn a_window_on_the_platform() {
             .all(|w| w.app_id.as_deref() != Some(APP_ID)),
         "the toplevel goes away when the event loop ends"
     );
+    // Closing the compositor ends the input method's connection, and its thread.
+    drop(comp);
+    ime.join().unwrap();
 }
