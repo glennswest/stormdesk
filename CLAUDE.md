@@ -88,6 +88,10 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   fitting, elevation shadows, WCAG pair test. Selecting an accent waits for the Appearance page.
 - Done (2026-12-17): #67 a panel per output (PANEL-010); #43 Displays page (SET-006) over
   wlr-output-management, writing `displays.toml`, which the compositor reads again on change.
+- Done (2026-12-17): #38 token widgets and the toolkit-widget check (THEME-003); #8 server-side
+  title bars (COMP-003); #39 GTK/Qt colour exports and the settings portal backend (THEME-004);
+  #40 original icon and cursor themes (THEME-005, THEME-006), the cursors drawn by
+  `cargo xtask cursors`.
 - Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
   udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
   (requested on buildbox2).

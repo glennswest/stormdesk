@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (token widgets, title bars, colour exports, icons and cursors)
+- **feat:** the theme's own Slint widgets (THEME-003, #38): `stormdesk-theme/ui/widgets.slint`
+  (a button and a combo box drawn from the tokens), written beside `tokens.slint` for the shell,
+  settings and compositor builds. The settings app uses them; `cargo xtask check-colours` also
+  refuses imports of the toolkit's standard widgets.
+- **feat:** server-side decorations (COMP-003, #8). The compositor offers xdg-decoration and
+  draws a 32 px title bar above windows that leave their frame to it (the default): the title,
+  then minimize, maximize (restore while maximized) and close, from the theme's tokens, active
+  and hovered states included. A drag on the title moves the window, a double-click maximizes or
+  restores it; the buttons use the compositor's own minimize, maximize and close. Window
+  geometry, placement, maximize and resize count the bar. stormdesk-platform windows ask for it;
+  a `no-frame` window asks for none.
+- **feat:** GTK and Qt colour exports and the settings portal (THEME-004, #39). settingsd writes
+  `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` and `stormdesk/qt-colors.conf` from the palette at start
+  and on each colour-scheme change, never over a file the user wrote, and is the backend of
+  `org.freedesktop.impl.portal.Settings` (`color-scheme`, `accent-color`, `SettingChanged`);
+  the portal files are in `data/portal/`.
+- **feat:** an original icon theme and cursor theme (THEME-005, THEME-006, #40) in
+  `assets/icons/stormdesk`: 58 SVG icons by context, in the palette's colours, inheriting
+  `hicolor`; every cursor-shape-v1 name as an Xcursor file at 24, 32 and 48 px, drawn by
+  `cargo xtask cursors`. `ci` checks the icon theme (`check-icons`) and that the cursor files
+  match their drawing (`check-cursors`); `cargo xtask icon-sheet` draws every icon on one sheet.
+- **fix:** stormdesk-platform's cursor themes follow `XCURSOR_SIZE`, as documented.
+
 ### 2026-12-17 (a panel per monitor, Displays page)
 - **feat:** a panel on every output (PANEL-010, #67), sized to it and drawn at its scale; one is
   added when an output appears and removed when it goes.
