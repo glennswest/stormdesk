@@ -225,8 +225,8 @@ impl Layout {
         let mut stack = vec![0];
         seen[0] = true;
         while let Some(a) = stack.pop() {
-            for b in 0..rects.len() {
-                if !seen[b] && rects[a].shares_edge(&rects[b]) {
+            for (b, r) in rects.iter().enumerate() {
+                if !seen[b] && rects[a].shares_edge(r) {
                     seen[b] = true;
                     stack.push(b);
                 }

@@ -12,6 +12,32 @@ Prefix: SET · Phase: M3
 | SET-005 | MUST | M3 | Admin defaults from `/etc/stormdesk/settings.d/*.toml`; keys can be locked by admins (government/enterprise deployment). `locked` is an array of setting keys; an admin file that is malformed (including its `locked` list) stops settingsd from starting, naming the file, rather than being skipped. |
 | SET-006 | MUST | M1 | Displays page: arrangement by drag, scale, refresh, primary, with a 15 s revert-confirm dialog. The arrangement is saved per set of connected monitors and applied by the compositor (COMP-015); an administrator can set the default arrangement for all users (#43). |
 
+## Displays page (SET-006)
+
+The page draws the connected monitors to scale as one desktop. A monitor dropped after a drag goes
+to the nearest place where it shares an edge with another and overlaps none, lined up with that
+neighbour's edge when within 48 logical px; a drop that would split the desktop in two is refused.
+Each monitor has a mode (resolution and refresh rate, from those it offers) and a scale (100 % to
+300 %); one is primary. The page reads and changes the monitors through the compositor's output
+management (the standard wlr-output-management protocol, COMP-015).
+
+**Apply** tries the arrangement out. A dialog then asks to keep it and counts down from 15 s;
+**Revert**, or the time running out, puts the previous arrangement back. **Keep** saves it to the
+user's arrangements file, `$XDG_CONFIG_HOME/stormdesk/displays.toml`, replacing the arrangement
+saved for the same monitors; the compositor reads the file again when it changes. A new primary
+takes effect when kept. A user file that cannot be parsed is moved aside to
+`displays.toml.rejected` before a new one is written.
+
+The administrator's default for all users is `/etc/stormdesk/displays.toml`, in the same form
+(see `specs/compositor.md`, COMP-015); the page does not write it.
+
+**SET-006-a** — Given two monitors side by side, when the second is dragged below the first and
+applied, then the compositor places it there; when not kept, it is back beside the first once the
+countdown ends, and nothing is saved.
+**SET-006-b** — Given the same drag with the second made primary, when it is applied and kept,
+then the user's file holds the arrangement for these monitors, the compositor uses it, and the
+second is primary.
+
 ## Default shortcuts
 | Action | Keys |
 |---|---|

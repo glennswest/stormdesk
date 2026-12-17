@@ -101,7 +101,8 @@ window whose cursor is `text`, the pointer shows an image, not the compositor's 
 
 The compositor reads the user's saved arrangements from `$XDG_CONFIG_HOME/stormdesk/displays.toml`
 (`~/.config/stormdesk/displays.toml` when it is unset) and the administrator's defaults from
-`/etc/stormdesk/displays.toml`, at start. A file that is missing holds none; a file that cannot be
+`/etc/stormdesk/displays.toml`, at start and again whenever either changes (it looks once a
+second). A file that is missing holds none; a file that cannot be
 read or parsed is logged and not used, so the desktop starts side by side rather than not at all.
 Both files have the same form:
 
@@ -114,8 +115,15 @@ y = 0
 scale = 1.5                     # optional; the monitor's own otherwise
 width = 3840                    # optional mode, used if the monitor offers it
 height = 2160
+refresh = 60000                 # optional, millihertz; with a mode
 primary = true                  # optional; the first monitor otherwise
 ```
 
-An arrangement applies when it names exactly the connected monitors. A scale or mode set while
-running (the Displays page, #43) holds until the connected monitors change.
+An arrangement applies when it names exactly the connected monitors.
+
+Clients see and change the monitors through wlr-output-management (version 3): each monitor is a
+head with its connector, make, model and serial, its modes, and its current mode, position and
+scale. A configuration applied there is used ahead of the user's saved arrangements until the
+files are read again; it cannot turn a monitor off or rotate it (such a configuration fails).
+Which monitor is primary is not part of the protocol: it comes from the files. A scale or mode set
+by the backend's command line holds until the connected monitors or the files change.
