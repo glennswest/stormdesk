@@ -16,7 +16,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| COMP-001 | MUST | M1 | Run nested (winit), on bare metal (DRM/KMS via libseat), and headless (tests). Headless, the output can be captured as an image: every surface's current buffer composited in stacking order. |
+| COMP-001 | MUST | M1 | Run nested (a window on another Wayland session, ADR-0010), on bare metal (DRM/KMS via libseat), and headless (tests). Headless, the output can be captured as an image: every surface's current buffer composited in stacking order. |
 | COMP-002 | MUST | M1 | Multiple outputs with independent mode, scale (incl. fractional) and position; hotplug without restart. Each output has its own usable area and layer surfaces; a layer surface whose client names no output goes on the primary and follows it. Every surface is told the scale of the output it is mostly on. Windows follow their output when the arrangement moves it; a window on an unplugged output moves to the primary at the same place relative to the output's top left, and a window left outside every output after a scale, mode or arrangement change is brought onto the output it overlaps most. Modes are any size (8K included): buffers are sized from the logical size × scale. (#7) |
 | COMP-003 | MUST | M1 | Server-side decorations by default: title, minimize, maximize, close, drawn from theme tokens. Honour client-side when the client requests it. Offered through xdg-decoration: a window that binds it and asks for nothing, or for server-side, gets a 32 px title bar above its content (the title, then 40 px wide minimize, maximize or restore, and close buttons at the right); the bar is surface-2 while the window is active and surface-1 otherwise, a hovered button surface-3, a hovered close button the error colour. Dragging the title moves the window, a double-click on it maximizes or restores it. A window that asks for client-side, or does not use the protocol, draws its own. |
 | COMP-004 | MUST | M1 | New windows open centred on the output under the pointer, cascaded by 32 logical px if the spot is taken, never off-screen. |
@@ -44,6 +44,9 @@ less, and a `wl_subsurface.place_above`/`place_below` naming the subsurface itse
 answers those with `wl_shm.invalid_fd` and `wl_subsurface.bad_surface` before Smithay sees them.
 
 ## Acceptance tests
+**COMP-001-a** — Given the compositor nested in a host session, when a client maps a window, then
+the host's window shows it and the client gets frame callbacks; a click and a key on the host
+window reach the client, which takes focus.
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
 output under the pointer.
 **COMP-005-a** — Given two overlapping windows and focus on neither, when the user clicks the

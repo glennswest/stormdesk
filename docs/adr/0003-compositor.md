@@ -3,7 +3,7 @@
 Status: Accepted
 
 ## Decision
-- `stormdesk-compositor` is built on Smithay (MIT), with backends: winit (nested dev), DRM/KMS + GBM +
+- `stormdesk-compositor` is built on Smithay (MIT), with backends: nested (ADR-0010 replaces winit), DRM/KMS + GBM +
   libinput + libseat (bare metal), headless (tests).
 - The compositor owns placement, focus, stacking, snapping, workspaces, hot corners and animations.
 - The shell runs as a separate privileged client. Standard protocols first: xdg-shell,
