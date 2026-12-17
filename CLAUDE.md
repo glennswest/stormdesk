@@ -96,6 +96,8 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   desktop-entry resolution (WLIST-010), #21 window list on the compositor's windows (feed and
   requests on the private socket, pins, order, menu, middle click, drag), #22 urgency, #23 panel
   keyboard (Super+Alt+P; Super opening the menu comes with #28). #24 (session) waits for #6.
-- Next: E1 compositor core, starting with #6 (winit and DRM/KMS backends). The DRM/KMS backend needs
-  udev, libinput, libseat and gbm development packages on the build VM, which it lacks today
-  (requested on buildbox2).
+- Done (2026-12-17): #6 nested half: `--backend nested` (ADR-0010 replaces winit, which the
+  wayland-sys bans rule out). #6 stays open for DRM/KMS, moved behind buildbox2#69 (udev, libinput,
+  libseat and gbm development packages on the build VM). #25 (logout) waits for #24, which waits
+  for #6.
+- Next: E1 compositor core: DRM/KMS (#6) once buildbox2#69 is done.

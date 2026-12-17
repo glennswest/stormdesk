@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### 2026-12-17 (nested backend)
+- **feat:** the nested backend (COMP-001, #6, ADR-0010): `stormdesk-compositor --backend nested`
+  runs inside another Wayland session, each output a window there, drawn in software into wl_shm
+  buffers on the Rust Wayland client (no winit, EGL or C libraries). The host's pointer, wheel
+  and keys reach the compositor; a window's new size is its output's mode; clients get frame
+  callbacks; the cursor follows the client's named cursor through cursor-shape. The compositor
+  gains wheel input (`State::pointer_axis`) and frame callbacks (`State::send_frames`). DRM/KMS
+  waits for the build VM's libraries (buildbox2#69).
+
 ### 2026-12-17 (window list, panel keyboard, protocol guard)
 - **fix:** two client requests that panic Smithay 0.7.0 (#59), a `wl_shm_pool.resize` to 0 or
   less and a `wl_subsurface.place_above`/`place_below` naming the subsurface itself, are answered
