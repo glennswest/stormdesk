@@ -7,3 +7,4 @@ Size, effort and syscall-coverage snapshots of the stormdesk epic against its ba
 | [2026-12-17](stormdesk-size-report-2026-12-17.pdf) | Thursday | - | 17 (epic) | 1,110 epic; stormdesk 2,102 | 216 epic; stormdesk 159 (main) |
 | [2026-12-18](stormdesk-size-report-2026-12-18.pdf) | Friday | - | 24 (epic) | 1,158 epic; stormdesk 2,123 | 316 epic; stormdesk 250 (main) |
 | [2026-12-19](stormdesk-size-report-2026-12-19.pdf) | Saturday | - | 24 (epic) | 1,158 epic; stormdesk 2,123 | 316 epic; stormdesk 250 (main) |
+| [2026-12-20](stormdesk-size-report-2026-12-20.pdf) | Sunday | - | 24 (epic) | 1,158 epic; stormdesk 2,123 | 316 epic; stormdesk 250 (main) |
