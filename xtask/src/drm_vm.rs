@@ -1,0 +1,490 @@
+//! `cargo xtask drm-test` (COMP-001-b, #6): the compositor's DRM/KMS backend on a display.
+//!
+//! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
+//! and runs the compositor, the shell and a test window (`examples/vm_client.rs`) on the guest's
+//! display. The test looks at the display itself (QEMU's screendump), moves and clicks the
+//! guest's pointer, types on its keyboard, and plugs in a second display device. It needs
+//! `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+
+/// The displays tried. The first has no cursor of its own, so the pointer is in its picture; the
+/// second does.
+const DISPLAYS: [(&str, bool); 2] = [("bochs-display", true), ("virtio-gpu-pci", false)];
+
+/// The colours of `vm_client.rs`, and of an empty desktop.
+const SHOWN: [u8; 3] = [0x20, 0x40, 0x60];
+const CLICKED: [u8; 3] = [0x20, 0x80, 0x40];
+const TYPED: [u8; 3] = [0x80, 0x40, 0x20];
+const EMPTY: [u8; 3] = [0x20, 0x20, 0x20];
+
+const BOOT: Duration = Duration::from_secs(120);
+const STEP: Duration = Duration::from_secs(20);
+
+/// What the root file system needs before udev can load the rest.
+const EARLY_MODULES: [&str; 3] = ["virtio_pci", "9pnet_virtio", "9p"];
+
+const INIT: &str = "#!/bin/busybox sh
+/bin/busybox mkdir -p /proc /sys /dev /root
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sys /sys
+/bin/busybox mount -t devtmpfs dev /dev
+while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/order
+/bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /root
+/bin/busybox mount -t tmpfs tmpfs /root/run
+/bin/busybox mount -t tmpfs tmpfs /root/tmp
+for d in proc sys dev; do /bin/busybox mount --move /$d /root/$d; done
+exec /bin/busybox switch_root /root /bin/bash @GUEST@
+";
+
+const GUEST: &str = "export PATH=/usr/bin:/usr/sbin HOME=/tmp NO_COLOR=1
+export XDG_RUNTIME_DIR=/run/desk XCURSOR_PATH='@ICONS@'
+export RUST_LOG=info
+mkdir -p -m 700 /run/desk
+mkdir -p /dev/shm && mount -t tmpfs shm /dev/shm
+/usr/lib/systemd/systemd-udevd --daemon
+udevadm trigger --action=add
+udevadm settle
+modprobe -a bochs virtio_gpu virtio_input evdev
+udevadm settle
+ls -l /dev/dri /dev/input
+# There is no seat manager here: the compositor opens the devices itself.
+LIBSEAT_BACKEND=noop '@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
+    --shell '@BIN@/stormdesk-shell' &
+for i in $(seq 100); do [ -S /run/desk/wayland-drm ] && break; sleep 0.1; done
+WAYLAND_DISPLAY=wayland-drm '@BIN@/examples/vm_client' &
+while read -r command; do
+    echo \"guest: $command\"
+    case $command in plug) modprobe vkms ;; esac
+done < /dev/ttyS1
+";
+
+/// Whether this machine can run the test.
+pub fn available() -> bool {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+        .is_ok()
+        && Command::new("qemu-system-x86_64")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// Run the test. The guests' logs and pictures stay in `<target>/drm-test`.
+pub fn run(root: &Path) -> Result<()> {
+    let target =
+        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    let bin = target.join("debug");
+    let dir = target.join("drm-test");
+    std::fs::create_dir_all(&dir)?;
+    let kernel_release = output(Command::new("uname").arg("-r"))?.trim().to_owned();
+    let guest = dir.join("guest.sh");
+    std::fs::write(
+        &guest,
+        GUEST
+            .replace("@BIN@", &bin.to_string_lossy())
+            .replace("@ICONS@", &root.join("assets/icons").to_string_lossy()),
+    )?;
+    let initrd = initramfs(&dir, &kernel_release, &guest)?;
+    for (display, pointer_in_picture) in DISPLAYS {
+        println!("==> drm-test on {display}");
+        let mut vm = Vm::start(&dir, display, &kernel_release, &initrd)?;
+        if let Err(e) = check(&mut vm, pointer_in_picture) {
+            let log = vm.log();
+            let tail: Vec<&str> = log.lines().rev().take(80).collect();
+            for line in tail.iter().rev() {
+                eprintln!("guest| {line}");
+            }
+            return Err(e.context(format!("on {display}")));
+        }
+    }
+    Ok(())
+}
+
+fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
+    // The window opens centred, below its title bar.
+    let first = vm.wait_for("the window", BOOT, |s| s.at_centre(0, 60) == SHOWN)?;
+    let (w, h) = (first.width, first.height);
+    println!("    the window is on the {w}x{h} display");
+    vm.wait_for("the panel", STEP, |s| {
+        (0..s.width).any(|x| s.at(x, s.height - 5) != EMPTY)
+    })?;
+    vm.wait_for("the title bar", STEP, |s| {
+        // Up from the middle to the window's top edge: the bar is above it.
+        let x = s.width / 2 - 100;
+        let top = (0..s.height / 2).rev().find(|y| s.at(x, *y) != SHOWN);
+        top.is_some_and(|y| y > 32 && s.at(x, y - 8) != EMPTY && s.at(x, y - 40) == EMPTY)
+    })?;
+
+    vm.point(100, 100, (w, h))?;
+    if pointer_in_picture {
+        vm.wait_for("the pointer", STEP, |s| {
+            (96..124).any(|x| (96..124).any(|y| s.at(x, y) != EMPTY))
+        })?;
+    }
+    vm.point(w / 2, h / 2 + 100, (w, h))?;
+    if pointer_in_picture {
+        vm.wait_for("the pointer to leave", STEP, |s| {
+            (96..124).all(|x| (96..124).all(|y| s.at(x, y) == EMPTY))
+        })?;
+    }
+    vm.click()?;
+    vm.wait_for("the click", STEP, |s| s.at_centre(-100, 60) == CLICKED)?;
+    // The click gave it the keyboard.
+    vm.qmp(
+        "send-key",
+        json!({"keys": [{"type": "qcode", "data": "a"}]}),
+    )?;
+    vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
+
+    ensure!(vm.monitors() == 1, "one monitor before the second display");
+    vm.tell("plug")?;
+    let end = Instant::now() + STEP;
+    while vm.monitors() < 2 {
+        ensure!(
+            Instant::now() < end,
+            "the second display's monitor was not used"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    vm.wait_for("the first display after the second came", STEP, |s| {
+        s.at_centre(-100, 60) == TYPED
+    })?;
+    println!("    window, panel, title bar, pointer, click, key and a second display: all seen");
+    Ok(())
+}
+
+/// A picture of the guest's display.
+struct Screen {
+    width: usize,
+    height: usize,
+    rgb: Vec<u8>,
+}
+
+impl Screen {
+    /// Read a binary PPM (P6), as QEMU writes it.
+    fn parse(ppm: &[u8]) -> Result<Self> {
+        let mut at = 0;
+        let mut word = || -> Result<String> {
+            let start = at;
+            while ppm.get(at).is_some_and(|b| !b.is_ascii_whitespace()) {
+                at += 1;
+            }
+            let w = String::from_utf8_lossy(&ppm[start..at]).into_owned();
+            at += 1;
+            ensure!(!w.is_empty(), "cut short");
+            Ok(w)
+        };
+        ensure!(word()? == "P6", "not a PPM");
+        let (width, height): (usize, usize) = (word()?.parse()?, word()?.parse()?);
+        ensure!(word()? == "255", "not 8 bits a colour");
+        let rgb = ppm[at.min(ppm.len())..].to_vec();
+        ensure!(rgb.len() >= width * height * 3, "cut short");
+        Ok(Self { width, height, rgb })
+    }
+
+    fn at(&self, x: usize, y: usize) -> [u8; 3] {
+        let i = (y * self.width + x) * 3;
+        match self.rgb.get(i..i + 3) {
+            Some(p) if x < self.width => [p[0], p[1], p[2]],
+            _ => [0; 3],
+        }
+    }
+
+    /// The pixel this far from the middle.
+    fn at_centre(&self, dx: isize, dy: isize) -> [u8; 3] {
+        self.at(
+            (self.width / 2).saturating_add_signed(dx),
+            (self.height / 2).saturating_add_signed(dy),
+        )
+    }
+}
+
+struct Vm {
+    qemu: Child,
+    qmp: BufReader<UnixStream>,
+    commands: UnixStream,
+    log: PathBuf,
+    picture: PathBuf,
+}
+
+impl Vm {
+    fn start(dir: &Path, display: &str, release: &str, initrd: &Path) -> Result<Self> {
+        let log = dir.join(format!("{display}.log"));
+        let picture = dir.join(format!("{display}.ppm"));
+        // Socket paths are short of room, and the target directory may be deep.
+        let sockets = std::env::temp_dir();
+        let id = std::process::id();
+        let qmp = sockets.join(format!("drm-test-{id}-qmp"));
+        let tty = sockets.join(format!("drm-test-{id}-tty"));
+        for f in [&log, &picture, &qmp, &tty] {
+            let _ = std::fs::remove_file(f);
+        }
+        let kernel = [
+            format!("/lib/modules/{release}/vmlinuz"),
+            format!("/boot/vmlinuz-{release}"),
+        ]
+        .into_iter()
+        .find(|k| std::fs::File::open(k).is_ok())
+        .context("this machine's kernel cannot be read")?;
+        let mut qemu = Command::new("qemu-system-x86_64")
+            .args(["-machine", "q35,accel=kvm", "-cpu", "host"])
+            .args(["-m", "2048", "-smp", "4", "-nodefaults", "-no-reboot"])
+            .args(["-display", "none", "-device", display])
+            .args(["-device", "virtio-tablet-pci"])
+            .args(["-device", "virtio-keyboard-pci"])
+            .args(["-kernel", &kernel, "-initrd"])
+            .arg(initrd)
+            .args(["-append", "console=ttyS0 quiet selinux=0 panic=-1"])
+            .arg("-serial")
+            .arg(format!("file:{}", log.display()))
+            .arg("-serial")
+            .arg(format!("unix:{},server=on,wait=off", tty.display()))
+            .arg("-qmp")
+            .arg(format!("unix:{},server=on,wait=off", qmp.display()))
+            .args([
+                "-virtfs",
+                "local,path=/,mount_tag=host,security_model=none,readonly=on,multidevs=remap",
+            ])
+            .stdin(Stdio::null())
+            .spawn()
+            .context("starting QEMU")?;
+        let connect = |path: &Path, qemu: &mut Child| -> Result<UnixStream> {
+            let end = Instant::now() + STEP;
+            loop {
+                if let Ok(s) = UnixStream::connect(path) {
+                    let _ = std::fs::remove_file(path);
+                    return Ok(s);
+                }
+                if let Some(status) = qemu.try_wait()? {
+                    bail!("QEMU ended: {status}");
+                }
+                if Instant::now() > end {
+                    let _ = qemu.kill();
+                    bail!("QEMU does not answer");
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let control = connect(&qmp, &mut qemu)?;
+        let commands = connect(&tty, &mut qemu)?;
+        control.set_read_timeout(Some(STEP))?;
+        let mut vm = Self {
+            qemu,
+            qmp: BufReader::new(control),
+            commands,
+            log,
+            picture,
+        };
+        // The greeting, then out of the negotiation.
+        vm.reply()?;
+        vm.qmp("qmp_capabilities", json!({}))?;
+        Ok(vm)
+    }
+
+    fn reply(&mut self) -> Result<Value> {
+        let mut line = String::new();
+        ensure!(self.qmp.read_line(&mut line)? > 0, "QEMU ended");
+        Ok(serde_json::from_str(&line)?)
+    }
+
+    fn qmp(&mut self, command: &str, arguments: Value) -> Result<()> {
+        let message = json!({"execute": command, "arguments": arguments});
+        writeln!(self.qmp.get_mut(), "{message}")?;
+        loop {
+            let reply = self.reply()?;
+            if let Some(e) = reply.get("error") {
+                bail!("{command}: {e}");
+            }
+            if reply.get("return").is_some() {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Put the pointer at a pixel of the display.
+    fn point(&mut self, x: usize, y: usize, size: (usize, usize)) -> Result<()> {
+        // Absolute axes run from 0 to 0x7fff; the middle of the pixel.
+        let axis = |v: usize, of: usize| (2 * v + 1) * 0x7fff / (2 * of);
+        self.qmp(
+            "input-send-event",
+            json!({"events": [
+                {"type": "abs", "data": {"axis": "x", "value": axis(x, size.0)}},
+                {"type": "abs", "data": {"axis": "y", "value": axis(y, size.1)}},
+            ]}),
+        )
+    }
+
+    fn click(&mut self) -> Result<()> {
+        for down in [true, false] {
+            self.qmp(
+                "input-send-event",
+                json!({"events": [{"type": "btn", "data": {"button": "left", "down": down}}]}),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Have the guest's script do something.
+    fn tell(&mut self, command: &str) -> Result<()> {
+        writeln!(self.commands, "{command}")?;
+        Ok(())
+    }
+
+    fn log(&self) -> String {
+        std::fs::read(&self.log)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default()
+    }
+
+    /// How many monitors the compositor has started driving.
+    fn monitors(&self) -> usize {
+        self.log().matches("monitor driven").count()
+    }
+
+    fn wait_for(
+        &mut self,
+        what: &str,
+        limit: Duration,
+        seen: impl Fn(&Screen) -> bool,
+    ) -> Result<Screen> {
+        let end = Instant::now() + limit;
+        loop {
+            if let Some(status) = self.qemu.try_wait()? {
+                bail!("the guest ended ({status}) before {what} was seen");
+            }
+            // Before the guest has set a mode there may be no picture to take.
+            let taken = self.qmp("screendump", json!({"filename": self.picture}));
+            if taken.is_ok()
+                && let Ok(screen) = Screen::parse(&std::fs::read(&self.picture)?)
+                && seen(&screen)
+            {
+                return Ok(screen);
+            }
+            if Instant::now() > end {
+                bail!(
+                    "{what} was not seen on the display (its picture: {})",
+                    self.picture.display()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        let _ = self.qemu.kill();
+        let _ = self.qemu.wait();
+    }
+}
+
+fn output(command: &mut Command) -> Result<String> {
+    let out = command
+        .output()
+        .with_context(|| format!("running {command:?}"))?;
+    ensure!(
+        out.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The first files the guest has: busybox and what mounts the root file system.
+fn initramfs(dir: &Path, release: &str, guest: &Path) -> Result<PathBuf> {
+    let tree = dir.join("initramfs");
+    let _ = std::fs::remove_dir_all(&tree);
+    std::fs::create_dir_all(tree.join("bin"))?;
+    std::fs::create_dir_all(tree.join("modules"))?;
+    let busybox = ["/usr/bin/busybox", "/usr/sbin/busybox"]
+        .into_iter()
+        .find(|p| Path::new(p).exists())
+        .context("busybox is not installed")?;
+    std::fs::copy(busybox, tree.join("bin/busybox"))?;
+    let init = tree.join("init");
+    std::fs::write(&init, INIT.replace("@GUEST@", &guest.to_string_lossy()))?;
+    output(Command::new("chmod").arg("755").arg(&init))?;
+
+    let mut order: Vec<String> = Vec::new();
+    for module in EARLY_MODULES {
+        let needs = output(Command::new("modprobe").args(["-S", release, "-D", module]))?;
+        // "insmod PATH", or "builtin NAME" for what the kernel has.
+        for path in needs.lines().filter_map(|l| l.strip_prefix("insmod ")) {
+            let path = path.trim();
+            let file = Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .context("a module without a name")?;
+            let name = file
+                .trim_end_matches(".xz")
+                .trim_end_matches(".zst")
+                .to_owned();
+            if order.contains(&name) {
+                continue;
+            }
+            let to = tree.join("modules").join(&name);
+            let tool = match file.rsplit('.').next() {
+                Some("xz") => Some("xz"),
+                Some("zst") => Some("zstd"),
+                _ => None,
+            };
+            match tool {
+                None => {
+                    std::fs::copy(path, &to)?;
+                }
+                Some(tool) => {
+                    let out = std::fs::File::create(&to)?;
+                    let status = Command::new(tool)
+                        .args(["-dc", path])
+                        .stdout(out)
+                        .status()?;
+                    ensure!(status.success(), "unpacking {path}");
+                }
+            }
+            order.push(name);
+        }
+    }
+    let mut list = order.join("\n");
+    list.push('\n');
+    std::fs::write(tree.join("modules/order"), list)?;
+
+    let image = dir.join("initramfs.cpio");
+    let status = Command::new("sh")
+        .args(["-c", "find . | cpio -o -H newc --quiet > \"$1\"", "sh"])
+        .arg(&image)
+        .current_dir(&tree)
+        .status()?;
+    ensure!(status.success(), "packing the guest's first files");
+    Ok(image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_is_read() -> Result<()> {
+        let mut ppm = b"P6\n2 2\n255\n".to_vec();
+        ppm.extend([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        let s = Screen::parse(&ppm)?;
+        assert_eq!((s.width, s.height), (2, 2));
+        assert_eq!(s.at(1, 0), [4, 5, 6]);
+        assert_eq!(s.at_centre(-1, 0), [7, 8, 9]);
+        assert_eq!(s.at(2, 0), [0; 3], "outside");
+        assert!(Screen::parse(&ppm[..ppm.len() - 1]).is_err());
+        assert!(Screen::parse(b"P5\n1 1\n255\nx").is_err());
+        assert!(Screen::parse(b"").is_err());
+        Ok(())
+    }
+}

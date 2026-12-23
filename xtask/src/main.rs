@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod cursors;
+mod drm_vm;
 mod icons;
 
 /// The cargo-deny release the build installs and `ci` expects (scripts/build.sh).
@@ -16,7 +17,7 @@ const USAGE: &str = "\
 usage: cargo xtask <task>
 
   ci                   everything the build checks: stubs, names, colours, icons, cursors,
-                       Slint licence exceptions, rustfmt, clippy, tests, cargo-deny
+                       Slint licence exceptions, rustfmt, clippy, tests, drm-test, cargo-deny
   check-names          no denylisted third-party names in the tree (ADR-0005)
   check-colours        no literal colours or toolkit widgets in .slint files (THEME-003)
   check-icons          the icon theme follows the Icon Theme Specification (THEME-005)
@@ -25,6 +26,7 @@ usage: cargo xtask <task>
   icon-sheet <png>     draw every icon on one sheet
   check-stubs          no stub markers outside tests (scripts/check-stubs.sh)
   check-deny-slint     deny.toml grants GPL-3.0-only to Slint crates and nothing else (ADR-0002)
+  drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b)
   run-nested           run the panel with sample windows in a window of the current session
   help                 this text";
 
@@ -308,6 +310,12 @@ fn ci() -> Result<()> {
         "warnings",
     ])?;
     cargo(&["test", "--locked", "--workspace"])?;
+    if drm_vm::available() {
+        drm_test()?;
+    } else {
+        // Said out loud: the build VM has both, a developer's machine may not.
+        println!("==> drm-test SKIPPED: it needs /dev/kvm and qemu-system-x86_64");
+    }
     // The vendored fontique is a patched dependency, not a member: lint and test it on its own,
     // for its Rust font configuration backend (#65).
     cargo(&[
@@ -322,6 +330,21 @@ fn ci() -> Result<()> {
     ])?;
     cargo(&["test", "--locked", "-p", "fontique", "--lib"])?;
     cargo_deny()
+}
+
+/// The DRM/KMS backend in a guest with a display (#6).
+fn drm_test() -> Result<()> {
+    cargo(&[
+        "build",
+        "--locked",
+        "-p",
+        "stormdesk-compositor",
+        "-p",
+        "stormdesk-shell",
+        "--bins",
+        "--examples",
+    ])?;
+    drm_vm::run(&root())
 }
 
 fn main() -> Result<()> {
@@ -340,9 +363,9 @@ fn main() -> Result<()> {
                 .context("icon-sheet needs an output path")?;
             std::fs::write(&out, icons::sheet(&root())?).with_context(|| out.clone())
         }
+        "drm-test" => drm_test(),
         "check-deny-slint" => check_deny_slint(),
-        // The compositor's nested (winit) backend is #6; until it lands the panel runs as a
-        // regular window, which needs no compositor of ours.
+        // The panel as a regular window, which needs no compositor of ours.
         "run-nested" => cargo(&["run", "-p", "stormdesk-shell", "--", "--window", "--demo"]),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
