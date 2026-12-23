@@ -3,8 +3,8 @@
 //! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
 //! and runs the compositor, the shell and a test window (`examples/vm_client.rs`) on the guest's
 //! display. The test looks at the display itself (QEMU's screendump), moves and clicks the
-//! guest's pointer, types on its keyboard, and plugs in a second display device. It needs
-//! `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
+//! guest's pointer, types on its keyboard, goes to another virtual terminal and back, and plugs a
+//! second display device and its monitor in and out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -55,14 +55,29 @@ udevadm settle
 modprobe -a bochs virtio_gpu virtio_input evdev
 udevadm settle
 ls -l /dev/dri /dev/input
-# There is no seat manager here: the compositor opens the devices itself.
-LIBSEAT_BACKEND=noop '@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
+# There is no seat manager here: libseat's own, inside the compositor, switches the terminals.
+LIBSEAT_BACKEND=builtin '@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
     --shell '@BIN@/stormdesk-shell' &
 for i in $(seq 100); do [ -S /run/desk/wayland-drm ] && break; sleep 0.1; done
 WAYLAND_DISPLAY=wayland-drm '@BIN@/examples/vm_client' &
+card=/sys/kernel/config/vkms/second
 while read -r command; do
     echo \"guest: $command\"
-    case $command in plug) modprobe vkms ;; esac
+    case $command in
+    plug)
+        # A second display device with one monitor.
+        modprobe vkms create_default_dev=0
+        mount -t configfs config /sys/kernel/config 2>/dev/null
+        mkdir $card $card/planes/p $card/crtcs/c $card/encoders/e $card/connectors/k
+        echo 1 > $card/planes/p/type
+        ln -s $card/crtcs/c $card/planes/p/possible_crtcs/c
+        ln -s $card/crtcs/c $card/encoders/e/possible_crtcs/c
+        ln -s $card/encoders/e $card/connectors/k/possible_encoders/e
+        echo 1 > $card/enabled ;;
+    monitor-out) echo 2 > $card/connectors/k/status ;;
+    monitor-in) echo 1 > $card/connectors/k/status ;;
+    unplug) echo 0 > $card/enabled ;;
+    esac
 done < /dev/ttyS1
 ";
 
@@ -141,26 +156,41 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.click()?;
     vm.wait_for("the click", STEP, |s| s.at_centre(-100, 60) == CLICKED)?;
     // The click gave it the keyboard.
-    vm.qmp(
-        "send-key",
-        json!({"keys": [{"type": "qcode", "data": "a"}]}),
-    )?;
+    vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
-    ensure!(vm.monitors() == 1, "one monitor before the second display");
-    vm.tell("plug")?;
-    let end = Instant::now() + STEP;
-    while vm.monitors() < 2 {
-        ensure!(
-            Instant::now() < end,
-            "the second display's monitor was not used"
-        );
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    vm.wait_for("the first display after the second came", STEP, |s| {
+    // To another virtual terminal and back (COMP-021-b).
+    vm.keys(&["ctrl", "alt", "f2"])?;
+    vm.wait_for_log("the seat went to another session", 1)?;
+    vm.wait_for("the other terminal", STEP, |s| {
+        s.at_centre(-100, 60) != TYPED && s.at_centre(-100, 60) != EMPTY
+    })?;
+    vm.keys(&["alt", "f1"])?;
+    vm.wait_for_log("the seat is ours", 1)?;
+    vm.wait_for("the desktop again", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
     })?;
-    println!("    window, panel, title bar, pointer, click, key and a second display: all seen");
+    vm.click()?;
+    vm.wait_for("a click after coming back", STEP, |s| {
+        s.at_centre(-100, 60) == CLICKED
+    })?;
+
+    // A second display device, its monitor out and in again, and the device gone.
+    vm.wait_for_log("monitor driven", 1)?;
+    vm.tell("plug")?;
+    vm.wait_for_log("monitor driven", 2)?;
+    vm.tell("monitor-out")?;
+    vm.wait_for_log("monitor disconnected", 1)?;
+    vm.tell("monitor-in")?;
+    vm.wait_for_log("monitor driven", 3)?;
+    vm.tell("unplug")?;
+    vm.wait_for_log("display device removed", 1)?;
+    vm.keys(&["a"])?;
+    vm.wait_for("a key after the second display went", STEP, |s| {
+        s.at_centre(-100, 60) == TYPED
+    })?;
+    println!("    window, panel, title bar, pointer, click and key: seen");
+    println!("    another virtual terminal and back, a second display in and out: seen");
     Ok(())
 }
 
@@ -347,9 +377,29 @@ impl Vm {
             .unwrap_or_default()
     }
 
-    /// How many monitors the compositor has started driving.
-    fn monitors(&self) -> usize {
-        self.log().matches("monitor driven").count()
+    /// Press these keys together and let go.
+    fn keys(&mut self, keys: &[&str]) -> Result<()> {
+        let keys: Vec<Value> = keys
+            .iter()
+            .map(|k| json!({"type": "qcode", "data": k}))
+            .collect();
+        self.qmp("send-key", json!({"keys": keys}))
+    }
+
+    /// Wait until the guest's log has `text` this many times.
+    fn wait_for_log(&mut self, text: &str, times: usize) -> Result<()> {
+        let end = Instant::now() + STEP;
+        while self.log().matches(text).count() < times {
+            if let Some(status) = self.qemu.try_wait()? {
+                bail!("the guest ended ({status}) before \"{text}\" was logged");
+            }
+            ensure!(
+                Instant::now() < end,
+                "the guest did not log \"{text}\" {times} times"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Ok(())
     }
 
     fn wait_for(

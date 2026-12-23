@@ -100,4 +100,6 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   wayland-sys bans rule out). #6 stays open for DRM/KMS, moved behind buildbox2#69 (udev, libinput,
   libseat and gbm development packages on the build VM). #25 (logout) waits for #24, which waits
   for #6.
-- Next: E1 compositor core: DRM/KMS (#6) once buildbox2#69 is done.
+- Done (2026-12-23): #6 DRM/KMS half: `--backend drm` (ADR-0011), virtual terminals (COMP-021),
+  popups and cursors drawn. `cargo xtask drm-test` runs it on a display in a QEMU guest, in ci.
+- Next: the session (#24), then logout (#25), on the way to #81.

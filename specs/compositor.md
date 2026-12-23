@@ -51,10 +51,14 @@ window reach the client, which takes focus.
 **COMP-001-b** — Given the compositor on a display device of a virtual machine, with the shell
 and a client's window, then the display shows the panel, the window and its title bar; the pointer is
 shown where it is moved to; a click and a key reach the client, which takes focus; when a second
-display device is added, its monitor becomes an output without a restart.
+display device is added, its monitor becomes an output without a restart, and the monitor and the
+device can be removed again while the rest keeps working.
 (`cargo xtask drm-test`)
 **COMP-021-a** — Given Ctrl and Alt held, when F2 is pressed, then the compositor asks the seat for
 virtual terminal 2 and no client sees the key; F2 alone goes to the focused client.
+**COMP-021-b** — Given the compositor on a virtual terminal, when the user switches to another and
+back, then the display shows the other terminal, then the desktop as it was, and a click reaches the
+client again. (`cargo xtask drm-test`)
 **COMP-004-a** — Given an empty output, when a client maps a 800×600 window, then it is centred on the
 output under the pointer.
 **COMP-005-a** — Given two overlapping windows and focus on neither, when the user clicks the
