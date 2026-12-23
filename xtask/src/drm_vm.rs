@@ -1,7 +1,8 @@
 //! `cargo xtask drm-test` (COMP-001-b, #6): the compositor's DRM/KMS backend on a display.
 //!
 //! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
-//! and runs the compositor, the shell and a test window (`examples/vm_client.rs`) on the guest's
+//! with changes kept in memory, and starts systemd. An ordinary user's login session on the first
+//! virtual terminal, given its devices by logind, runs the compositor, the shell and a test window (`examples/vm_client.rs`) on the guest's
 //! display. The test looks at the display itself (QEMU's screendump), moves and clicks the
 //! guest's pointer, types on its keyboard, goes to another virtual terminal and back, and plugs a
 //! second display device and its monitor in and out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
@@ -29,7 +30,7 @@ const BOOT: Duration = Duration::from_secs(120);
 const STEP: Duration = Duration::from_secs(20);
 
 /// What the root file system needs before udev can load the rest.
-const EARLY_MODULES: [&str; 3] = ["virtio_pci", "9pnet_virtio", "9p"];
+const EARLY_MODULES: [&str; 4] = ["virtio_pci", "9pnet_virtio", "9p", "overlay"];
 
 const INIT: &str = "#!/bin/busybox sh
 /bin/busybox mkdir -p /proc /sys /dev /root
@@ -37,37 +38,94 @@ const INIT: &str = "#!/bin/busybox sh
 /bin/busybox mount -t sysfs sys /sys
 /bin/busybox mount -t devtmpfs dev /dev
 while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/order
-/bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /root
-/bin/busybox mount -t tmpfs tmpfs /root/run
-/bin/busybox mount -t tmpfs tmpfs /root/tmp
+/bin/busybox mkdir -p /host /rw
+/bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /host
+/bin/busybox mount -t tmpfs tmpfs /rw
+/bin/busybox mkdir -p /rw/upper /rw/work
+/bin/busybox mount -t overlay -o lowerdir=/host,upperdir=/rw/upper,workdir=/rw/work root /root
+/bin/busybox cp -r /etc /root/
 for d in proc sys dev; do /bin/busybox mount --move /$d /root/$d; done
-exec /bin/busybox switch_root /root /bin/bash @GUEST@
+exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
-const GUEST: &str = "export PATH=/usr/bin:/usr/sbin HOME=/tmp NO_COLOR=1
-export XDG_RUNTIME_DIR=/run/desk XCURSOR_PATH='@ICONS@'
-export RUST_LOG=info
-mkdir -p -m 700 /run/desk
-mkdir -p /dev/shm && mount -t tmpfs shm /dev/shm
-/usr/lib/systemd/systemd-udevd --daemon
-udevadm trigger --action=add
-udevadm settle
-modprobe -a bochs virtio_gpu virtio_input evdev
-udevadm settle
-ls -l /dev/dri /dev/input
-# There is no seat manager here: libseat's own, inside the compositor, switches the terminals.
-LIBSEAT_BACKEND=builtin '@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
+/// Files the guest has in place of this machine's.
+const ETC: [(&str, &str); 6] = [
+    // This machine's disks are not there.
+    ("fstab", ""),
+    // A login session on the seat, without a password: no account is touched.
+    (
+        "pam.d/drm-test",
+        "auth required pam_permit.so
+account required pam_permit.so
+session required pam_systemd.so class=user type=wayland
+",
+    ),
+    (
+        "systemd/system/drm-test.target",
+        "[Unit]
+Requires=basic.target
+Wants=drm-test-devices.service drm-test-desktop.service drm-test-commands.service
+After=basic.target
+AllowIsolate=yes
+",
+    ),
+    (
+        "systemd/system/drm-test-devices.service",
+        "[Service]
+Type=oneshot
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=-/usr/sbin/modprobe -a bochs virtio_gpu virtio_input evdev
+ExecStart=/usr/bin/udevadm settle
+ExecStart=/usr/bin/ls -l /dev/dri /dev/input
+",
+    ),
+    (
+        "systemd/system/drm-test-desktop.service",
+        "[Unit]
+Requires=drm-test-devices.service
+Wants=systemd-logind.service
+After=drm-test-devices.service systemd-logind.service systemd-user-sessions.service
+[Service]
+User=@USER@
+PAMName=drm-test
+TTYPath=/dev/tty1
+StandardInput=tty-fail
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/bin/bash @DIR@/desktop.sh
+",
+    ),
+    (
+        "systemd/system/drm-test-commands.service",
+        "[Service]
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/bin/bash @DIR@/commands.sh
+",
+    ),
+];
+
+/// The user's session.
+const DESKTOP: &str = "export NO_COLOR=1 RUST_LOG=info XCURSOR_PATH='@ICONS@'
+export LIBSEAT_BACKEND=logind
+'@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
     --shell '@BIN@/stormdesk-shell' &
-for i in $(seq 100); do [ -S /run/desk/wayland-drm ] && break; sleep 0.1; done
+for i in $(seq 100); do [ -S $XDG_RUNTIME_DIR/wayland-drm ] && break; sleep 0.1; done
 WAYLAND_DISPLAY=wayland-drm '@BIN@/examples/vm_client' &
-card=/sys/kernel/config/vkms/second
+wait
+";
+
+/// What the test has the guest do, as root.
+const COMMANDS: &str = "card=/sys/kernel/config/vkms/second
 while read -r command; do
     echo \"guest: $command\"
     case $command in
     plug)
         # A second display device with one monitor.
         modprobe vkms create_default_dev=0
-        mount -t configfs config /sys/kernel/config 2>/dev/null
+        mountpoint -q /sys/kernel/config || mount -t configfs config /sys/kernel/config
         mkdir $card $card/planes/p $card/crtcs/c $card/encoders/e $card/connectors/k
         echo 1 > $card/planes/p/type
         ln -s $card/crtcs/c $card/planes/p/possible_crtcs/c
@@ -103,14 +161,16 @@ pub fn run(root: &Path) -> Result<()> {
     let dir = target.join("drm-test");
     std::fs::create_dir_all(&dir)?;
     let kernel_release = output(Command::new("uname").arg("-r"))?.trim().to_owned();
-    let guest = dir.join("guest.sh");
-    std::fs::write(
-        &guest,
-        GUEST
-            .replace("@BIN@", &bin.to_string_lossy())
-            .replace("@ICONS@", &root.join("assets/icons").to_string_lossy()),
-    )?;
-    let initrd = initramfs(&dir, &kernel_release, &guest)?;
+    let user = output(Command::new("id").arg("-un"))?.trim().to_owned();
+    let fill = |text: &str| {
+        text.replace("@BIN@", &bin.to_string_lossy())
+            .replace("@ICONS@", &root.join("assets/icons").to_string_lossy())
+            .replace("@DIR@", &dir.to_string_lossy())
+            .replace("@USER@", &user)
+    };
+    std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
+    std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
+    let initrd = initramfs(&dir, &kernel_release, &fill)?;
     for (display, pointer_in_picture) in DISPLAYS {
         println!("==> drm-test on {display}");
         let mut vm = Vm::start(&dir, display, &kernel_release, &initrd)?;
@@ -275,7 +335,7 @@ impl Vm {
             .args(["-device", "virtio-keyboard-pci"])
             .args(["-kernel", &kernel, "-initrd"])
             .arg(initrd)
-            .args(["-append", "console=ttyS0 quiet selinux=0 panic=-1"])
+            .args(["-append", "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit=drm-test.target"])
             .arg("-serial")
             .arg(format!("file:{}", log.display()))
             .arg("-serial")
@@ -452,7 +512,7 @@ fn output(command: &mut Command) -> Result<String> {
 }
 
 /// The first files the guest has: busybox and what mounts the root file system.
-fn initramfs(dir: &Path, release: &str, guest: &Path) -> Result<PathBuf> {
+fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Result<PathBuf> {
     let tree = dir.join("initramfs");
     let _ = std::fs::remove_dir_all(&tree);
     std::fs::create_dir_all(tree.join("bin"))?;
@@ -463,7 +523,14 @@ fn initramfs(dir: &Path, release: &str, guest: &Path) -> Result<PathBuf> {
         .context("busybox is not installed")?;
     std::fs::copy(busybox, tree.join("bin/busybox"))?;
     let init = tree.join("init");
-    std::fs::write(&init, INIT.replace("@GUEST@", &guest.to_string_lossy()))?;
+    std::fs::write(&init, INIT)?;
+    for (name, text) in ETC {
+        let file = tree.join("etc").join(name);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(file, fill(text))?;
+    }
     output(Command::new("chmod").arg("755").arg(&init))?;
 
     let mut order: Vec<String> = Vec::new();
