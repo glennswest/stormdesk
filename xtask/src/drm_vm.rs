@@ -1,11 +1,13 @@
-//! `cargo xtask drm-test` (COMP-001-b, #6): the compositor's DRM/KMS backend on a display.
+//! `cargo xtask drm-test` (COMP-001-b, COMP-021-b, #6): the compositor's DRM/KMS backend on a
+//! display.
 //!
 //! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
 //! with changes kept in memory, and starts systemd. An ordinary user's login session on the first
-//! virtual terminal, given its devices by logind, runs the compositor, the shell and a test window (`examples/vm_client.rs`) on the guest's
-//! display. The test looks at the display itself (QEMU's screendump), moves and clicks the
-//! guest's pointer, types on its keyboard, goes to another virtual terminal and back, and plugs a
-//! second display device and its monitor in and out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
+//! virtual terminal, given its devices by logind, runs the compositor, the shell and a test
+//! window (`examples/vm_client.rs`) on the guest's display. The test looks at the display itself
+//! (QEMU's screendump), moves and clicks the guest's pointer, types on its keyboard, goes to
+//! another virtual terminal and back, and plugs a second display device and its monitor in and
+//! out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -335,7 +337,10 @@ impl Vm {
             .args(["-device", "virtio-keyboard-pci"])
             .args(["-kernel", &kernel, "-initrd"])
             .arg(initrd)
-            .args(["-append", "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit=drm-test.target"])
+            .args([
+                "-append",
+                "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit=drm-test.target",
+            ])
             .arg("-serial")
             .arg(format!("file:{}", log.display()))
             .arg("-serial")
