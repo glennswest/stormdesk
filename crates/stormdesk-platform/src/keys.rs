@@ -111,6 +111,29 @@ impl std::fmt::Debug for Keyboard {
 }
 
 impl Keyboard {
+    /// Read the keymap a `wl_keyboard.keymap` event carries: `size` bytes of `file`.
+    ///
+    /// A compositor may give every client the same open file, whose read position they then share:
+    /// it is read from its start whatever the position is, and the position is left alone.
+    pub fn from_file(file: &std::fs::File, size: u32) -> Result<Self, KeymapError> {
+        use std::os::unix::fs::FileExt as _;
+
+        let mut text = Vec::new();
+        let mut chunk = [0; 16 * 1024];
+        let size = u64::from(size);
+        while (text.len() as u64) < size {
+            let left = usize::try_from(size - text.len() as u64).unwrap_or(usize::MAX);
+            let want = left.min(chunk.len());
+            match file.read_at(&mut chunk[..want], text.len() as u64) {
+                Ok(0) => break,
+                Ok(n) => text.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(KeymapError(e.to_string())),
+            }
+        }
+        Self::from_keymap(&text)
+    }
+
     /// Read the keymap text a `wl_keyboard.keymap` event carries (XKB text, NUL-terminated).
     /// The compositor sends it complete, so nothing is looked up on disk.
     pub fn from_keymap(text: &[u8]) -> Result<Self, KeymapError> {
@@ -261,6 +284,23 @@ xkb_symbols "test" {
     fn unknown_keys_have_no_text() {
         let kb = keyboard();
         assert_eq!(kb.text(100), None, "a key the keymap does not have");
+    }
+
+    /// The compositor hands every client the same open file (#84: only the first had a keyboard).
+    #[test]
+    fn a_shared_keymap_file_is_read_by_every_client() {
+        use std::io::Read as _;
+
+        let path = std::env::temp_dir().join(format!("stormdesk-keymap-{}", std::process::id()));
+        std::fs::write(&path, KEYMAP).expect("written");
+        let mut file = std::fs::File::open(&path).expect("opened");
+        std::fs::remove_file(&path).expect("removed");
+        file.read_to_end(&mut Vec::new()).expect("read to its end");
+        let same = file.try_clone().expect("shares the position");
+        let size = u32::try_from(KEYMAP.len()).expect("small");
+        for f in [&file, &same] {
+            assert!(Keyboard::from_file(f, size).is_ok());
+        }
     }
 
     #[test]

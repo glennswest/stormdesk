@@ -39,7 +39,6 @@ mod title;
 mod window;
 
 use std::cell::RefCell;
-use std::io::Read;
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -993,14 +992,7 @@ impl Dispatch<WlKeyboard, ()> for App {
                     warn!(?format, "a keymap format other than XKB");
                     return;
                 }
-                let mut text = Vec::new();
-                let read = std::fs::File::from(fd)
-                    .take(u64::from(size))
-                    .read_to_end(&mut text);
-                match read
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| Keyboard::from_keymap(&text).map_err(|e| e.to_string()))
-                {
+                match Keyboard::from_file(&fd.into(), size) {
                     Ok(keymap) => app.keymap = Some(keymap),
                     Err(e) => warn!(%e, "the compositor's keymap"),
                 }
