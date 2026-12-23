@@ -115,7 +115,7 @@ epics inside a phase run in parallel (compositor, shell, daemons, theme on separ
 - **Exit:** `cargo xtask ci` green; specs for M1 reviewed.
 
 ### Phase 1 — It is a desktop (M1, week 1)
-- Compositor: winit (nested) and DRM/KMS backends, xdg-shell, layer-shell, keyboard/pointer via
+- Compositor: nested (ADR-0010) and DRM/KMS (ADR-0011) backends, xdg-shell, layer-shell, keyboard/pointer via
   libinput, focus, move/resize, maximize, minimize, XWayland.
 - Shell: panel with launcher button, grouped window list, clock, tray (StatusNotifierItem).
 - Session: start compositor + shell + daemons, clean logout.
