@@ -54,7 +54,9 @@ fn list(metadata: &Value) -> Result<String> {
     let mut lines = BTreeSet::new();
     while let Some(id) = todo.pop() {
         if !members.contains(&id) {
-            let p = packages.get(&id).with_context(|| format!("no package {id}"))?;
+            let p = packages
+                .get(&id)
+                .with_context(|| format!("no package {id}"))?;
             let (name, version) = (text(&p["name"]), text(&p["version"]));
             let licence = p["license"]
                 .as_str()
@@ -67,7 +69,11 @@ fn list(metadata: &Value) -> Result<String> {
             };
             lines.insert(format!("{name}\t{version}\t{licence}"));
         }
-        for d in nodes.get(&id).map(|n| array(&n["deps"])).unwrap_or_default() {
+        for d in nodes
+            .get(&id)
+            .map(|n| array(&n["deps"]))
+            .unwrap_or_default()
+        {
             let normal = array(&d["dep_kinds"]).iter().any(|k| k["kind"].is_null());
             let dep = text(&d["pkg"]);
             if normal && seen.insert(dep.clone()) {
@@ -101,10 +107,9 @@ mod tests {
 
     #[test]
     fn only_what_is_linked_is_listed() -> Result<()> {
-        let package = |id: &str, licence: &str| {
-            serde_json::json!({"id": id, "name": id, "version": "1.0.0", "license": licence})
-        };
-        let dep = |id: &str, kind: Value| serde_json::json!({"pkg": id, "dep_kinds": [{"kind": kind}]});
+        let package = |id: &str, licence: &str| serde_json::json!({"id": id, "name": id, "version": "1.0.0", "license": licence});
+        let dep =
+            |id: &str, kind: Value| serde_json::json!({"pkg": id, "dep_kinds": [{"kind": kind}]});
         let m = serde_json::json!({
             "packages": [
                 package("app", "MIT"), package("xtask", "MIT"), package("used", "MIT"),
@@ -118,9 +123,8 @@ mod tests {
                 {"id": "xtask", "deps": [dep("tool", Value::Null)]},
             ]},
         });
-        let expected = format!(
-            "{HEADER}slint\t1.0.0\tLicenseRef-Slint-Royalty-free-2.0\nused\t1.0.0\tMIT\n"
-        );
+        let expected =
+            format!("{HEADER}slint\t1.0.0\tLicenseRef-Slint-Royalty-free-2.0\nused\t1.0.0\tMIT\n");
         assert_eq!(list(&m)?, expected);
         Ok(())
     }
