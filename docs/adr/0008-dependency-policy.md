@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Context
 Goal 3 of PLAN.md (sovereign) asks for a cargo-deny-enforced licence allowlist. ADR-0002 adds Slint
-under its GPL-3.0-only option, and ADR-0007 adds MPL-2.0 for Servo. Slint, winit and Smithay bring
+under its royalty-free licence, and ADR-0007 adds MPL-2.0 for Servo. Slint, winit and Smithay bring
 a large dependency graph with overlapping crates in different versions, and some advisories that are
 not ours to fix.
 
@@ -16,10 +16,11 @@ not ours to fix.
   The list is policy, not an inventory: a licence on it that no dependency uses today is not a
   warning (`unused-allowed-license = "allow"`).
 - **Slint (ADR-0002).** Every Slint crate offers `GPL-3.0-only OR LicenseRef-Slint-…`; each one we
-  use gets its own exception allowing GPL-3.0-only. An exception that matches no crate fails
+  use gets its own exception allowing LicenseRef-Slint-Royalty-free-2.0. An exception that matches no crate fails
   (`unused-license-exception = "deny"`), and `cargo xtask check-deny-slint` fails an exception
-  that names a crate without Slint's licence choice or allows anything but GPL-3.0-only. GPL can
-  only be granted to Slint, crate by crate.
+  that names a crate without Slint's licence choice or allows anything else. No
+  dependency may be used under the GPL. `cargo xtask licences` writes the list of what we link, with
+  the licence of each, that the About views show; `ci` fails when it is out of date.
 - **Slint features.** The workspace enables Slint's defaults except `system-tray`, which makes a
   process a tray item and brings an Unlicense crate. The shell hosts the tray (PANEL-004); it is
   not an item. The winit backend goes when `stormdesk-platform` replaces it (ADR-0009).
@@ -38,7 +39,7 @@ not ours to fix.
   through another crate. The name check skips upstream's files there but checks the ones we add.
 
 ## Consequences
-- A new dependency with a licence off the list, an unneeded GPL grant, or a new advisory fails the
+- A new dependency with a licence off the list, an unneeded exception, or a new advisory fails the
   build until it is decided here.
 - An ignored advisory is revisited when its reason stops holding (Slint dropping chrono).
 - A vendored patch is dropped when upstream covers it (#66 for fontique).
