@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### 2026-12-23 (licence)
+- **fix:** only the first stormdesk client had a working keyboard: the compositor gives all clients
+  the same open keymap file, and the first read it to its end. Each now reads it from the start.
+- **change:** Slint is used under its royalty-free licence instead of GPL-3.0-only, so stormdesk's
+  programs are MIT like its source (#84, ADR-0002). `deny.toml` no longer allows the GPL for anything.
+- **feat:** About stormdesk: a window from the panel's menu button (MENU-012) and the settings app's
+  About page (SET-007), with Slint's attribution and the licence of every crate stormdesk links.
+  The menu button, which did nothing, opens a menu with Settings and About.
+
 ### 2026-12-23 (DRM/KMS backend)
 - **feat:** the DRM/KMS backend (COMP-001, #6, ADR-0011): `stormdesk-compositor --backend drm`
   runs on the seat's real monitors and input devices. Each connected monitor is an output, known by

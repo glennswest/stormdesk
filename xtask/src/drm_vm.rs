@@ -221,6 +221,28 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
+    // The panel's menu leads to About (MENU-012): the menu's last entry is just above the panel.
+    vm.point(40, h - 20, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the menu", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.point(60, h - 60, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the About window", STEP, |s| {
+        // It is larger than the test's window and covers its left edge.
+        let (x, y) = (w / 2 - 230, h / 2);
+        s.at(x, y) != EMPTY && s.at(x, y) != TYPED
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of it", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("about.ppm"))?;
+    // A click gives it the keyboard, and Esc closes it.
+    vm.point(w / 2, h / 2 + 100, (w, h))?;
+    vm.click()?;
+    vm.keys(&["esc"])?;
+    vm.wait_for("the About window closed", STEP, |s| {
+        s.at(w / 2 - 230, h / 2) == EMPTY && s.at_centre(-100, 60) == TYPED
+    })?;
+
     // To another virtual terminal and back (COMP-021-b).
     vm.keys(&["ctrl", "alt", "f2"])?;
     vm.wait_for_log("the seat went to another session", 1)?;

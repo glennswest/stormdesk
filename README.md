@@ -6,7 +6,8 @@ A Rust-first, traditional-layout desktop environment for Linux.
 - **Shell and apps:** Slint UI over a toolkit-agnostic Rust model
 - **Services:** Rust daemons over D-Bus (zbus)
 - **Extensions:** Wasm components (wasmtime), capability-scoped
-- **License:** MIT (see `LICENSE`; third-party licences enforced by `deny.toml`)
+- **License:** MIT (see `LICENSE`; third-party licences enforced by `deny.toml`; Slint under its
+  royalty-free licence, ADR-0002)
 
 Status: pre-alpha, version 0.1.0. It is not yet a desktop you can log into: the compositor runs on
 real monitors, headless or nested in another session, but there is no session manager, session file
@@ -49,6 +50,7 @@ The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and 
 cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
 cargo xtask run-nested    # the panel with sample windows, in a window of your current session
 cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm; part of ci)
+cargo xtask licences      # rewrite the licence list the About views show, after a dependency change
 cargo xtask help          # every task
 ```
 
@@ -66,7 +68,7 @@ stormdesk-compositor --backend drm|headless|nested [--socket NAME] [--size WxH[@
     # restarts it when it exits after 0.5 s, 1 s, 2 s, … up to 10 s (COMP-009);
     # --input-method launches and restarts PROGRAM the same way, and only it may be the
     # input method (COMP-017)
-stormdesk-shell [--demo] [--dark] [--window]
+stormdesk-shell [--demo] [--dark] [--window | --about]
     # the panel: a layer-shell surface (bottom edge by default) where the compositor offers
     # wlr-layer-shell, a regular window elsewhere or with --window; --dark holds until
     # settingsd's appearance.color-scheme arrives

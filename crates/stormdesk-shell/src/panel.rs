@@ -84,6 +84,43 @@ enum Choice {
     Pin(String),
     Unpin(String),
     Close(Vec<WindowId>),
+    /// One of stormdesk's own programs, with its arguments.
+    Run(&'static str, &'static [&'static str]),
+}
+
+/// MENU-012: the main menu's entries, each with the program it starts. The application list
+/// arrives with #28.
+const MAIN_MENU: [(&str, &str, &[&str]); 2] = [
+    ("Settings", "stormdesk-settings", &[]),
+    ("About stormdesk", "stormdesk-shell", &["--about"]),
+];
+
+/// Where stormdesk's own `program` is: beside this one, else on the `PATH`.
+fn own_program(program: &str) -> String {
+    std::env::current_exe()
+        .ok()
+        .map(|exe| exe.with_file_name(program))
+        .filter(|p| p.is_file())
+        .map_or_else(|| program.to_owned(), |p| p.to_string_lossy().into_owned())
+}
+
+/// Start `program` for `app` on its own, without the shell's link to the compositor.
+fn spawn<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(app: &str, program: &str, args: &[S]) {
+    let child = Command::new(program)
+        .args(args)
+        .env_remove(COMPOSITOR_SOCKET_ENV)
+        .stdin(Stdio::null())
+        .spawn();
+    match child {
+        Ok(mut child) => {
+            info!(app, pid = child.id(), "launched");
+            // Reap it when it exits.
+            let _ = std::thread::Builder::new()
+                .name("launched".into())
+                .spawn(move || child.wait());
+        }
+        Err(e) => warn!(%e, app, program, ?args, "launching"),
+    }
 }
 
 /// The window list every panel of the shell shows.
@@ -215,24 +252,18 @@ impl Shared {
             warn!(app_id, "no desktop entry with a command for this app");
             return;
         };
-        let Some((program, args)) = cmd.split_first() else {
-            return;
-        };
-        let child = Command::new(program)
-            .args(args)
-            .env_remove(COMPOSITOR_SOCKET_ENV)
-            .stdin(Stdio::null())
-            .spawn();
-        match child {
-            Ok(mut child) => {
-                info!(app_id, pid = child.id(), "launched");
-                // Reap it when it exits.
-                let _ = std::thread::Builder::new()
-                    .name("launched".into())
-                    .spawn(move || child.wait());
-            }
-            Err(e) => warn!(%e, app_id, ?cmd, "launching"),
+        if let Some((program, args)) = cmd.split_first() {
+            spawn(app_id, program, args);
         }
+    }
+
+    /// MENU-012: the menu of the panel's menu button.
+    pub fn main_menu(&self, panel: u32, anchor: (f32, f32, f32, f32)) {
+        let (entries, choices) = MAIN_MENU
+            .iter()
+            .map(|(label, program, args)| ((*label).to_owned(), Choice::Run(program, args)))
+            .unzip();
+        self.open_menu(panel, anchor, entries, choices);
     }
 
     /// Keep the pins and the order (WLIST-002, WLIST-008).
@@ -376,6 +407,7 @@ impl Shared {
                 self.save();
             }
             Some(Choice::Close(ids)) => self.close(&ids),
+            Some(Choice::Run(program, args)) => spawn(program, &own_program(program), args),
             None => {}
         }
     }
@@ -659,8 +691,19 @@ pub fn build(
     });
     let s = shared.clone();
     panel.on_keyboard_done(move || s.released.set(Some(id)));
-    // The application menu arrives with #28, the calendar with #17.
-    panel.on_menu_clicked(|| debug!("menu button activated"));
+    let (s, weak) = (shared.clone(), panel.as_weak());
+    panel.on_menu_clicked(move || {
+        if let Some(p) = weak.upgrade() {
+            let (gap, along, across) = (p.get_gap(), p.get_menu_size(), p.get_across());
+            let (w, h) = if p.get_vertical() {
+                (across, along)
+            } else {
+                (along, across)
+            };
+            s.main_menu(id, anchor(gap, gap, w, h));
+        }
+    });
+    // The calendar arrives with #17.
     panel.on_clock_clicked(|| debug!("clock activated"));
 
     // PANEL-003: tick every second; the text changes on the minute boundary.
@@ -705,6 +748,19 @@ mod tests {
             },
             Wiring::default(),
         )
+    }
+
+    /// MENU-012: the menu button's menu reaches the About window, with Slint's attribution.
+    #[test]
+    fn the_main_menu_has_about() {
+        let shared = demo();
+        shared.main_menu(1, (4.0, 4.0, 80.0, 32.0));
+        let req = shared.take_menu().unwrap();
+        assert_eq!(req.entries, ["Settings", "About stormdesk"]);
+        assert_eq!(
+            shared.choices.borrow()[1],
+            Choice::Run("stormdesk-shell", &["--about"])
+        );
     }
 
     /// window-list.all-workspaces (#56): the window on another workspace shows only with it on.

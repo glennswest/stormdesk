@@ -6,6 +6,7 @@
 //! - [`ipc`]: the shell's end of the compositor's private socket (ADR-0006).
 //! - [`apps`]: the desktop entries app-ids resolve to (WLIST-010).
 
+pub mod about;
 pub mod apps;
 pub mod ipc;
 pub mod layer;

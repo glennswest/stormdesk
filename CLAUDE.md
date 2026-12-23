@@ -24,7 +24,9 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
 
 - Everything we write is MIT. Every new crate has `license = "MIT"` via the workspace.
 - New dependencies must pass `cargo deny check`. Do not add licence exceptions without an ADR.
-- Slint is used under GPL-3.0-only for open-source distribution (see ADR-0002). Do not add Slint as a
+- Slint is used under its royalty-free licence, so stormdesk stays MIT (see ADR-0002): every program
+  with a Slint UI keeps the About view with Slint's attribution reachable from its top-level menu,
+  and nothing we ship exposes Slint's API. Do not add Slint as a
   dependency of `stormdesk-model`, `stormdesk-proto` or any daemon.
 
 ## Crate boundaries
@@ -102,4 +104,7 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   for #6.
 - Done (2026-12-23): #6 DRM/KMS half: `--backend drm` (ADR-0011), virtual terminals (COMP-021),
   popups and cursors drawn. `cargo xtask drm-test` runs it on a display in a QEMU guest, in ci.
-- Next: the session (#24), then logout (#25), on the way to #81.
+- Done (2026-12-23): #84 Slint under its royalty-free licence (ADR-0002); About views in the shell
+  (MENU-012) and settings (SET-007); `cargo xtask licences` after a dependency change.
+- Next: #81, the first usable desktop: greeter and login, session (#24), logout (#25), terminal,
+  packages (#80). The compositor's hardware layer is #83's, in its own lane: leave it alone here.

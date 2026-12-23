@@ -12,6 +12,7 @@ rust-version.workspace = true
 stormdesk-proto.workspace = true
 stormdesk-model.workspace = true
 slint.workspace = true
+stormdesk-theme.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
