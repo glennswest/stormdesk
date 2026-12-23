@@ -38,7 +38,10 @@ enum Doing {
     /// Two fingers that went this far, in millimetres.
     Resting((f64, f64)),
     /// Scrolling, across and down as far as each was told.
-    Scrolling { across: bool, down: bool },
+    Scrolling {
+        across: bool,
+        down: bool,
+    },
     /// They landed while the user typed: nothing until they lift.
     Ignored,
 }
@@ -262,7 +265,11 @@ mod tests {
             }
         }
 
-        fn does(&mut self, fingers: &[(i32, i32, i32)], buttons: &[(u16, bool)]) -> Vec<InputEvent> {
+        fn does(
+            &mut self,
+            fingers: &[(i32, i32, i32)],
+            buttons: &[(u16, bool)],
+        ) -> Vec<InputEvent> {
             self.time += 10;
             let mut events = Vec::new();
             self.pad.report(
@@ -356,7 +363,10 @@ mod tests {
         hand.typing = true;
         hand.does(&[(1, 300, 300)], &[]);
         hand.typing = false;
-        assert!(hand.does(&[(1, 400, 300)], &[]).is_empty(), "until it lifts");
+        assert!(
+            hand.does(&[(1, 400, 300)], &[]).is_empty(),
+            "until it lifts"
+        );
         hand.does(&[], &[]);
         hand.does(&[(2, 300, 300)], &[]);
         assert_eq!(hand.does(&[(2, 310, 300)], &[]).len(), 1);

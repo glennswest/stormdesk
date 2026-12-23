@@ -217,7 +217,13 @@ fn elements(
             }
             SceneItem::Cursor { icon, at } => {
                 let (cursor, hotspot) = art.cursor(icon, scale);
-                elements.extend(element(&cursor, renderer, at - hotspot, scale, Kind::Cursor));
+                elements.extend(element(
+                    &cursor,
+                    renderer,
+                    at - hotspot,
+                    scale,
+                    Kind::Cursor,
+                ));
             }
         }
     }

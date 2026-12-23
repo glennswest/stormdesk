@@ -106,19 +106,19 @@ pub mod vt {
     fn number(fd: impl AsFd, opcode: Opcode, value: usize) -> std::io::Result<()> {
         // SAFETY: only for `linux/vt.h` and `linux/kd.h` requests that take a number, below.
         #[allow(unsafe_code)]
-        unsafe {
-            rustix::ioctl::ioctl(fd, Number { opcode, value })
-        }?;
+        unsafe { rustix::ioctl::ioctl(fd, Number { opcode, value }) }?;
         Ok(())
     }
 
-    fn memory<T: plain::Plain>(fd: impl AsFd, opcode: Opcode, value: &mut T) -> std::io::Result<()> {
+    fn memory<T: plain::Plain>(
+        fd: impl AsFd,
+        opcode: Opcode,
+        value: &mut T,
+    ) -> std::io::Result<()> {
         // SAFETY: only for the requests below, each with the structure `linux/vt.h` and
         // `linux/kd.h` give it, as an array of the same size.
         #[allow(unsafe_code)]
-        unsafe {
-            rustix::ioctl::ioctl(fd, Memory { opcode, value })
-        }?;
+        unsafe { rustix::ioctl::ioctl(fd, Memory { opcode, value }) }?;
         Ok(())
     }
 
@@ -199,9 +199,7 @@ pub mod evdev {
         let opcode = opcode::from_components(Direction::Read, b'E', number, size_of::<T>());
         // SAFETY: the kernel writes at most the size in the request, which is `T`'s.
         #[allow(unsafe_code)]
-        unsafe {
-            rustix::ioctl::ioctl(fd, Memory { opcode, value })
-        }?;
+        unsafe { rustix::ioctl::ioctl(fd, Memory { opcode, value }) }?;
         Ok(())
     }
 

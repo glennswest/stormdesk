@@ -188,12 +188,7 @@ impl Canvas {
     /// What `output` shows, front to back.
     fn items(&self, art: &mut Artwork, state: &State, output: &Output) -> Vec<Item> {
         let scale = output.current_scale().fractional_scale();
-        let before: HashMap<&Id, &Mark> = self
-            .shown
-            .iter()
-            .flatten()
-            .map(|m| (&m.id, m))
-            .collect();
+        let before: HashMap<&Id, &Mark> = self.shown.iter().flatten().map(|m| (&m.id, m)).collect();
         let mut items = Vec::new();
         for item in state.scene(&output.name()) {
             match item {
@@ -308,7 +303,8 @@ impl Canvas {
         let (dx, dy) = (area.loc.x - at.loc.x, area.loc.y - at.loc.y);
         if let Some((left, top)) = map.exact() {
             for y in 0..area.size.h {
-                let from = usize::try_from(top + i64::from(dy + y)).map_or(&[][..], |y| pixels.row(y));
+                let from =
+                    usize::try_from(top + i64::from(dy + y)).map_or(&[][..], |y| pixels.row(y));
                 let skip = usize::try_from(left + i64::from(dx)).unwrap_or(usize::MAX);
                 let from = from.get(skip..).unwrap_or(&[]);
                 let to = self.row(area, area.loc.y + y);
@@ -611,7 +607,10 @@ fn differences(before: &[Mark], after: &[Item]) -> Vec<Area> {
     let new: HashMap<&Id, &Item> = after.iter().map(|i| (&i.mark.id, i)).collect();
     // Things that are there before and after, but in another order, may cover each other
     // differently.
-    let kept_before = before.iter().map(|m| &m.id).filter(|id| new.contains_key(id));
+    let kept_before = before
+        .iter()
+        .map(|m| &m.id)
+        .filter(|id| new.contains_key(id));
     let kept_after = after
         .iter()
         .map(|i| &i.mark.id)
@@ -745,7 +744,10 @@ mod tests {
                 (2, 1),
             );
             let x = f64::from(x);
-            (map.origin.0 + map.right.0 * x, map.origin.1 + map.right.1 * x)
+            (
+                map.origin.0 + map.right.0 * x,
+                map.origin.1 + map.right.1 * x,
+            )
         };
         for transform in [Transform::_90, Transform::_270] {
             let (a, b) = (of(transform, 0), of(transform, 1));
@@ -760,7 +762,13 @@ mod tests {
     fn a_buffers_change_shows_where_it_is_drawn() {
         let map = |w: i32, scale| {
             let src = Rectangle::from_size((100.0, 100.0).into());
-            Map::new(area(10, 20, w, w), src, scale, Transform::Normal, (100, 100))
+            Map::new(
+                area(10, 20, w, w),
+                src,
+                scale,
+                Transform::Normal,
+                (100, 100),
+            )
         };
         let whole = area(10, 20, 100, 100);
         assert_eq!(

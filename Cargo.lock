@@ -2311,6 +2311,7 @@ dependencies = [
  "isnt",
  "kbvm-proc",
  "linearize",
+ "log",
  "pkg-config",
  "secure-execution",
  "smallvec",

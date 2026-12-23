@@ -141,14 +141,13 @@ impl Drm {
     /// virtual terminal is shown), the monitors are used once it is.
     pub fn new(mut comp: Headless) -> Result<Self, DrmBackendError> {
         let events = Events::default();
-        let session =
-            hardware::take_seat(&mut comp, &events).map_err(DrmBackendError::Seat)?;
+        let session = hardware::take_seat(&mut comp, &events).map_err(DrmBackendError::Seat)?;
         let seat = session.seat();
         // Before looking at what there is, so that nothing comes unseen in between.
         hardware::watch_devices(&mut comp, &events).map_err(DrmBackendError::Devices)?;
         #[cfg(feature = "c-devices")]
-        let found = hardware::udev_displays(&mut comp, &events, &seat)
-            .map_err(DrmBackendError::Devices)?;
+        let found =
+            hardware::udev_displays(&mut comp, &events, &seat).map_err(DrmBackendError::Devices)?;
         #[cfg(not(feature = "c-devices"))]
         let found = Vec::new();
         let displays = found.into_iter().map(|d: Device| (d.id, d)).collect();
@@ -868,13 +867,9 @@ impl Card {
                 why: "it has none".into(),
                 denied: false,
             })?;
-        let screen = self.painter.screen(
-            &mut self.drm,
-            &output,
-            crtc,
-            found.connector,
-            kms_mode,
-        )?;
+        let screen =
+            self.painter
+                .screen(&mut self.drm, &output, crtc, found.connector, kms_mode)?;
         info!(output = name, ?mode, "monitor driven");
         Ok(Head {
             connector: found.connector,

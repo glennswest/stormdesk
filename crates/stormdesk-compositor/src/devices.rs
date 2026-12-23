@@ -343,7 +343,8 @@ mod tests {
 
     #[test]
     fn udevs_records_are_read_where_there_are_any() {
-        let p = Properties::parse("I:12\nE:ID_INPUT=1\nE:WL_OUTPUT=HDMI-A-1\nE:ID_SEAT=seat1\nG:x\n");
+        let p =
+            Properties::parse("I:12\nE:ID_INPUT=1\nE:WL_OUTPUT=HDMI-A-1\nE:ID_SEAT=seat1\nG:x\n");
         assert_eq!(p.output.as_deref(), Some("HDMI-A-1"));
         assert!(!p.on_first_seat());
         assert!(Properties::parse("E:ID_SEAT=seat0\n").on_first_seat());

@@ -86,8 +86,9 @@ mod theirs {
 
     /// Take the seat this process is on, from libseat.
     pub(crate) fn take_seat(comp: &mut Headless, events: &Events) -> Result<Session, String> {
-        let (session, notifier) = LibSeatSession::new()
-            .map_err(|e| format!("{e} (is seatd or logind running, and this a virtual terminal?)"))?;
+        let (session, notifier) = LibSeatSession::new().map_err(|e| {
+            format!("{e} (is seatd or logind running, and this a virtual terminal?)")
+        })?;
         let queue = Rc::clone(events);
         comp.insert_source(notifier, move |e, (), _| {
             queue.borrow_mut().push(Event::Seat(match e {

@@ -158,9 +158,12 @@ impl Keymap {
         }
         let groups: Option<Vec<Group<'_>>> = given(layout.borrow())
             .map(|l| Group::from_layouts_and_variants(l, variant.borrow()).collect());
-        let options: Option<Vec<&str>> = options
-            .as_deref()
-            .map(|o| o.split(',').map(str::trim).filter(|o| !o.is_empty()).collect());
+        let options: Option<Vec<&str>> = options.as_deref().map(|o| {
+            o.split(',')
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+                .collect()
+        });
         let keymap = context.inner.keymap_from_names(
             (WriteToLog, Severity::Error),
             given(rules.borrow()),
@@ -430,9 +433,8 @@ impl State {
         new.mods_pressed.0 ^= before.mods_pressed.0 ^ after.mods_pressed.0;
         new.mods_latched.0 ^= before.mods_latched.0 ^ after.mods_latched.0;
         new.mods_locked.0 ^= before.mods_locked.0 ^ after.mods_locked.0;
-        let moved = |now: u32, before: u32, after: u32| {
-            now.wrapping_add(after.wrapping_sub(before))
-        };
+        let moved =
+            |now: u32, before: u32, after: u32| now.wrapping_add(after.wrapping_sub(before));
         new.group_pressed.0 = moved(
             new.group_pressed.0,
             before.group_pressed.0,
@@ -488,7 +490,10 @@ impl State {
             (STATE_MODS_LATCHED, old.mods_latched != new.mods_latched),
             (STATE_MODS_LOCKED, old.mods_locked != new.mods_locked),
             (STATE_MODS_EFFECTIVE, old.mods != new.mods),
-            (STATE_LAYOUT_DEPRESSED, old.group_pressed != new.group_pressed),
+            (
+                STATE_LAYOUT_DEPRESSED,
+                old.group_pressed != new.group_pressed,
+            ),
             (STATE_LAYOUT_LATCHED, old.group_latched != new.group_latched),
             (STATE_LAYOUT_LOCKED, old.group_locked != new.group_locked),
             (STATE_LAYOUT_EFFECTIVE, old.group != new.group),

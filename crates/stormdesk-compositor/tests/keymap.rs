@@ -54,7 +54,8 @@ impl Keyboard {
     }
 
     fn led(&self, name: &str) -> bool {
-        self.0.led_name_is_active(name)
+        let led = self.0.get_keymap().led_get_index(name);
+        self.0.led_index_is_active(led)
     }
 
     fn held(&self, name: &str) -> bool {

@@ -38,7 +38,11 @@ pub enum InputEvent {
         time: u32,
     },
     /// The pointer moved by this much.
-    Motion { dx: f64, dy: f64, time: u32 },
+    Motion {
+        dx: f64,
+        dy: f64,
+        time: u32,
+    },
     /// The pointer is at this place of a device, which may belong to an output.
     Place {
         at: (f64, f64),
@@ -69,7 +73,10 @@ pub enum InputEvent {
         output: Option<String>,
         time: u32,
     },
-    TouchUp { finger: u32, time: u32 },
+    TouchUp {
+        finger: u32,
+        time: u32,
+    },
     TouchCancel,
 }
 

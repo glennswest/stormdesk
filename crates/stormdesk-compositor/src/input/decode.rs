@@ -367,7 +367,13 @@ impl Decoder {
 
     fn relative(&mut self, code: u16, value: i32) {
         // Only a wheel that does not count finer steps is counted by its notches.
-        let notches = |fine: u16| if self.abilities.relative.has(fine) { 0 } else { 120 };
+        let notches = |fine: u16| {
+            if self.abilities.relative.has(fine) {
+                0
+            } else {
+                120
+            }
+        };
         let (across, up) = (notches(REL_HWHEEL_HI_RES), notches(REL_WHEEL_HI_RES));
         let add = |to: &mut i32, v: i32| *to = to.saturating_add(v);
         match code {
@@ -444,7 +450,9 @@ impl Decoder {
                 .filter_map(|s| Some((s.tracking?, s.x, s.y)))
                 .collect();
             // A device that follows one finger still says how many there are.
-            let count = fingers.len().max(if fingers.is_empty() { 0 } else { self.fingers });
+            let count = fingers
+                .len()
+                .max(if fingers.is_empty() { 0 } else { self.fingers });
             let typing = typed.is_some_and(|t| time.wrapping_sub(t) < Touchpad::TYPING);
             let (keys, buttons): (Vec<_>, Vec<_>) =
                 changed.into_iter().partition(|(code, _)| is_key(*code));
@@ -468,9 +476,8 @@ impl Decoder {
         }
         let (right, up) = std::mem::take(&mut self.wheel);
         if (right, up) != (0, 0) {
-            let turned = |steps: i32| {
-                (steps != 0).then(|| (f64::from(steps) / 120.0 * NOTCH, Some(steps)))
-            };
+            let turned =
+                |steps: i32| (steps != 0).then(|| (f64::from(steps) / 120.0 * NOTCH, Some(steps)));
             events.push(InputEvent::Scroll {
                 source: AxisSource::Wheel,
                 horizontal: turned(right),
@@ -514,7 +521,13 @@ impl Decoder {
                 .tracking
                 .filter(|_| !slot.palm)
                 // Without numbers, one finger stays the same one.
-                .map(|t| if self.abilities.slots().is_some() { t } else { 0 })
+                .map(|t| {
+                    if self.abilities.slots().is_some() {
+                        t
+                    } else {
+                        0
+                    }
+                })
                 .map(|t| (t, slot.x, slot.y));
             let before = self.told.get(&i).copied();
             if now == before {
