@@ -15,8 +15,9 @@
   drag pictures, and named cursors from the cursor theme (on the DRM/KMS backend; screenshots and
   the nested backend do not show them yet).
 - **test:** `cargo xtask drm-test` (part of `ci`) boots a QEMU guest, runs the compositor, the shell
-  and a window on its display, and checks the display's picture, the pointer, a click, a key and a
-  second display device (COMP-001-b).
+  and a window on its display, and checks the display's picture, the pointer, a click, a key,
+  another virtual terminal and back, and a second display device and its monitor coming and going
+  (COMP-001-b, COMP-021-b).
 
 ### 2026-12-17 (nested backend)
 - **feat:** the nested backend (COMP-001, #6, ADR-0010): `stormdesk-compositor --backend nested`

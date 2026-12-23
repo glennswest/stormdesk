@@ -158,6 +158,8 @@ pub struct Drm {
     events: Events,
     art: Artwork,
     active: bool,
+    /// A display device was in use at some time.
+    started: bool,
     start: Instant,
 }
 
@@ -208,6 +210,10 @@ impl Drm {
         )?;
 
         let active = session.is_active();
+        if !active {
+            // Its devices cannot be opened yet: they are when the seat becomes active.
+            libinput.suspend();
+        }
         info!(seat, active, ?paths, "on the seat");
         let mut drm = Self {
             cards: Vec::new(),
@@ -219,6 +225,7 @@ impl Drm {
             events,
             art: Artwork::new(),
             active,
+            started: false,
             start: Instant::now(),
         };
         if active {
@@ -374,12 +381,17 @@ impl Drm {
         }
     }
 
-    /// Use every display device not in use yet. An error where none can be.
+    /// Use every display device not in use yet. An error where none ever could be.
     fn open_cards(&mut self) -> Result<(), DrmBackendError> {
         for (id, path) in self.paths.clone() {
             self.open_card(id, &path);
         }
-        if self.cards.is_empty() {
+        if !self.cards.is_empty() {
+            self.started = true;
+        } else if self.started {
+            // The session outlives its displays: they may be plugged in again.
+            warn!("no display device left");
+        } else {
             return Err(DrmBackendError::NoDisplay);
         }
         Ok(())
@@ -574,7 +586,9 @@ impl Drm {
             warn!(output = head.monitor.connector, %e, "after a frame");
         }
         head.in_flight = false;
-        head.next = Instant::now();
+        // Straight away, except on virtual displays that call every frame shown at once: there a
+        // client that keeps drawing would take the whole CPU.
+        head.next = Instant::now().max(head.next - head.frame() / 2);
         self.comp.state().send_frames(&head.monitor.connector, time);
     }
 
