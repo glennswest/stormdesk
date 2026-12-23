@@ -1,0 +1,20 @@
+[package]
+name = "xkbcommon"
+version = "0.8.0"
+description = "stormdesk's stand-in for the xkbcommon crate: the API Smithay uses, in Rust on kbvm"
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.90"
+
+[features]
+default = ["wayland"]
+# Smithay names it; reading a keymap from a client's file needs nothing more here.
+wayland = []
+
+[dependencies]
+kbvm = "0.2"
+xkeysym = "0.2"
+
+[lints.rust]
+unsafe_code = "forbid"
