@@ -1,0 +1,65 @@
+// What stormdesk is, the Slint attribution its licence asks for (ADR-0002), and the licences of
+// the software in it. Shown in the shell's About window and the settings app's About page.
+
+import { Tokens } from "tokens.slint";
+// The one use of the toolkit's own widgets (THEME-003): Slint's licence names this widget.
+import { AboutSlint, Palette } from "std-widgets.slint";
+
+export struct Licence {
+    name: string,
+    version: string,
+    licence: string,
+}
+
+export component AboutView inherits Rectangle {
+    in property <string> version;
+    in property <[Licence]> licences;
+    property <length> row-height: Tokens.font-1 * 1.8;
+    property <ColorScheme> scheme: Tokens.dark ? ColorScheme.dark : ColorScheme.light;
+
+    init => { Palette.color-scheme = root.scheme; }
+    changed scheme => { Palette.color-scheme = root.scheme; }
+
+    VerticalLayout {
+        padding: Tokens.space-5;
+        spacing: Tokens.space-3;
+        Text {
+            text: "stormdesk";
+            color: Tokens.text-primary;
+            font-size: Tokens.font-3;
+            font-family: Tokens.font-family;
+        }
+        Text {
+            text: "Version " + root.version + ", under the MIT licence";
+            color: Tokens.text-secondary;
+            font-size: Tokens.font-1;
+            font-family: Tokens.font-family;
+        }
+        HorizontalLayout {
+            alignment: start;
+            AboutSlint { width: 280px; height: 110px; }
+        }
+        Text {
+            text: "Software in stormdesk and its licences";
+            color: Tokens.text-primary;
+            font-size: Tokens.font-1;
+            font-family: Tokens.font-family;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            min-height: 120px;
+            content-height: root.licences.length * root.row-height;
+            for l[i] in root.licences: Text {
+                x: 0px;
+                y: i * root.row-height;
+                width: parent.width;
+                height: root.row-height;
+                text: l.name + " " + l.version + " — " + l.licence;
+                color: Tokens.text-secondary;
+                font-size: Tokens.font-1;
+                font-family: Tokens.font-family;
+                overflow: elide;
+            }
+        }
+    }
+}

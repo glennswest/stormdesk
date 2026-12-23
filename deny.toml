@@ -40,46 +40,46 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 
-# ADR-0002: Slint used under its GPL-3.0-only option for open-source distribution.
-# Every Slint crate carries the same licence choice (GPL-3.0-only OR LicenseRef-Slint-…); each is
+# ADR-0002: Slint is used under its Royalty-free Desktop, Mobile, and Web Applications License.
+# Every Slint crate offers the same choice (GPL-3.0-only OR LicenseRef-Slint-…); each is
 # listed explicitly. cargo-deny fails on a Slint crate with no entry and on an entry that matches
 # nothing; `cargo xtask check-deny-slint` (part of `cargo xtask ci`) fails on an entry that is not
-# for a Slint crate or allows anything but GPL-3.0-only.
+# for a Slint crate or allows anything but that licence.
 [[licenses.exceptions]]
 crate = "i-slint-backend-selector"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "i-slint-common"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "i-slint-compiler"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "i-slint-core"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "i-slint-core-macros"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "i-slint-renderer-software"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "slint"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "slint-build"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [[licenses.exceptions]]
 crate = "slint-macros"
-allow = ["GPL-3.0-only"]
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [bans]
 # Slint, winit and Smithay each pin their own versions of shared crates (calloop, the Wayland

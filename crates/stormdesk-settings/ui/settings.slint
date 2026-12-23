@@ -2,6 +2,7 @@
 
 import { Tokens } from "tokens.slint";
 import { Button, ComboBox } from "widgets.slint";
+import { AboutView, Licence } from "about.slint";
 
 export struct KeyRow {
     id: string,
@@ -59,6 +60,11 @@ export component SettingsWindow inherits Window {
     callback revert-displays();
     property <bool> on-displays: root.pages[root.current-page] == "Displays";
 
+    // The About page (ADR-0002).
+    in property <string> version;
+    in property <[Licence]> licences;
+    property <bool> on-about: root.pages[root.current-page] == "About";
+
     title: "Settings";
     preferred-width: 900px;
     preferred-height: 600px;
@@ -89,7 +95,7 @@ export component SettingsWindow inherits Window {
         }
         Rectangle {
             VerticalLayout {
-                visible: !root.on-displays;
+                visible: !root.on-displays && !root.on-about;
                 padding: Tokens.space-5;
                 spacing: Tokens.space-3;
                 Text {
@@ -200,6 +206,12 @@ export component SettingsWindow inherits Window {
                     }
                 }
                 Text { text: root.displays-status; color: Tokens.text-secondary; wrap: word-wrap; }
+            }
+            if root.on-about: AboutView {
+                width: 100%;
+                height: 100%;
+                version: root.version;
+                licences: root.licences;
             }
             // SET-006: after Apply, keep or revert; it reverts by itself when the time runs out.
             if root.confirming: Rectangle {

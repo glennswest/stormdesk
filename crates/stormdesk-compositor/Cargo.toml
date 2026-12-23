@@ -39,7 +39,7 @@ smithay = { workspace = true, features = [
 # The DRM/KMS backend draws the named cursors itself, from the user's cursor theme.
 xcursor = "0.3"
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
-# renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
+# renderer. Under Slint's royalty-free licence, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
 rustix = { version = "1", features = ["net", "process"] }

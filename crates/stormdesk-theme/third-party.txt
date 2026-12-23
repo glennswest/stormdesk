@@ -1,0 +1,1 @@
+# Written by `cargo xtask licences`: name, version and licence of every crate stormdesk links.

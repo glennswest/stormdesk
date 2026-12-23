@@ -24,7 +24,9 @@ You are working in the stormdesk monorepo. Read this whole file before any chang
 
 - Everything we write is MIT. Every new crate has `license = "MIT"` via the workspace.
 - New dependencies must pass `cargo deny check`. Do not add licence exceptions without an ADR.
-- Slint is used under GPL-3.0-only for open-source distribution (see ADR-0002). Do not add Slint as a
+- Slint is used under its royalty-free licence, so stormdesk stays MIT (see ADR-0002): every program
+  with a Slint UI keeps the About view with Slint's attribution reachable from its top-level menu,
+  and nothing we ship exposes Slint's API. Do not add Slint as a
   dependency of `stormdesk-model`, `stormdesk-proto` or any daemon.
 
 ## Crate boundaries

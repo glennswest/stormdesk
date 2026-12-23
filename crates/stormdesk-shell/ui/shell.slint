@@ -2,6 +2,7 @@
 // No literal colours, sizes or durations here: use Tokens (THEME-003).
 
 import { Tokens } from "tokens.slint";
+import { AboutView, Licence } from "about.slint";
 
 export struct GroupItem {
     app-id: string,
@@ -139,10 +140,10 @@ export component Panel inherits Window {
     background: Tokens.surface-1;
 
     // Fixed sizes along the panel, so a button's place follows from its index (WLIST-008).
-    property <length> gap: Tokens.space-1;
-    property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2;
+    out property <length> gap: Tokens.space-1;
+    out property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2;
     property <length> button-size: root.vertical ? root.panel-height : root.panel-height * 3;
-    property <length> across: root.panel-height - 2 * root.gap;
+    out property <length> across: root.panel-height - 2 * root.gap;
     property <int> last-index: root.groups.length + 1;
 
     // Where window-list button `i` starts along the panel.
@@ -300,7 +301,39 @@ export component Panel inherits Window {
     }
 }
 
-// A window-list menu (WLIST-003 picker, WLIST-005 right-click menu). As an overlay it covers its
+// The About window (MENU-012, ADR-0002).
+export component AboutWindow inherits Window {
+    in property <bool> dark;
+    in property <string> version;
+    in property <[Licence]> licences;
+    title: "About stormdesk";
+    preferred-width: 520px;
+    preferred-height: 520px;
+    background: Tokens.surface-0;
+    callback close();
+    init => {
+        Tokens.dark = root.dark;
+        keys.focus();
+    }
+    changed dark => { Tokens.dark = root.dark; }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+    }
+    AboutView {
+        width: 100%;
+        height: 100%;
+        version: root.version;
+        licences: root.licences;
+    }
+}
+
+// A menu of the panel (MENU-012 main menu, WLIST-003 picker, WLIST-005 right-click menu). As an overlay it covers its
 // output, sits by the button it is for, and closes on a click outside it or Esc (PANEL-008);
 // otherwise the window is the menu.
 export component GroupMenu inherits Window {
