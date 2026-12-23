@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### 2026-12-23 (hardware layer in Rust)
+- **feat:** the DRM/KMS backend needs no C library (#83, ADR-0012). The seat is the virtual terminal
+  itself, without libseat or logind; devices are found in `/sys` and through the kernel's messages,
+  without udev; input is read from the kernel's event devices, without libinput (COMP-022: mice,
+  touchpads, keyboards with their lights, touch screens); keymaps are read in Rust
+  (`vendor/xkbcommon`, on kbvm); the CPU draws what changed into the kernel's dumb buffers, without
+  GBM, EGL or OpenGL ES. The C libraries stay behind the features `c-seat`, `c-devices`, `c-input`,
+  `c-render` and `c-libs`, off by default.
+- **change:** the compositor's user must be able to open the display and input devices (groups
+  `video` and `input`), and clients are no longer offered linux-dmabuf unless built with `c-render`.
+- **feat:** asked to end, the compositor gives its virtual terminal back as text (COMP-021-c).
+- **test:** `drm-test` runs on both builds, with the C libraries and without; `ci` lints each feature
+  and `deny.toml` bans the libraries' bindings from what we ship.
+
 ### 2026-12-23 (DRM/KMS backend)
 - **feat:** the DRM/KMS backend (COMP-001, #6, ADR-0011): `stormdesk-compositor --backend drm`
   runs on the seat's real monitors and input devices. Each connected monitor is an output, known by

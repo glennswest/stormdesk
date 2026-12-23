@@ -23,6 +23,9 @@ not ours to fix.
 - **Slint features.** The workspace enables Slint's defaults except `system-tray`, which makes a
   process a tray item and brings an Unlicense crate. The shell hosts the tray (PANEL-004); it is
   not an item. The winit backend goes when `stormdesk-platform` replaces it (ADR-0009).
+- **What is checked.** The graph we build and ship. The compositor's C-library features (ADR-0012)
+  are off in it and the libraries' bindings banned; `cargo xtask ci` checks the licences, advisories
+  and sources with every feature on as well.
 - **Targets.** The graph is checked for the Linux targets we ship (x86_64, aarch64).
 - **Advisories.** Vulnerabilities, unmaintained crates and yanked versions fail. An advisory is
   ignored only with a `reason` naming why it cannot be fixed here; today one: chrono is
@@ -32,10 +35,11 @@ not ours to fix.
   wildcards still fail.
 - **Vendored patches (#65).** A dependency we must change lives in `vendor/<crate>` with a
   `VENDORED.md` saying what differs from the published crate, why, and the issue that reviews it
-  against upstream. It is patched in with `[patch.crates-io]` and keeps its own licence. Today one:
+  against upstream. It is patched in with `[patch.crates-io]` and keeps its own licence. Today two:
   fontique, whose Linux backend reads the font configuration in Rust instead of through the
   fontconfig C library. `yeslogic-fontconfig-sys` is banned so the C binding cannot come back
-  through another crate. The name check skips upstream's files there but checks the ones we add.
+  through another crate; and xkbcommon, not a changed copy but a crate of ours under that name, with
+  the API Smithay uses, in Rust on kbvm (#83). The name check skips upstream's files there but checks the ones we add.
 
 ## Consequences
 - A new dependency with a licence off the list, an unneeded GPL grant, or a new advisory fails the

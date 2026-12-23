@@ -38,8 +38,20 @@ impl ShmImage {
     }
 }
 
-/// Copy the contents of `buffer` if it is a valid shm buffer.
-pub fn copy_buffer(buffer: &WlBuffer) -> Option<ShmImage> {
+/// A look at one shm buffer's pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct ShmView<'a> {
+    pub width: i32,
+    pub height: i32,
+    /// Bytes per row.
+    pub stride: i32,
+    pub format: Format,
+    /// `stride * height` bytes, row 0 first.
+    pub bytes: &'a [u8],
+}
+
+/// Give the contents of `buffer` to `read` if it is a valid shm buffer.
+pub fn read_buffer<R>(buffer: &WlBuffer, read: impl FnOnce(ShmView<'_>) -> R) -> Option<R> {
     with_buffer_contents(buffer, |ptr, len, data| {
         let start = usize::try_from(data.offset).ok()?;
         let size = usize::try_from(data.stride)
@@ -51,18 +63,29 @@ pub fn copy_buffer(buffer: &WlBuffer) -> Option<ShmImage> {
         }
         // SAFETY: smithay maps the client's pool and guarantees `ptr` is valid for reads of `len`
         // bytes for the duration of this closure (it catches SIGBUS from a pool the client
-        // truncated). We read only `start..end`, checked above to lie within `len`, and copy it
-        // out before the closure returns.
+        // truncated). We read only `start..end`, checked above to lie within `len`, and the slice
+        // does not outlive the closure: `read` takes it for any lifetime.
         #[allow(unsafe_code)]
         let pool = unsafe { std::slice::from_raw_parts(ptr, len) };
-        Some(ShmImage {
+        Some(read(ShmView {
             width: data.width,
             height: data.height,
             stride: data.stride,
             format: data.format,
-            bytes: pool[start..end].to_vec(),
-        })
+            bytes: &pool[start..end],
+        }))
     })
     .ok()
     .flatten()
+}
+
+/// Copy the contents of `buffer` if it is a valid shm buffer.
+pub fn copy_buffer(buffer: &WlBuffer) -> Option<ShmImage> {
+    read_buffer(buffer, |v| ShmImage {
+        width: v.width,
+        height: v.height,
+        stride: v.stride,
+        format: v.format,
+        bytes: v.bytes.to_vec(),
+    })
 }

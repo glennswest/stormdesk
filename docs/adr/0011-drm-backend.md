@@ -1,6 +1,6 @@
 # ADR-0011: The DRM/KMS backend draws with OpenGL ES, one renderer per display device
 
-Status: Accepted
+Status: Accepted; its libraries and drawing are the `c-*` features' since ADR-0012, which has our own in Rust
 
 ## Context
 ADR-0003 names DRM/KMS with GBM, libinput and libseat for bare metal. The headless and nested

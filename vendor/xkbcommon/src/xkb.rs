@@ -1,3 +1,6 @@
+// Copyright 2026 the stormdesk authors
+// SPDX-License-Identifier: MIT
+
 //! Keymaps and keyboard state.
 
 use std::borrow::Borrow;

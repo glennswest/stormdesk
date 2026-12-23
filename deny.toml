@@ -1,7 +1,9 @@
 # cargo-deny: licence allowlist and advisories. Changes require an ADR (see CLAUDE.md).
 
 [graph]
-all-features = true
+# What we build and ship. `cargo xtask ci` checks the licences, advisories and sources of the
+# compositor's C-library features (ADR-0012) too, which the bans below keep out of this graph.
+all-features = false
 # We ship for Linux only; other platforms' dependencies are not ours to vet.
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
@@ -89,7 +91,21 @@ wildcards = "deny"
 allow-wildcard-paths = true
 # #65: no C font configuration library. fontique is patched to read the configuration in Rust
 # (vendor/fontique/VENDORED.md); this keeps the C binding from coming back through another crate.
-deny = [{ crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured in Rust (vendor/fontique)" }]
+# #83: the compositor's seat, devices, input, keymaps and drawing are in Rust (ADR-0012); the C
+# libraries' bindings are only for its `c-*` features.
+deny = [
+    { crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured in Rust (vendor/fontique)" },
+    { crate = "libseat", reason = "#83: stormdesk_compositor::seat" },
+    { crate = "libseat-sys", reason = "#83: stormdesk_compositor::seat" },
+    { crate = "udev", reason = "#83: stormdesk_compositor::devices" },
+    { crate = "libudev-sys", reason = "#83: stormdesk_compositor::devices" },
+    { crate = "input", reason = "#83: stormdesk_compositor::input" },
+    { crate = "input-sys", reason = "#83: stormdesk_compositor::input" },
+    { crate = "gbm", reason = "#83: stormdesk_compositor::display" },
+    { crate = "gbm-sys", reason = "#83: stormdesk_compositor::display" },
+    { crate = "xkbcommon:>=0.9", reason = "#83: vendor/xkbcommon stands in for 0.8" },
+    { crate = "xkbcommon-dl", reason = "#83: keymaps are read in Rust (kbvm)" },
+]
 
 # #65: no C Wayland client library. The apps run on stormdesk-platform, which uses the Rust
 # Wayland client; every Rust Wayland crate depends on wayland-sys for declarations, so the crate

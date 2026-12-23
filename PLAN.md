@@ -36,7 +36,7 @@ flowchart TB
         apps["<b>Third-party apps</b><br/>GTK · Qt · web"]
     end
 
-    comp["<b>stormdesk-compositor</b> · Smithay<br/>window policy · snapping · workspaces · hot corners<br/>KMS/DRM · libinput · XWayland"]
+    comp["<b>stormdesk-compositor</b> · Smithay<br/>window policy · snapping · workspaces · hot corners<br/>KMS/DRM · input devices · XWayland"]
 
     subgraph services["Session services · D-Bus"]
         direction LR
@@ -115,8 +115,8 @@ epics inside a phase run in parallel (compositor, shell, daemons, theme on separ
 - **Exit:** `cargo xtask ci` green; specs for M1 reviewed.
 
 ### Phase 1 — It is a desktop (M1, week 1)
-- Compositor: nested (ADR-0010) and DRM/KMS (ADR-0011) backends, xdg-shell, layer-shell, keyboard/pointer via
-  libinput, focus, move/resize, maximize, minimize, XWayland.
+- Compositor: nested (ADR-0010) and DRM/KMS (ADR-0011) backends, xdg-shell, layer-shell, keyboard/pointer from
+  the kernel's event devices (ADR-0012), focus, move/resize, maximize, minimize, XWayland.
 - Shell: panel with launcher button, grouped window list, clock, tray (StatusNotifierItem).
 - Session: start compositor + shell + daemons, clean logout.
 - **Exit:** log in on bare metal, launch apps, switch between them from the panel, log out. Survives a

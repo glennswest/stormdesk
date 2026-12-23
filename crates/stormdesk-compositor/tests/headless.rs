@@ -404,6 +404,72 @@ fn comp_001_the_scene_is_front_to_back() {
     bar.finish();
 }
 
+/// ADR-0012: what the CPU draws for a display is the scene, and only what changed is drawn again.
+#[test]
+fn comp_001_the_scene_is_drawn_without_a_gpu() {
+    use stormdesk_compositor::display::compose::{Canvas, EMPTY};
+    use stormdesk_compositor::render::Artwork;
+
+    const NAME: &str = "headless-1";
+    let mut comp = Headless::new((1280, 720)).unwrap();
+    let bar = start(
+        &mut comp,
+        Role::BottomBar {
+            namespace: "drawn-bar".into(),
+            height: 40,
+            exclusive: 40,
+        },
+    );
+    assert!(
+        comp.run_until(LIMIT, |s| s.layers().iter().any(|l| l.buffer.is_some()))
+            .unwrap()
+    );
+    let window = start(&mut comp, toplevel("drawn", 400, 300));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    comp.state_mut().pointer_motion((100.0, 100.0), 1);
+
+    let (mut canvas, mut art) = (Canvas::new((1280, 720)), Artwork::new());
+    let first = canvas.draw(&mut art, comp.state(), NAME);
+    assert_eq!(first.len(), 1);
+    assert_eq!((first[0].size.w, first[0].size.h), (1280, 720));
+    // The screenshot composes the same picture another way, without the pointer.
+    let shot = comp.state().screenshot();
+    let by_pointer = |x: i32, y: i32| (60..160).contains(&x) && (60..160).contains(&y);
+    for y in 0..720 {
+        for x in 0..1280 {
+            if !by_pointer(x, y) {
+                assert_eq!(canvas.pixel(x, y), shot.argb(x, y), "at {x}, {y}");
+            }
+        }
+    }
+    let pointer_near = |canvas: &Canvas, at: (i32, i32)| {
+        (at.0..at.0 + 12).any(|x| (at.1..at.1 + 12).any(|y| canvas.pixel(x, y) != Some(EMPTY)))
+    };
+    assert!(pointer_near(&canvas, (100, 100)));
+
+    assert!(canvas.draw(&mut art, comp.state(), NAME).is_empty());
+    comp.state_mut().pointer_motion((200.0, 100.0), 2);
+    let moved = canvas.draw(&mut art, comp.state(), NAME);
+    assert!(
+        !moved.is_empty() && moved.iter().all(|a| a.size.w <= 100 && a.size.h <= 100),
+        "only around the pointer: {moved:?}"
+    );
+    assert!(!pointer_near(&canvas, (100, 100)) && pointer_near(&canvas, (200, 100)));
+
+    // At another scale the whole picture is another.
+    assert!(comp.state_mut().set_output_scale_of(NAME, 2.0));
+    canvas.draw(&mut art, comp.state(), NAME);
+    let g = comp.state().windows()[0].geometry;
+    let middle = ((g.x + g.w / 2) * 2, (g.y + g.h / 2) * 2);
+    assert_eq!(canvas.pixel(middle.0, middle.1), Some(0xff20_4060));
+
+    window.finish();
+    bar.finish();
+    assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
+    canvas.draw(&mut art, comp.state(), NAME);
+    assert_eq!(canvas.pixel(middle.0, middle.1), Some(EMPTY));
+}
+
 #[test]
 fn comp_001_windows_wait_for_a_monitor() {
     use stormdesk_compositor::arrangement::Monitor;

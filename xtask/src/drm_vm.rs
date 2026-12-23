@@ -3,11 +3,12 @@
 //!
 //! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
 //! with changes kept in memory, and starts systemd. An ordinary user's login session on the first
-//! virtual terminal, given its devices by logind, runs the compositor, the shell and a test
+//! virtual terminal runs the compositor, the shell and a test
 //! window (`examples/vm_client.rs`) on the guest's display. The test looks at the display itself
 //! (QEMU's screendump), moves and clicks the guest's pointer, types on its keyboard, goes to
 //! another virtual terminal and back, and plugs a second display device and its monitor in and
-//! out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
+//! out. With the C libraries (ADR-0012) logind gives the session its devices; without them the user is
+//! in the groups that own them. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -18,8 +19,17 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
+/// Which build of the compositor is tested (ADR-0012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Libraries {
+    /// The C libraries, for every part that has one.
+    C,
+    /// Our own code, as it ships.
+    Ours,
+}
+
 /// The displays tried. The first has no cursor of its own, so the pointer is in its picture; the
-/// second does.
+/// second does, and the C libraries' build uses it.
 const DISPLAYS: [(&str, bool); 2] = [("bochs-display", true), ("virtio-gpu-pci", false)];
 
 /// The colours of `vm_client.rs`, and of an empty desktop.
@@ -92,6 +102,7 @@ After=drm-test-devices.service systemd-logind.service systemd-user-sessions.serv
 [Service]
 User=@USER@
 PAMName=drm-test
+@GROUPS@
 TTYPath=/dev/tty1
 StandardInput=tty-fail
 StandardOutput=journal+console
@@ -111,7 +122,7 @@ ExecStart=/bin/bash @DIR@/commands.sh
 
 /// The user's session.
 const DESKTOP: &str = "export NO_COLOR=1 RUST_LOG=info XCURSOR_PATH='@ICONS@'
-export LIBSEAT_BACKEND=logind
+@SEAT@
 '@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
     --shell '@BIN@/stormdesk-shell' &
 for i in $(seq 100); do [ -S $XDG_RUNTIME_DIR/wayland-drm ] && break; sleep 0.1; done
@@ -137,6 +148,13 @@ while read -r command; do
     monitor-out) echo 2 > $card/connectors/k/status ;;
     monitor-in) echo 1 > $card/connectors/k/status ;;
     unplug) echo 0 > $card/enabled ;;
+    end)
+        pkill -TERM -x stormdesk-compo
+        while pgrep -x stormdesk-compo > /dev/null; do sleep 0.1; done
+        echo \"guest: it ended\" ;;
+    see-tty2)
+        until [ \"$(cat /sys/class/tty/tty0/active)\" = tty2 ]; do sleep 0.1; done
+        echo \"guest: tty2 is shown\" ;;
     esac
 done < /dev/ttyS1
 ";
@@ -156,7 +174,7 @@ pub fn available() -> bool {
 }
 
 /// Run the test. The guests' logs and pictures stay in `<target>/drm-test`.
-pub fn run(root: &Path) -> Result<()> {
+pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
     let bin = target.join("debug");
@@ -169,26 +187,42 @@ pub fn run(root: &Path) -> Result<()> {
             .replace("@ICONS@", &root.join("assets/icons").to_string_lossy())
             .replace("@DIR@", &dir.to_string_lossy())
             .replace("@USER@", &user)
+            .replace(
+                "@GROUPS@",
+                match libraries {
+                    Libraries::C => "",
+                    Libraries::Ours => "SupplementaryGroups=video input",
+                },
+            )
+            .replace(
+                "@SEAT@",
+                match libraries {
+                    Libraries::C => "export LIBSEAT_BACKEND=logind",
+                    Libraries::Ours => "",
+                },
+            )
     };
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
     let initrd = initramfs(&dir, &kernel_release, &fill)?;
     for (display, pointer_in_picture) in DISPLAYS {
-        println!("==> drm-test on {display}");
+        println!("==> drm-test on {display}, libraries: {libraries:?}");
+        // Ours draws the pointer into the picture on every display.
+        let pointer_in_picture = pointer_in_picture || libraries == Libraries::Ours;
         let mut vm = Vm::start(&dir, display, &kernel_release, &initrd)?;
-        if let Err(e) = check(&mut vm, pointer_in_picture) {
+        if let Err(e) = check(&mut vm, pointer_in_picture, libraries) {
             let log = vm.log();
             let tail: Vec<&str> = log.lines().rev().take(80).collect();
             for line in tail.iter().rev() {
                 eprintln!("guest| {line}");
             }
-            return Err(e.context(format!("on {display}")));
+            return Err(e.context(format!("on {display}, libraries: {libraries:?}")));
         }
     }
     Ok(())
 }
 
-fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
+fn check(vm: &mut Vm, pointer_in_picture: bool, libraries: Libraries) -> Result<()> {
     // The window opens centred, below its title bar.
     let first = vm.wait_for("the window", BOOT, |s| s.at_centre(0, 60) == SHOWN)?;
     let (w, h) = (first.width, first.height);
@@ -251,6 +285,19 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.wait_for("a key after the second display went", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
     })?;
+    if libraries == Libraries::Ours {
+        // Asked to end, it gives the terminal back (COMP-021-c): text is on it, and the kernel
+        // hears its keys, which it did not while the compositor had them.
+        vm.tell("end")?;
+        vm.wait_for_log("guest: it ended", 1)?;
+        vm.wait_for("the terminal's text", STEP, |s| {
+            s.at_centre(-100, 60) != TYPED && s.at_centre(-100, 60) != EMPTY
+        })?;
+        vm.keys(&["alt", "f2"])?;
+        vm.tell("see-tty2")?;
+        vm.wait_for_log("guest: tty2 is shown", 1)?;
+        println!("    ended, and its terminal given back: seen");
+    }
     println!("    window, panel, title bar, pointer, click and key: seen");
     println!("    another virtual terminal and back, a second display in and out: seen");
     Ok(())

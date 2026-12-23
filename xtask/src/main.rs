@@ -26,7 +26,8 @@ usage: cargo xtask <task>
   icon-sheet <png>     draw every icon on one sheet
   check-stubs          no stub markers outside tests (scripts/check-stubs.sh)
   check-deny-slint     deny.toml grants GPL-3.0-only to Slint crates and nothing else (ADR-0002)
-  drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b)
+  drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b): with the
+                       C libraries, and in Rust as it ships (ADR-0012)
   run-nested           run the panel with sample windows in a window of the current session
   help                 this text";
 
@@ -288,7 +289,17 @@ fn cargo_deny() -> Result<()> {
              (scripts/build.sh does this on the build VM)"
         );
     }
-    cargo(&["deny", "--locked", "check"])
+    cargo(&["deny", "--locked", "check"])?;
+    // The C-library features are not in the graph above, whose bans they break (ADR-0012).
+    cargo(&[
+        "deny",
+        "--locked",
+        "--all-features",
+        "check",
+        "advisories",
+        "licenses",
+        "sources",
+    ])
 }
 
 fn ci() -> Result<()> {
@@ -310,14 +321,39 @@ fn ci() -> Result<()> {
         "warnings",
     ])?;
     cargo(&["test", "--locked", "--workspace"])?;
+    // The C libraries' stand-ins, one by one: each must build beside the others in Rust.
+    for feature in ["c-seat", "c-devices", "c-input", "c-render", C_LIBRARIES] {
+        cargo(&[
+            "clippy",
+            "--locked",
+            "-p",
+            "stormdesk-compositor",
+            "--features",
+            feature,
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ])?;
+    }
     if drm_vm::available() {
         drm_test()?;
     } else {
         // Said out loud: the build VM has both, a developer's machine may not.
         println!("==> drm-test SKIPPED: it needs /dev/kvm and qemu-system-x86_64");
     }
-    // The vendored fontique is a patched dependency, not a member: lint and test it on its own,
-    // for its Rust font configuration backend (#65).
+    // Patched dependencies are not members: lint and test them on their own. fontique for its Rust
+    // font configuration backend (#65); xkbcommon's tests are the compositor's (#83).
+    cargo(&[
+        "clippy",
+        "--locked",
+        "-p",
+        "xkbcommon@0.8.0",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ])?;
     cargo(&[
         "clippy",
         "--locked",
@@ -332,19 +368,31 @@ fn ci() -> Result<()> {
     cargo_deny()
 }
 
-/// The DRM/KMS backend in a guest with a display (#6).
+/// The compositor's feature for every C library in place of our own code (ADR-0012).
+const C_LIBRARIES: &str = "c-libs";
+
+/// The DRM/KMS backend in a guest with a display (#6): with the C libraries, then as it ships,
+/// which must do the same (#83).
 fn drm_test() -> Result<()> {
-    cargo(&[
-        "build",
-        "--locked",
-        "-p",
-        "stormdesk-compositor",
-        "-p",
-        "stormdesk-shell",
-        "--bins",
-        "--examples",
-    ])?;
-    drm_vm::run(&root())
+    for libraries in [drm_vm::Libraries::C, drm_vm::Libraries::Ours] {
+        let mut build = vec![
+            "build",
+            "--locked",
+            "-p",
+            "stormdesk-compositor",
+            "-p",
+            "stormdesk-shell",
+            "--bins",
+            "--examples",
+        ];
+        let feature = format!("stormdesk-compositor/{C_LIBRARIES}");
+        if libraries == drm_vm::Libraries::C {
+            build.extend(["--features", &feature]);
+        }
+        cargo(&build)?;
+        drm_vm::run(&root(), libraries)?;
+    }
+    Ok(())
 }
 
 fn main() -> Result<()> {

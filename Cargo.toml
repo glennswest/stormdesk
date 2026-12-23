@@ -80,3 +80,6 @@ codegen-units = 1
 # when it can be built without that library (vendor/fontique/VENDORED.md).
 [patch.crates-io]
 fontique = { path = "vendor/fontique" }
+# #83: the crate Smithay reads keymaps with, whatever its features, links the libxkbcommon C
+# library. Ours offers the part of its API that Smithay uses, in Rust (vendor/xkbcommon/VENDORED.md).
+xkbcommon = { path = "vendor/xkbcommon" }

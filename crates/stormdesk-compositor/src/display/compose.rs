@@ -1,0 +1,800 @@
+//! The scene drawn with the CPU: [`Canvas`] holds an output's pixels and redraws what changed.
+#![forbid(unsafe_code)]
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
+use smithay::output::Output;
+use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::backend::ObjectId;
+use smithay::reexports::wayland_server::protocol::wl_shm::Format;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
+use smithay::wayland::compositor::{SurfaceData, TraversalAction, with_surface_tree_downward};
+
+use crate::backend::shm;
+use crate::render::{Artwork, Picture};
+use crate::scene::SceneItem;
+use crate::state::State;
+
+/// A part of an output, in its pixels.
+pub type Area = Rectangle<i32, Physical>;
+
+/// A pixel: blue, green, red and alpha, premultiplied.
+type Texel = [u8; 4];
+
+/// What an output shows where nothing is drawn: the screenshots' colour.
+pub const EMPTY: u32 = 0xff20_2020;
+
+/// More changed areas than this are taken as one around them all.
+const MOST_AREAS: usize = 16;
+
+/// Add `more` to the areas in `areas`.
+pub(crate) fn gather(areas: &mut Vec<Area>, more: &[Area]) {
+    for a in more {
+        if !areas.iter().any(|b| b.contains_rect(*a)) {
+            areas.retain(|b| !a.contains_rect(*b));
+            areas.push(*a);
+        }
+    }
+    if areas.len() > MOST_AREAS
+        && let Some(all) = areas.iter().copied().reduce(Rectangle::merge)
+    {
+        *areas = vec![all];
+    }
+}
+
+/// An output's pixels.
+#[derive(Debug)]
+pub struct Canvas {
+    size: (i32, i32),
+    texels: Vec<Texel>,
+    /// What it shows, front to back; `None` before the first drawing.
+    shown: Option<Vec<Mark>>,
+}
+
+/// What an item is, from one frame to the next.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Id {
+    Surface(ObjectId),
+    Title(u64),
+    Cursor,
+    #[cfg(test)]
+    Test(u8),
+}
+
+/// What an item's pixels are, to tell whether they changed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Content {
+    Commit(CommitCounter),
+    Picture(u64),
+}
+
+/// An item as it was drawn.
+#[derive(Debug, Clone, PartialEq)]
+struct Mark {
+    id: Id,
+    area: Area,
+    map: Map,
+    content: Content,
+}
+
+/// Where the pixels of an item come from: the place in its picture of the middle of the item's
+/// first pixel, and how far that goes for each pixel to the right and down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Map {
+    origin: (f64, f64),
+    right: (f64, f64),
+    down: (f64, f64),
+    /// The part of the picture it stays in: left, top, right, bottom.
+    within: (f64, f64, f64, f64),
+}
+
+/// Something to draw.
+#[derive(Debug)]
+struct Item {
+    mark: Mark,
+    source: Source,
+    /// The parts that hide what is below.
+    opaque: Vec<Area>,
+    /// What changed where only the content did.
+    damage: Vec<Area>,
+}
+
+#[derive(Debug)]
+enum Source {
+    Client(Buffer),
+    Picture(Rc<Picture>),
+}
+
+/// The pixels an item is drawn from.
+#[derive(Debug, Clone, Copy)]
+struct Pixels<'a> {
+    bytes: &'a [u8],
+    width: usize,
+    height: usize,
+    stride: usize,
+    /// The alpha says nothing: every pixel is opaque.
+    solid: bool,
+}
+
+impl<'a> Pixels<'a> {
+    fn row(&self, y: usize) -> &'a [Texel] {
+        let start = y.saturating_mul(self.stride);
+        self.bytes
+            .get(start..start.saturating_add(self.width * 4))
+            .filter(|_| y < self.height)
+            .map_or(&[], |r| r.as_chunks().0)
+    }
+
+    fn value(&self, texel: Texel) -> u32 {
+        let v = u32::from_le_bytes(texel);
+        if self.solid { v | 0xff00_0000 } else { v }
+    }
+}
+
+impl Canvas {
+    /// For an output of `size` pixels.
+    pub fn new(size: (i32, i32)) -> Self {
+        let size = (size.0.max(1), size.1.max(1));
+        Self {
+            size,
+            texels: vec![EMPTY.to_le_bytes(); size.0 as usize * size.1 as usize],
+            shown: None,
+        }
+    }
+
+    pub fn size(&self) -> (i32, i32) {
+        self.size
+    }
+
+    /// The pixel at (`x`, `y`), as `0xAARRGGBB`.
+    pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
+        let (w, h) = self.size;
+        ((0..w).contains(&x) && (0..h).contains(&y))
+            .then(|| u32::from_le_bytes(self.texels[(y * w + x) as usize]))
+    }
+
+    /// Make it what the output called `name` shows. The parts that changed.
+    pub fn draw(&mut self, art: &mut Artwork, state: &State, name: &str) -> Vec<Area> {
+        let items = match state.output_named(name) {
+            Some(output) => self.items(art, state, &output),
+            None => Vec::new(),
+        };
+        self.paint(items)
+    }
+
+    /// Copy `area` to `memory`, whose rows are `pitch` bytes apart.
+    #[cfg_attr(feature = "c-render", allow(dead_code))]
+    pub(crate) fn copy(&self, area: Area, memory: &mut [u8], pitch: usize) {
+        let Some(area) = area.intersection(self.whole()) else {
+            return;
+        };
+        let (x, w) = (area.loc.x as usize, area.size.w as usize);
+        for y in area.loc.y as usize..(area.loc.y + area.size.h) as usize {
+            let from = &self.texels[y * self.size.0 as usize + x..][..w];
+            let start = y * pitch + x * 4;
+            if let Some(to) = memory.get_mut(start..start + w * 4) {
+                to.copy_from_slice(from.as_flattened());
+            }
+        }
+    }
+
+    fn whole(&self) -> Area {
+        Rectangle::from_size(self.size.into())
+    }
+
+    /// What `output` shows, front to back.
+    fn items(&self, art: &mut Artwork, state: &State, output: &Output) -> Vec<Item> {
+        let scale = output.current_scale().fractional_scale();
+        let before: HashMap<&Id, &Mark> = self
+            .shown
+            .iter()
+            .flatten()
+            .map(|m| (&m.id, m))
+            .collect();
+        let mut items = Vec::new();
+        for item in state.scene(&output.name()) {
+            match item {
+                SceneItem::Surface { surface, at, .. } => {
+                    let at = at.to_f64().to_physical(scale).to_i32_round::<i32>();
+                    push_tree(&mut items, &before, &surface, at.to_f64(), scale);
+                }
+                SceneItem::Title { window, look, at } => {
+                    if let Some(bar) = art.title(state, window, look, scale) {
+                        items.push(picture(Id::Title(window), bar, at.to_f64(), scale));
+                    }
+                }
+                SceneItem::Cursor { icon, at } => {
+                    let (cursor, hotspot) = art.cursor(icon, scale);
+                    items.push(picture(Id::Cursor, cursor, at - hotspot, scale));
+                }
+            }
+        }
+        items
+    }
+
+    /// Draw `items`, front to back, where they differ from what is shown.
+    fn paint(&mut self, items: Vec<Item>) -> Vec<Area> {
+        let whole = self.whole();
+        let changed = match &self.shown {
+            None => vec![whole],
+            Some(before) => {
+                let mut areas = Vec::new();
+                let found: Vec<Area> = differences(before, &items)
+                    .into_iter()
+                    .filter_map(|a| a.intersection(whole))
+                    .filter(|a| !a.is_empty())
+                    .collect();
+                gather(&mut areas, &found);
+                areas
+            }
+        };
+        for area in &changed {
+            // Nothing below something opaque shows.
+            let lowest = items
+                .iter()
+                .position(|i| i.opaque.iter().any(|o| o.contains_rect(*area)));
+            let seen = match lowest {
+                Some(i) => &items[..=i],
+                None => {
+                    self.clear(*area);
+                    &items[..]
+                }
+            };
+            for item in seen.iter().rev() {
+                self.put(item, *area);
+            }
+        }
+        self.shown = Some(items.into_iter().map(|i| i.mark).collect());
+        changed
+    }
+
+    fn clear(&mut self, area: Area) {
+        for y in area.loc.y..area.loc.y + area.size.h {
+            self.row(area, y).fill(EMPTY.to_le_bytes());
+        }
+    }
+
+    /// The pixels of `area`, which is on the canvas, in row `y`.
+    fn row(&mut self, area: Area, y: i32) -> &mut [Texel] {
+        let start = y as usize * self.size.0 as usize + area.loc.x as usize;
+        &mut self.texels[start..start + area.size.w as usize]
+    }
+
+    /// Draw `item` in `area`.
+    fn put(&mut self, item: &Item, area: Area) {
+        let Some(area) = area.intersection(item.mark.area) else {
+            return;
+        };
+        match &item.source {
+            Source::Picture(p) => {
+                let (w, h) = p.pixels();
+                let pixels = Pixels {
+                    bytes: p.argb().as_flattened(),
+                    width: w as usize,
+                    height: h as usize,
+                    stride: w as usize * 4,
+                    solid: false,
+                };
+                self.sample(&item.mark, pixels, area);
+            }
+            Source::Client(buffer) => {
+                shm::read_buffer(buffer, |v| {
+                    let solid = match v.format {
+                        Format::Argb8888 => false,
+                        Format::Xrgb8888 => true,
+                        // No other format is offered.
+                        _ => return,
+                    };
+                    let size = |n: i32| usize::try_from(n).unwrap_or(0);
+                    let pixels = Pixels {
+                        bytes: v.bytes,
+                        width: size(v.width),
+                        height: size(v.height),
+                        stride: size(v.stride),
+                        solid,
+                    };
+                    self.sample(&item.mark, pixels, area);
+                });
+            }
+        }
+    }
+
+    /// Draw `area` of the item `mark` is of from its `pixels`.
+    fn sample(&mut self, mark: &Mark, pixels: Pixels<'_>, area: Area) {
+        let Mark { map, area: at, .. } = mark;
+        let (dx, dy) = (area.loc.x - at.loc.x, area.loc.y - at.loc.y);
+        if let Some((left, top)) = map.exact() {
+            for y in 0..area.size.h {
+                let from = usize::try_from(top + i64::from(dy + y)).map_or(&[][..], |y| pixels.row(y));
+                let skip = usize::try_from(left + i64::from(dx)).unwrap_or(usize::MAX);
+                let from = from.get(skip..).unwrap_or(&[]);
+                let to = self.row(area, area.loc.y + y);
+                for (to, from) in to.iter_mut().zip(from) {
+                    over(to, pixels.value(*from));
+                }
+            }
+            return;
+        }
+        let Some(edges) = map.edges(&pixels) else {
+            return;
+        };
+        for y in 0..area.size.h {
+            let (px, py) = (f64::from(dx), f64::from(dy + y));
+            let mut u = fixed(map.origin.0 + map.right.0 * px + map.down.0 * py - 0.5);
+            let mut v = fixed(map.origin.1 + map.right.1 * px + map.down.1 * py - 0.5);
+            let (du, dv) = (fixed(map.right.0), fixed(map.right.1));
+            for to in self.row(area, area.loc.y + y) {
+                over(to, pixels.between(u, v, edges));
+                u += du;
+                v += dv;
+            }
+        }
+    }
+}
+
+/// Fixed-point numbers with 32 bits after the point.
+fn fixed(v: f64) -> i64 {
+    (v * (1u64 << 32) as f64) as i64
+}
+
+/// The first and last column and row that may be used.
+type Edges = (i64, i64, i64, i64);
+
+impl Pixels<'_> {
+    /// The colour at (`u`, `v`), in fixed point, between the middles of the four pixels around.
+    fn between(&self, u: i64, v: i64, (left, top, right, bottom): Edges) -> u32 {
+        let part = |v: i64| ((v >> 24) & 0xff) as u32;
+        let (x, y) = (u >> 32, v >> 32);
+        let at = |x: i64, y: i64| {
+            let (x, y) = (x.clamp(left, right), y.clamp(top, bottom));
+            // Both are 0 or more: the edges are.
+            self.row(y as usize)
+                .get(x as usize)
+                .map_or(0, |t| self.value(*t))
+        };
+        let above = mix(at(x, y), at(x + 1, y), part(u));
+        let below = mix(at(x, y + 1), at(x + 1, y + 1), part(u));
+        mix(above, below, part(v))
+    }
+}
+
+/// `a` to `b`, `part` 256ths of the way.
+fn mix(a: u32, b: u32, part: u32) -> u32 {
+    const HALF: u32 = 0x00ff_00ff;
+    let blend = |a: u32, b: u32| (a & HALF) * (256 - part) + (b & HALF) * part;
+    ((blend(a, b) >> 8) & HALF) | (blend(a >> 8, b >> 8) & !HALF)
+}
+
+/// Put `from` over `to`.
+fn over(to: &mut Texel, from: u32) {
+    const HALF: u32 = 0x00ff_00ff;
+    let through = 255 - (from >> 24);
+    let result = match (through, from) {
+        (0, _) => from,
+        (_, 0) => return,
+        _ => {
+            let under = u32::from_le_bytes(*to);
+            // Divided by 255, rounded.
+            let fade = |v: u32| {
+                let v = (v & HALF) * through + 0x0080_0080;
+                ((v + ((v >> 8) & HALF)) >> 8) & HALF
+            };
+            // Only a picture that is not premultiplied overflows, and it looks wrong anyway.
+            from.wrapping_add(fade(under) | (fade(under >> 8) << 8))
+        }
+    };
+    *to = result.to_le_bytes();
+}
+
+impl Map {
+    /// From an item `area` large to the part `src` of a surface, given in the surface's own
+    /// coordinates, whose buffer is `scale` as large and turned by `transform`. `surface` is the
+    /// size of the whole surface.
+    fn new(
+        area: Area,
+        src: Rectangle<f64, Logical>,
+        scale: i32,
+        transform: Transform,
+        surface: (i32, i32),
+    ) -> Self {
+        let whole = smithay::utils::Size::<i32, Logical>::from(surface).to_f64();
+        let to_buffer = |x: f64, y: f64| {
+            let p = Point::<f64, Logical>::from((x, y));
+            let p = p.to_buffer(f64::from(scale), transform, &whole);
+            (p.x, p.y)
+        };
+        let step = (
+            src.size.w / f64::from(area.size.w.max(1)),
+            src.size.h / f64::from(area.size.h.max(1)),
+        );
+        let start = (src.loc.x + step.0 / 2.0, src.loc.y + step.1 / 2.0);
+        let origin = to_buffer(start.0, start.1);
+        let towards = |p: (f64, f64)| (p.0 - origin.0, p.1 - origin.1);
+        let a = to_buffer(src.loc.x, src.loc.y);
+        let b = to_buffer(src.loc.x + src.size.w, src.loc.y + src.size.h);
+        Self {
+            origin,
+            right: towards(to_buffer(start.0 + step.0, start.1)),
+            down: towards(to_buffer(start.0, start.1 + step.1)),
+            within: (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)),
+        }
+    }
+
+    /// Where each pixel of the item is one of the picture, unturned: the picture's column and row
+    /// of the first.
+    fn exact(&self) -> Option<(i64, i64)> {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let unturned = near(self.right.0, 1.0)
+            && near(self.right.1, 0.0)
+            && near(self.down.0, 0.0)
+            && near(self.down.1, 1.0);
+        let whole = |v: f64| (v - 0.5 - (v - 0.5).round()).abs() < 1e-3;
+        (unturned && whole(self.origin.0) && whole(self.origin.1)).then(|| {
+            let first = |v: f64| (v - 0.5).round() as i64;
+            (first(self.origin.0), first(self.origin.1))
+        })
+    }
+
+    /// The columns and rows of `pixels` it may use; `None` where there are none.
+    fn edges(&self, pixels: &Pixels<'_>) -> Option<Edges> {
+        let (l, t, r, b) = self.within;
+        let last = |v: f64, n: usize| (v.ceil() as i64).min(n as i64) - 1;
+        let edges = (
+            (l.floor() as i64).max(0),
+            (t.floor() as i64).max(0),
+            last(r, pixels.width),
+            last(b, pixels.height),
+        );
+        (edges.0 <= edges.2 && edges.1 <= edges.3).then_some(edges)
+    }
+
+    /// The part of an item at `area` that `part` of its buffer (left, top, right, bottom) shows
+    /// in.
+    fn shows(&self, area: Area, part: (i32, i32, i32, i32)) -> Option<Area> {
+        let det = self.right.0 * self.down.1 - self.down.0 * self.right.1;
+        if det.abs() < 1e-9 {
+            return Some(area);
+        }
+        // The item's pixel whose middle is at this place of the buffer.
+        let back = |x: i32, y: i32| {
+            let (x, y) = (f64::from(x) - self.origin.0, f64::from(y) - self.origin.1);
+            (
+                (x * self.down.1 - y * self.down.0) / det,
+                (y * self.right.0 - x * self.right.1) / det,
+            )
+        };
+        let (a, b) = (back(part.0, part.1), back(part.2, part.3));
+        // Between pixels, each reaches as far as the middle of the next.
+        let reach = if self.exact().is_some() {
+            0.0
+        } else {
+            let far = |step: f64| 1.0 + step;
+            let across = (self.down.1.abs() + self.down.0.abs()) / det.abs();
+            let along = (self.right.0.abs() + self.right.1.abs()) / det.abs();
+            far(across.max(along))
+        };
+        let first = |a: f64, b: f64| (a.min(b) - reach - 1e-3).ceil() as i32;
+        let end = |a: f64, b: f64| (a.max(b) + reach - 1e-3).ceil() as i32;
+        let from = Point::from((first(a.0, b.0), first(a.1, b.1)));
+        let to = Point::from((end(a.0, b.0), end(a.1, b.1)));
+        Rectangle::from_extremities(area.loc + from, area.loc + to).intersection(area)
+    }
+}
+
+/// An item for one of the compositor's pictures with its top left at `at`.
+fn picture(id: Id, picture: Rc<Picture>, at: Point<f64, Logical>, scale: f64) -> Item {
+    let size: smithay::utils::Size<i32, Logical> = picture.size().into();
+    let area = Rectangle::new(
+        at.to_physical(scale).to_i32_round(),
+        size.to_f64().to_physical(scale).to_i32_round(),
+    );
+    let whole = smithay::utils::Size::<i32, Logical>::from(picture.pixels());
+    Item {
+        mark: Mark {
+            id,
+            area,
+            map: Map::new(
+                area,
+                Rectangle::from_size(whole.to_f64()),
+                1,
+                Transform::Normal,
+                picture.pixels(),
+            ),
+            content: Content::Picture(picture.serial()),
+        },
+        source: Source::Picture(picture),
+        opaque: Vec::new(),
+        damage: Vec::new(),
+    }
+}
+
+/// Add `surface` and its subsurfaces, front to back, with its top left at `at`.
+fn push_tree(
+    items: &mut Vec<Item>,
+    before: &HashMap<&Id, &Mark>,
+    surface: &WlSurface,
+    at: Point<f64, Physical>,
+    scale: f64,
+) {
+    let place = |states: &SurfaceData, at: &Point<f64, Physical>| {
+        let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+        let view = data.lock().ok()?.view()?;
+        Some(*at + view.offset.to_f64().to_physical(scale))
+    };
+    with_surface_tree_downward(
+        surface,
+        at,
+        |_, states, at| match place(states, at) {
+            Some(at) => TraversalAction::DoChildren(at),
+            None => TraversalAction::SkipChildren,
+        },
+        |surface, states, at| {
+            if let Some(at) = place(states, at) {
+                items.extend(client(before, surface, states, at, scale));
+            }
+        },
+        |_, _, _| true,
+    );
+}
+
+/// An item for one surface with its top left at `at`; `None` where it shows nothing.
+fn client(
+    before: &HashMap<&Id, &Mark>,
+    surface: &WlSurface,
+    states: &SurfaceData,
+    at: Point<f64, Physical>,
+    scale: f64,
+) -> Option<Item> {
+    let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+    let data = data.lock().ok()?;
+    let (view, buffer, surface_size) = (data.view()?, data.buffer()?, data.buffer_size()?);
+    let end = at + view.dst.to_f64().to_physical(scale).to_point();
+    let area = Rectangle::from_extremities(at.to_i32_round::<i32>(), end.to_i32_round::<i32>());
+    if area.is_empty() {
+        return None;
+    }
+    let map = Map::new(
+        area,
+        view.src,
+        data.buffer_scale(),
+        data.buffer_transform(),
+        (surface_size.w, surface_size.h),
+    );
+    let id = Id::Surface(surface.id());
+    let seen = before.get(&id).and_then(|m| match m.content {
+        Content::Commit(c) => Some(c),
+        Content::Picture(_) => None,
+    });
+    let damage = data
+        .damage_since(seen)
+        .into_iter()
+        .filter_map(|d| {
+            let (x, y) = (d.loc.x, d.loc.y);
+            map.shows(area, (x, y, x + d.size.w, y + d.size.h))
+        })
+        .collect();
+    let opaque = data
+        .opaque_regions()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|r| {
+            if r.loc == Point::default() && r.size == view.dst {
+                return Some(area);
+            }
+            // Only the pixels that are wholly in it.
+            let far = (r.loc + r.size.to_point()).to_f64().to_physical(scale);
+            let from = (at + r.loc.to_f64().to_physical(scale)).to_i32_ceil::<i32>();
+            let to = (at + far).to_i32_floor::<i32>();
+            (from.x < to.x && from.y < to.y).then(|| Rectangle::from_extremities(from, to))
+        })
+        .filter_map(|r| r.intersection(area))
+        .collect();
+    Some(Item {
+        mark: Mark {
+            id,
+            area,
+            map,
+            content: Content::Commit(data.current_commit()),
+        },
+        source: Source::Client(buffer.clone()),
+        opaque,
+        damage,
+    })
+}
+
+/// Where `after` looks different from `before`.
+fn differences(before: &[Mark], after: &[Item]) -> Vec<Area> {
+    let old: HashMap<&Id, &Mark> = before.iter().map(|m| (&m.id, m)).collect();
+    let new: HashMap<&Id, &Item> = after.iter().map(|i| (&i.mark.id, i)).collect();
+    // Things that are there before and after, but in another order, may cover each other
+    // differently.
+    let kept_before = before.iter().map(|m| &m.id).filter(|id| new.contains_key(id));
+    let kept_after = after
+        .iter()
+        .map(|i| &i.mark.id)
+        .filter(|id| old.contains_key(id));
+    let same_order = kept_before.eq(kept_after);
+    let mut areas: Vec<Area> = before
+        .iter()
+        .filter(|m| !new.contains_key(&m.id))
+        .map(|m| m.area)
+        .collect();
+    for item in after {
+        let mark = &item.mark;
+        match old.get(&mark.id) {
+            None => areas.push(mark.area),
+            Some(was) if was.area != mark.area => areas.extend([was.area, mark.area]),
+            Some(was) if !same_order || was.map != mark.map => areas.push(mark.area),
+            Some(was) if was.content != mark.content => match mark.content {
+                Content::Commit(_) => areas.extend(&item.damage),
+                Content::Picture(_) => areas.push(mark.area),
+            },
+            Some(_) => {}
+        }
+    }
+    areas
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    const RED: u32 = 0xffff_0000;
+    const BLUE: u32 = 0xff00_00ff;
+
+    fn area(x: i32, y: i32, w: i32, h: i32) -> Area {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    /// A picture of these colours, `w` to a row, shown as large as it is.
+    fn art(w: i32, colours: &[u32]) -> Rc<Picture> {
+        let h = colours.len() as i32 / w;
+        let argb = colours.iter().map(|c| c.to_le_bytes()).collect();
+        Rc::new(Picture::new(argb, (w, h), (w, h)).unwrap())
+    }
+
+    fn at(id: u8, p: &Rc<Picture>, x: i32, y: i32, scale: f64) -> Item {
+        let at = Point::from((f64::from(x), f64::from(y)));
+        picture(Id::Test(id), Rc::clone(p), at, scale)
+    }
+
+    #[test]
+    fn the_first_drawing_is_of_everything_and_the_next_of_what_changed() {
+        let mut canvas = Canvas::new((10, 10));
+        let (red, blue) = (art(2, &[RED; 4]), art(2, &[BLUE; 4]));
+        let first = canvas.paint(vec![at(1, &red, 1, 1, 1.0)]);
+        assert_eq!(first, [area(0, 0, 10, 10)]);
+        assert_eq!(canvas.pixel(1, 1), Some(RED));
+        assert_eq!(canvas.pixel(3, 1), Some(EMPTY));
+        assert!(canvas.paint(vec![at(1, &red, 1, 1, 1.0)]).is_empty());
+
+        // Moved: where it was and where it is.
+        let moved = canvas.paint(vec![at(1, &red, 5, 5, 1.0)]);
+        assert_eq!(moved, [area(1, 1, 2, 2), area(5, 5, 2, 2)]);
+        assert_eq!(canvas.pixel(1, 1), Some(EMPTY));
+        assert_eq!(canvas.pixel(6, 6), Some(RED));
+
+        // Another picture in its place.
+        assert_eq!(
+            canvas.paint(vec![at(1, &blue, 5, 5, 1.0)]),
+            [area(5, 5, 2, 2)]
+        );
+        assert_eq!(canvas.pixel(5, 5), Some(BLUE));
+
+        // Something in front, half over it, then below it.
+        canvas.paint(vec![at(2, &red, 6, 5, 1.0), at(1, &blue, 5, 5, 1.0)]);
+        assert_eq!(canvas.pixel(6, 5), Some(RED));
+        canvas.paint(vec![at(1, &blue, 5, 5, 1.0), at(2, &red, 6, 5, 1.0)]);
+        assert_eq!(canvas.pixel(6, 5), Some(BLUE));
+        assert_eq!(canvas.pixel(7, 5), Some(RED));
+
+        // Gone.
+        canvas.paint(Vec::new());
+        assert!((0..10).all(|i| canvas.pixel(i, 5) == Some(EMPTY)));
+    }
+
+    #[test]
+    fn items_may_hang_over_the_edges() {
+        let mut canvas = Canvas::new((4, 4));
+        let p = art(3, &[1, 2, 3, 4, 5, 6, 7, 8, RED]);
+        canvas.paint(vec![at(1, &p, -2, -2, 1.0)]);
+        assert_eq!(canvas.pixel(0, 0), Some(RED));
+        assert_eq!(canvas.pixel(1, 0), Some(EMPTY));
+        canvas.paint(vec![at(1, &p, 3, 3, 1.0), at(2, &p, 9, 9, 1.0)]);
+        assert_eq!(canvas.pixel(0, 0), Some(EMPTY));
+    }
+
+    #[test]
+    fn half_through_is_half_of_each() {
+        let mut to = 0xff00_00ffu32.to_le_bytes();
+        over(&mut to, 0x8080_0000);
+        assert_eq!(u32::from_le_bytes(to), 0xff80_007f);
+        over(&mut to, 0);
+        assert_eq!(u32::from_le_bytes(to), 0xff80_007f);
+        over(&mut to, RED);
+        assert_eq!(u32::from_le_bytes(to), RED);
+        assert_eq!(mix(RED, BLUE, 0), RED);
+        assert_eq!(mix(RED, BLUE, 128), 0xff7f_007f);
+    }
+
+    #[test]
+    fn a_picture_is_stretched_smoothly() {
+        let mut canvas = Canvas::new((8, 4));
+        canvas.paint(vec![at(1, &art(2, &[RED, BLUE]), 0, 0, 4.0)]);
+        assert_eq!(canvas.pixel(0, 0), Some(RED), "its edge is not mixed");
+        assert_eq!(canvas.pixel(7, 3), Some(BLUE));
+        let red = |x| canvas.pixel(x, 1).unwrap() >> 16 & 0xff;
+        assert!((1..8).all(|x| red(x) <= red(x - 1)));
+        assert!(red(4) > 0 && red(4) < 0xff);
+    }
+
+    #[test]
+    fn a_turned_buffer_is_turned_back() {
+        // A surface 2 wide and 1 high, whose buffer is 1 wide and 2 high.
+        let of = |transform, x: i32| {
+            let map = Map::new(
+                area(0, 0, 2, 1),
+                Rectangle::from_size((2.0, 1.0).into()),
+                1,
+                transform,
+                (2, 1),
+            );
+            let x = f64::from(x);
+            (map.origin.0 + map.right.0 * x, map.origin.1 + map.right.1 * x)
+        };
+        for transform in [Transform::_90, Transform::_270] {
+            let (a, b) = (of(transform, 0), of(transform, 1));
+            assert_eq!((a.0, b.0), (0.5, 0.5), "{transform:?}");
+            assert_eq!((a.1 + b.1, (a.1 - b.1).abs()), (2.0, 1.0));
+        }
+        assert_eq!(of(Transform::_180, 0), (1.5, 0.5));
+        assert_eq!(of(Transform::Normal, 1), (1.5, 0.5));
+    }
+
+    #[test]
+    fn a_buffers_change_shows_where_it_is_drawn() {
+        let map = |w: i32, scale| {
+            let src = Rectangle::from_size((100.0, 100.0).into());
+            Map::new(area(10, 20, w, w), src, scale, Transform::Normal, (100, 100))
+        };
+        let whole = area(10, 20, 100, 100);
+        assert_eq!(
+            map(100, 1).shows(whole, (5, 6, 8, 9)),
+            Some(area(15, 26, 3, 3)),
+            "pixel for pixel"
+        );
+        // Twice as fine as the output: the pixels around it take part.
+        let shown = map(100, 2).shows(whole, (20, 20, 22, 22)).unwrap();
+        assert!(shown.contains_rect(area(20, 30, 1, 1)), "{shown:?}");
+        assert!(shown.size.w <= 6, "{shown:?}");
+        assert_eq!(map(100, 1).shows(whole, (0, 0, 100, 100)), Some(whole));
+    }
+
+    #[test]
+    fn many_areas_become_one() {
+        let mut areas = Vec::new();
+        gather(&mut areas, &[area(0, 0, 4, 4), area(1, 1, 2, 2)]);
+        assert_eq!(areas, [area(0, 0, 4, 4)]);
+        let many: Vec<Area> = (0..20).map(|i| area(i * 10, 0, 1, 1)).collect();
+        gather(&mut areas, &many);
+        assert_eq!(areas, [area(0, 0, 191, 4)]);
+    }
+
+    #[test]
+    fn copies_keep_to_their_rows() {
+        let mut canvas = Canvas::new((2, 2));
+        canvas.paint(vec![at(1, &art(1, &[RED]), 1, 1, 1.0)]);
+        let mut memory = [0u8; 24];
+        canvas.copy(area(1, 0, 5, 5), &mut memory, 12);
+        assert_eq!(memory[..4], [0; 4]);
+        assert_eq!(memory[4..8], EMPTY.to_le_bytes());
+        assert_eq!(memory[8..16], [0; 8]);
+        assert_eq!(memory[16..20], RED.to_le_bytes());
+        assert_eq!(memory[20..], [0; 4]);
+    }
+}

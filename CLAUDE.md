@@ -102,4 +102,7 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   for #6.
 - Done (2026-12-23): #6 DRM/KMS half: `--backend drm` (ADR-0011), virtual terminals (COMP-021),
   popups and cursors drawn. `cargo xtask drm-test` runs it on a display in a QEMU guest, in ci.
+- Done (2026-12-23): #83 the hardware layer in Rust (ADR-0012, COMP-022): seat, devices, input,
+  keymaps, software drawing. The C libraries are the compositor's `c-*` features, off by default;
+  `drm-test` runs both builds. Later: a GPU renderer in Rust.
 - Next: the session (#24), then logout (#25), on the way to #81.

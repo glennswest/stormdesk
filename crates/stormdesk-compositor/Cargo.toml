@@ -15,6 +15,21 @@ path = "src/lib.rs"
 name = "stormdesk-compositor"
 path = "src/main.rs"
 
+# ADR-0012: each part of the DRM/KMS backend from a C library instead of ours, to compare with. They
+# need the library's development files to build, and nothing we ship turns them on.
+[features]
+default = []
+# All of them.
+c-libs = ["c-seat", "c-devices", "c-input", "c-render"]
+# The seat from libseat (seatd or logind).
+c-seat = ["smithay/backend_session_libseat"]
+# Display devices from libudev.
+c-devices = ["smithay/backend_udev"]
+# Input from libinput, which finds its devices with libudev.
+c-input = ["smithay/backend_libinput", "smithay/backend_udev"]
+# Drawing with a GPU: libgbm, and libEGL and libGLESv2 when it runs.
+c-render = ["smithay/backend_gbm", "smithay/backend_egl", "smithay/renderer_gl"]
+
 [dependencies]
 stormdesk-proto.workspace = true
 stormdesk-theme.workspace = true
@@ -23,26 +38,24 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 # The headless core (COMP-001) needs only the Wayland frontend and the desktop helpers; the rest is
-# the DRM/KMS backend's (#6, ADR-0011), which needs libudev, libinput, libseat and libgbm to build
-# and loads EGL and OpenGL ES when it runs.
+# the DRM/KMS backend's (#6), which is in Rust down to the kernel (ADR-0012). The features below
+# add the parts of Smithay that use C libraries.
 smithay = { workspace = true, features = [
     "wayland_frontend",
     "desktop",
     "backend_drm",
-    "backend_gbm",
-    "backend_egl",
-    "backend_libinput",
-    "backend_udev",
-    "backend_session_libseat",
-    "renderer_gl",
+    "backend_session",
 ] }
+# ADR-0012: the kernel's signals about the virtual terminal, and the ones that end the compositor.
+signal-hook = { version = "0.4", default-features = false }
 # The DRM/KMS backend draws the named cursors itself, from the user's cursor theme.
 xcursor = "0.3"
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
 # renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
-rustix = { version = "1", features = ["net", "process"] }
+# ADR-0012: device files, their ioctls and the kernel's messages about them.
+rustix = { version = "1", features = ["fs", "net", "process", "time"] }
 
 # The nested backend (COMP-001, ADR-0010): a client of the host compositor, on the Rust Wayland
 # client as the apps are (ADR-0009), drawing into wl_shm buffers.

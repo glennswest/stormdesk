@@ -254,6 +254,11 @@ impl Retry {
         self.waiting.remove(&id);
     }
 
+    /// Whether device `id` is to be tried again.
+    pub fn waits(&self, id: u64) -> bool {
+        self.waiting.contains_key(&id)
+    }
+
     /// The devices to try at `now`.
     pub fn due(&self, now: Instant) -> Vec<Device> {
         self.waiting

@@ -1,68 +1,54 @@
-//! DRM/KMS backend (COMP-001, COMP-021, ADR-0011): the compositor on real displays and input
-//! devices, without another session under it.
+//! DRM/KMS backend (COMP-001, COMP-021, ADR-0011, ADR-0012): the compositor on real displays and
+//! input devices, without another session under it.
 //!
-//! - The seat comes from libseat: devices are opened through it, and it says when the user
-//!   switches to another virtual terminal and back.
-//! - Each display device ([`Card`]) found by udev has its own GBM buffers and OpenGL ES renderer,
-//!   and drives its own connectors. Each connected monitor is an output ([`Head`]), added and
-//!   removed as it is plugged in and out, in the mode the display arrangement gives it.
+//! - The seat ([`crate::seat`]) is the virtual terminal it was started on: it says when the user
+//!   switches to another and back.
+//! - Each display device ([`Card`]) found in the system ([`crate::devices`]) has its own buffers
+//!   and painter ([`crate::display`]), and drives its own connectors. Each connected monitor is an
+//!   output ([`Head`]), added and removed as it is plugged in and out, in the mode the display
+//!   arrangement gives it.
 //! - An output is drawn when something changed, at most once per refresh of its monitor, and its
 //!   clients get their frame callbacks when the monitor showed the frame.
-//! - libinput's pointers, keyboards and touch screens are the compositor's input.
+//! - Pointers, keyboards, touchpads and touch screens ([`crate::input`]) are the compositor's
+//!   input.
+//!
+//! Each of these is in Rust; a C library stands in for it where its feature is on (ADR-0012).
 #![forbid(unsafe_code)]
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
-use smithay::backend::drm::compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement};
-use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
-use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode};
-use smithay::backend::input::{
-    AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event as _, InputEvent, KeyState,
-    KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent, TouchEvent,
-};
-use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
-use smithay::backend::renderer::ImportDma;
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::session::libseat::LibSeatSession;
-use smithay::backend::session::{Event as SessionEvent, Session};
-use smithay::backend::udev::{UdevBackend, UdevEvent};
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent};
+use smithay::backend::session::{AsErrno, Session as _};
 use smithay::output::Mode as OutputMode;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{
     Device as _, Mode as KmsMode, ModeFlags, ModeTypeFlags, ResourceHandles, connector, crtc,
 };
-use smithay::reexports::input::{self, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
 use tracing::{debug, info, warn};
 
 use crate::arrangement::{Monitor, MonitorMode};
-use crate::backend::gpu;
+use crate::devices::{self, Device, DeviceEvent, Kind, Properties, Retry};
+use crate::display::{CardError, Painter, Screen, failed};
 use crate::edid::{self, Identity};
+use crate::hardware::{self, Event, Events, OUR_DISPLAYS, OUR_INPUTS, Session};
 use crate::headless::{Headless, HeadlessError};
+use crate::input::InputEvent;
 use crate::policy::Rect;
 use crate::render::Artwork;
+use crate::seat::SeatEvent;
 use crate::state::{OutputInfo, State};
-
-/// What an output shows where nothing is drawn: the screenshots' colour.
-const EMPTY: [f32; 4] = [0.125, 0.125, 0.125, 1.0];
-
-/// The buffer formats an output may use, best first.
-const FORMATS: [Fourcc; 3] = [Fourcc::Argb8888, Fourcc::Xrgb8888, Fourcc::Abgr8888];
 
 /// Errors starting or running the DRM/KMS backend.
 #[derive(Debug, thiserror::Error)]
 pub enum DrmBackendError {
-    #[error("the seat: {0} (is seatd or logind running, and this a virtual terminal?)")]
+    #[error("the seat: {0}")]
     Seat(String),
-    #[error("finding display devices: {0}")]
-    Udev(std::io::Error),
+    #[error("finding devices: {0}")]
+    Devices(std::io::Error),
     #[error("input devices of seat {0} cannot be used")]
     Input(String),
     #[error("no display device can be used; the log says why for each")]
@@ -71,36 +57,6 @@ pub enum DrmBackendError {
     Compositor(#[from] HeadlessError),
 }
 
-/// Why a display device or a monitor is not used.
-#[derive(Debug, thiserror::Error)]
-#[error("{what}: {why}")]
-struct CardError {
-    what: &'static str,
-    why: String,
-}
-
-/// Turn an error into a [`CardError`] saying what failed.
-fn failed<E: std::fmt::Display>(what: &'static str) -> impl FnOnce(E) -> CardError {
-    move |e| CardError {
-        what,
-        why: e.to_string(),
-    }
-}
-
-/// What the devices told the event loop, handled after each dispatch.
-enum Event {
-    Input(InputEvent<LibinputInputBackend>),
-    Session(SessionEvent),
-    Device(UdevEvent),
-    /// A monitor on this device's CRTC showed the frame queued for it.
-    Shown(u64, crtc::Handle),
-}
-
-type Events = Rc<RefCell<Vec<Event>>>;
-
-type KmsCompositor =
-    DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
-
 /// A connected monitor and what drives it.
 struct Head {
     connector: connector::Handle,
@@ -108,7 +64,7 @@ struct Head {
     monitor: Monitor,
     /// The kernel's modes, in the order of the monitor's.
     modes: Vec<KmsMode>,
-    kms: KmsCompositor,
+    screen: Screen,
     /// The mode it is in.
     mode: MonitorMode,
     /// A mode the device refused, not tried again until another is asked for.
@@ -133,33 +89,39 @@ impl Head {
 /// A display device.
 struct Card {
     id: u64,
-    /// Dropped before the renderer and device they use.
+    /// Dropped before the painter and device they use.
     heads: Vec<Head>,
-    renderer: GlesRenderer,
-    gbm: GbmDevice<DrmDeviceFd>,
+    painter: Painter,
     drm: DrmDevice,
     source: RegistrationToken,
-    /// The device clients' buffers can be shown from without drawing.
-    node: Option<DrmNode>,
     /// Clients' GPU buffers are imported here.
     imports: bool,
 }
 
 /// The compositor on the DRM/KMS backend.
 pub struct Drm {
-    /// Dropped before the seat (in `comp`'s event loop), which closes their devices.
+    /// Dropped before the seat, which gives the terminal back.
     cards: Vec<Card>,
     /// The display devices there are, used or not.
-    paths: BTreeMap<u64, PathBuf>,
+    displays: BTreeMap<u64, Device>,
     comp: Headless,
-    session: LibSeatSession,
-    libinput: Libinput,
-    keyboards: Vec<input::Device>,
+    #[cfg(not(feature = "c-input"))]
+    inputs: crate::input::Inputs,
+    /// What watches each input device in use.
+    #[cfg(not(feature = "c-input"))]
+    watched: BTreeMap<u64, RegistrationToken>,
+    #[cfg(feature = "c-input")]
+    inputs: crate::input::c::LibinputInputs,
+    session: Session,
     events: Events,
+    /// New devices that are not ours to open yet.
+    retry: Retry,
     art: Artwork,
     active: bool,
     /// A display device was in use at some time.
     started: bool,
+    /// The compositor was asked to end.
+    ended: bool,
     start: Instant,
 }
 
@@ -167,7 +129,7 @@ impl std::fmt::Debug for Drm {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Drm")
             .field("comp", &self.comp)
-            .field("devices", &self.paths)
+            .field("displays", &self.displays)
             .field("active", &self.active)
             .finish_non_exhaustive()
     }
@@ -179,57 +141,55 @@ impl Drm {
     /// virtual terminal is shown), the monitors are used once it is.
     pub fn new(mut comp: Headless) -> Result<Self, DrmBackendError> {
         let events = Events::default();
-        let (session, notifier) =
-            LibSeatSession::new().map_err(|e| DrmBackendError::Seat(e.to_string()))?;
-        let queue = Rc::clone(&events);
-        comp.insert_source(notifier, move |e, _, _| {
-            queue.borrow_mut().push(Event::Session(e));
-        })?;
+        let session =
+            hardware::take_seat(&mut comp, &events).map_err(DrmBackendError::Seat)?;
         let seat = session.seat();
-
-        let udev = UdevBackend::new(&seat).map_err(DrmBackendError::Udev)?;
-        let paths = udev
-            .device_list()
-            .map(|(id, path)| (id, path.to_path_buf()))
-            .collect();
-        let queue = Rc::clone(&events);
-        comp.insert_source(udev, move |e, _, _| {
-            queue.borrow_mut().push(Event::Device(e));
-        })?;
-
-        let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
-        libinput
-            .udev_assign_seat(&seat)
-            .map_err(|()| DrmBackendError::Input(seat.clone()))?;
-        let queue = Rc::clone(&events);
-        comp.insert_source(
-            LibinputInputBackend::new(libinput.clone()),
-            move |e, _, _| {
-                queue.borrow_mut().push(Event::Input(e));
-            },
-        )?;
-
+        // Before looking at what there is, so that nothing comes unseen in between.
+        hardware::watch_devices(&mut comp, &events).map_err(DrmBackendError::Devices)?;
+        #[cfg(feature = "c-devices")]
+        let found = hardware::udev_displays(&mut comp, &events, &seat)
+            .map_err(DrmBackendError::Devices)?;
+        #[cfg(not(feature = "c-devices"))]
+        let found = Vec::new();
+        let displays = found.into_iter().map(|d: Device| (d.id, d)).collect();
         let active = session.is_active();
-        if !active {
-            // Its devices cannot be opened yet: they are when the seat becomes active.
-            libinput.suspend();
-        }
-        info!(seat, active, ?paths, "on the seat");
+        #[cfg(feature = "c-input")]
+        let inputs = {
+            let (inputs, source) = crate::input::c::LibinputInputs::new(session.clone())
+                .map_err(DrmBackendError::Input)?;
+            let queue = Rc::clone(&events);
+            comp.insert_source(source, move |e, (), _| {
+                queue.borrow_mut().push(Event::Input(e));
+            })?;
+            if !active {
+                // Its devices cannot be opened yet: they are when the seat becomes active.
+                inputs.suspend();
+            }
+            inputs
+        };
+        info!(seat, active, OUR_DISPLAYS, OUR_INPUTS, "on the seat");
         let mut drm = Self {
             cards: Vec::new(),
-            paths,
+            displays,
             comp,
+            #[cfg(not(feature = "c-input"))]
+            inputs: crate::input::Inputs::default(),
+            #[cfg(not(feature = "c-input"))]
+            watched: BTreeMap::new(),
+            #[cfg(feature = "c-input")]
+            inputs,
             session,
-            libinput,
-            keyboards: Vec::new(),
             events,
+            retry: Retry::default(),
             art: Artwork::new(),
             active,
             started: false,
+            ended: false,
             start: Instant::now(),
         };
         if active {
-            drm.open_cards()?;
+            drm.look_for_devices();
+            drm.check_displays()?;
         }
         Ok(drm)
     }
@@ -244,11 +204,13 @@ impl Drm {
         &mut self.comp
     }
 
-    /// Run until the process is killed.
+    /// Run until the process is asked to end.
     pub fn run(&mut self) -> Result<(), DrmBackendError> {
-        loop {
+        while !self.ended {
             self.dispatch(Duration::from_secs(1))?;
         }
+        info!("asked to end");
+        Ok(())
     }
 
     /// Handle what clients and devices sent, waiting up to `timeout`, and draw the outputs that
@@ -258,20 +220,30 @@ impl Drm {
         let events = std::mem::take(&mut *self.events.borrow_mut());
         let mut changed = self.comp.take_changed();
         for event in events {
+            changed |= !matches!(event, Event::Shown(..));
             match event {
                 Event::Shown(card, crtc) => self.shown(card, crtc),
+                #[cfg(not(feature = "c-input"))]
+                Event::Readable(id) => self.read_input(id),
+                #[cfg(feature = "c-input")]
                 Event::Input(e) => {
-                    self.input(e);
-                    changed = true;
+                    let leds = self.comp.state().leds();
+                    if let Some(e) = self.inputs.translate(e, leds) {
+                        self.input(e);
+                    }
                 }
-                Event::Session(e) => {
-                    self.session_event(e)?;
-                    changed = true;
+                Event::Seat(e) => self.seat_event(e)?,
+                Event::Device(e) => self.device_event(e),
+            }
+        }
+        if self.active {
+            let due = self.retry.due(Instant::now());
+            if !due.is_empty() {
+                for device in &due {
+                    self.use_device(device);
                 }
-                Event::Device(e) => {
-                    self.device_event(e);
-                    changed = true;
-                }
+                self.check_displays()?;
+                changed = true;
             }
         }
         self.import_buffers();
@@ -281,9 +253,7 @@ impl Drm {
             warn!(vt, %e, "switching virtual terminal");
         }
         if let Some(leds) = self.comp.state_mut().take_leds() {
-            for k in &mut self.keyboards {
-                k.led_update(leds.into());
-            }
+            self.inputs.show_leds(leds);
         }
         if changed {
             self.follow_modes();
@@ -297,7 +267,8 @@ impl Drm {
         Ok(())
     }
 
-    /// How long the event loop may sleep: until the next output is due, or `limit`.
+    /// How long the event loop may sleep: until the next output is due or a device is to be tried
+    /// again, or `limit`.
     fn wait(&self, limit: Duration) -> Duration {
         if !self.active {
             return limit;
@@ -307,36 +278,42 @@ impl Drm {
             .iter()
             .flat_map(|c| &c.heads)
             .filter(|h| h.stale && !h.in_flight)
-            .map(|h| h.next.saturating_duration_since(now))
+            .map(|h| h.next)
+            .chain(self.retry.next())
+            .map(|t| t.saturating_duration_since(now))
             .fold(limit, Duration::min)
     }
 
-    fn session_event(&mut self, event: SessionEvent) -> Result<(), DrmBackendError> {
+    fn seat_event(&mut self, event: SeatEvent) -> Result<(), DrmBackendError> {
         match event {
-            SessionEvent::PauseSession => {
-                info!("the seat went to another session");
-                self.active = false;
-                self.libinput.suspend();
-                self.comp.state_mut().touch_cancel();
-                for card in &mut self.cards {
-                    card.drm.pause();
+            SeatEvent::Leave => {
+                if self.active {
+                    info!("the seat went to another session");
+                    self.active = false;
+                    self.suspend_inputs();
+                    self.comp.state_mut().touch_cancel();
+                    self.retry = Retry::default();
+                    for card in &mut self.cards {
+                        card.drm.pause();
+                    }
                 }
+                hardware::left(&self.session);
             }
-            SessionEvent::ActivateSession => {
+            SeatEvent::Taken => {
+                // It may have been left again since, which is told next.
+                if self.active || !hardware::taken(&self.session) {
+                    return Ok(());
+                }
                 info!("the seat is ours");
                 self.active = true;
-                if self.libinput.resume().is_err() {
-                    warn!("input devices did not all come back");
-                }
+                self.resume_inputs();
                 let now = Instant::now();
                 for card in &mut self.cards {
                     if let Err(e) = card.drm.activate(false) {
                         warn!(%e, "taking a display device back");
                     }
                     for head in &mut card.heads {
-                        // A frame queued before the switch may never have been shown.
-                        let _ = head.kms.frame_submitted();
-                        if let Err(e) = head.kms.reset_state() {
+                        if let Err(e) = head.screen.reset() {
                             warn!(output = head.monitor.connector, %e, "taking an output back");
                         }
                         head.in_flight = false;
@@ -347,76 +324,155 @@ impl Drm {
                 for i in 0..self.cards.len() {
                     self.scan(i);
                 }
-                self.open_cards()?;
+                self.look_for_devices();
+                self.check_displays()?;
             }
+            SeatEvent::End => self.ended = true,
         }
         Ok(())
     }
 
-    fn device_event(&mut self, event: UdevEvent) {
+    fn device_event(&mut self, event: DeviceEvent) {
         match event {
-            UdevEvent::Added { device_id, path } => {
-                self.paths.insert(device_id, path.clone());
+            DeviceEvent::Added(device) => {
+                if device.kind == Kind::Display {
+                    self.displays.insert(device.id, device.clone());
+                }
                 if self.active {
-                    self.open_card(device_id, &path);
+                    self.use_device(&device);
                 }
             }
-            UdevEvent::Changed { device_id } => {
+            DeviceEvent::Changed(device) => {
                 if self.active
-                    && let Some(i) = self.cards.iter().position(|c| c.id == device_id)
+                    && let Some(i) = self.cards.iter().position(|c| c.id == device.id)
                 {
                     self.scan(i);
                 }
             }
-            UdevEvent::Removed { device_id } => {
-                self.paths.remove(&device_id);
-                if let Some(i) = self.cards.iter().position(|c| c.id == device_id) {
-                    let card = self.cards.remove(i);
-                    for head in &card.heads {
-                        self.comp.state_mut().remove_output(&head.monitor.connector);
-                    }
-                    self.close_card(card);
+            DeviceEvent::Removed(device) => self.removed(device.id),
+            // Looked for when the seat is ours again, where it is not.
+            DeviceEvent::Lost if self.active => {
+                warn!("messages about devices were lost: looking at them all");
+                self.look_for_devices();
+                for i in 0..self.cards.len() {
+                    self.scan(i);
                 }
+            }
+            DeviceEvent::Lost => {}
+        }
+    }
+
+    fn removed(&mut self, id: u64) {
+        self.retry.forget(id);
+        self.displays.remove(&id);
+        #[cfg(not(feature = "c-input"))]
+        self.close_input(id);
+        if let Some(i) = self.cards.iter().position(|c| c.id == id) {
+            let card = self.cards.remove(i);
+            for head in &card.heads {
+                self.comp.state_mut().remove_output(&head.monitor.connector);
+            }
+            self.close_card(card);
+        }
+    }
+
+    /// Use every device there is that is not in use yet, and let go of those that are gone.
+    fn look_for_devices(&mut self) {
+        if OUR_DISPLAYS {
+            let there = devices::present(Kind::Display);
+            let gone: Vec<u64> = self
+                .displays
+                .keys()
+                .copied()
+                .filter(|id| !there.iter().any(|d| d.id == *id))
+                .collect();
+            for id in gone {
+                self.removed(id);
+            }
+            self.displays = there.into_iter().map(|d| (d.id, d)).collect();
+        }
+        for device in self.displays.clone().into_values() {
+            self.use_device(&device);
+        }
+        #[cfg(not(feature = "c-input"))]
+        {
+            let there = devices::present(Kind::Input);
+            for id in self.inputs.ids() {
+                if !there.iter().any(|d| d.id == id) {
+                    self.close_input(id);
+                }
+            }
+            for device in &there {
+                self.use_device(device);
             }
         }
     }
 
-    /// Use every display device not in use yet. An error where none ever could be.
-    fn open_cards(&mut self) -> Result<(), DrmBackendError> {
-        for (id, path) in self.paths.clone() {
-            self.open_card(id, &path);
-        }
+    /// An error where no display device ever could be used, nor may be soon.
+    fn check_displays(&mut self) -> Result<(), DrmBackendError> {
+        let waiting = |id: &u64| self.retry.waits(*id);
         if !self.cards.is_empty() {
             self.started = true;
         } else if self.started {
             // The session outlives its displays: they may be plugged in again.
-            warn!("no display device left");
-        } else {
+            debug!("no display device left");
+        } else if !self.displays.keys().any(waiting) {
             return Err(DrmBackendError::NoDisplay);
         }
         Ok(())
     }
 
-    fn open_card(&mut self, id: u64, path: &Path) {
-        if self.cards.iter().any(|c| c.id == id) {
+    /// Start using `device`. One that may not be opened yet is tried again for a while.
+    fn use_device(&mut self, device: &Device) {
+        let (denied, why) = match device.kind {
+            Kind::Display => match self.open_card(device) {
+                Ok(()) => (false, None),
+                Err(e) => (e.denied, Some(e.to_string())),
+            },
+            #[cfg(not(feature = "c-input"))]
+            Kind::Input => match self.open_input(device) {
+                Ok(()) => (false, None),
+                Err(e) => (
+                    matches!(e, crate::input::OpenError::Denied),
+                    Some(e.to_string()),
+                ),
+            },
+            #[cfg(feature = "c-input")]
+            Kind::Input => (false, None),
+        };
+        if denied && self.retry.again(device, Instant::now()) {
             return;
         }
-        match self.try_open_card(id, path) {
-            Ok(card) => {
-                self.cards.push(card);
-                self.scan(self.cards.len() - 1);
-            }
-            Err(e) => warn!(path = %path.display(), %e, "display device not used"),
+        self.retry.forget(device.id);
+        if let Some(why) = why {
+            warn!(path = %device.path.display(), why, "device not used");
         }
     }
 
-    fn try_open_card(&mut self, id: u64, path: &Path) -> Result<Card, CardError> {
+    /// Use a display device.
+    fn open_card(&mut self, device: &Device) -> Result<(), CardError> {
+        if self.cards.iter().any(|c| c.id == device.id)
+            || !Properties::of(device.id).on_first_seat()
+        {
+            return Ok(());
+        }
+        let card = self.try_open_card(device)?;
+        self.cards.push(card);
+        self.scan(self.cards.len() - 1);
+        Ok(())
+    }
+
+    fn try_open_card(&mut self, device: &Device) -> Result<Card, CardError> {
+        let (id, path) = (device.id, &device.path);
         let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK;
-        let fd = self.session.open(path, flags).map_err(failed("opening"))?;
+        let fd = self.session.open(path, flags).map_err(|e| CardError {
+            // EPERM and EACCES.
+            denied: matches!(e.as_errno(), Some(1 | 13)),
+            ..failed("opening")(e)
+        })?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
         let (drm, notifier) = DrmDevice::new(fd.clone(), true).map_err(failed("mode setting"))?;
-        let gbm = GbmDevice::new(fd).map_err(failed("buffers"))?;
-        let gpu = gpu::open(gbm.clone()).map_err(failed("rendering"))?;
+        let painter = Painter::open(fd)?;
         let queue = Rc::clone(&self.events);
         let source = self
             .comp
@@ -425,22 +481,21 @@ impl Drm {
                 DrmEvent::Error(e) => warn!(%e, "display device"),
             })
             .map_err(failed("events"))?;
-        info!(path = %path.display(), software = gpu.software, atomic = drm.is_atomic(), "display device");
+        let software = painter.software();
+        info!(path = %path.display(), software, atomic = drm.is_atomic(), "display device");
         // Clients draw with the first device that has a GPU.
-        let imports = !gpu.software && !self.cards.iter().any(|c| c.imports);
+        let imports = !software && !self.cards.iter().any(|c| c.imports);
         if imports {
-            let formats = gpu.renderer.dmabuf_formats().iter().copied().collect();
-            let device = gpu.node.map(|n| n.dev_id());
-            self.comp.state_mut().offer_dmabuf(device, formats);
+            self.comp
+                .state_mut()
+                .offer_dmabuf(painter.device(), painter.formats());
         }
         Ok(Card {
             id,
             heads: Vec::new(),
-            renderer: gpu.renderer,
-            gbm,
+            painter,
             drm,
             source,
-            node: gpu.node,
             imports,
         })
     }
@@ -547,10 +602,11 @@ impl Drm {
                 .position(|m| *m == want)
                 .and_then(|i| head.modes.get(i));
             let result = match kms {
-                Some(m) => head.kms.use_mode(*m).map_err(failed("setting the mode")),
+                Some(m) => head.screen.use_mode(*m),
                 None => Err(CardError {
                     what: "setting the mode",
                     why: "the monitor does not have it".into(),
+                    denied: false,
                 }),
             };
             match result {
@@ -582,8 +638,8 @@ impl Drm {
         else {
             return;
         };
-        if let Err(e) = head.kms.frame_submitted() {
-            warn!(output = head.monitor.connector, %e, "after a frame");
+        if let Err(e) = head.screen.shown() {
+            warn!(output = head.monitor.connector, %e, "a frame was shown");
         }
         head.in_flight = false;
         // Straight away, except on virtual displays that call every frame shown at once: there a
@@ -609,8 +665,10 @@ impl Drm {
                     continue;
                 };
                 head.next = now + head.frame();
-                let elements = self.art.elements(&mut card.renderer, state, &output);
-                match draw(&mut head.kms, &mut card.renderer, &elements) {
+                match head
+                    .screen
+                    .draw(&mut card.painter, &mut self.art, state, &output)
+                {
                     Ok(queued) => {
                         head.stale = false;
                         head.failing = false;
@@ -640,18 +698,15 @@ impl Drm {
         }
         let mut card = self.cards.iter_mut().find(|c| c.imports);
         for (dmabuf, notifier) in imports {
-            let taken =
-                card.as_mut()
-                    .is_some_and(|c| match c.renderer.import_dmabuf(&dmabuf, None) {
-                        Ok(_) => {
-                            dmabuf.set_node(c.node);
-                            true
-                        }
-                        Err(e) => {
-                            debug!(%e, "a client's buffer cannot be used");
-                            false
-                        }
-                    });
+            let taken = card
+                .as_mut()
+                .is_some_and(|c| match c.painter.import(&dmabuf) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        debug!(%e, "not usable");
+                        false
+                    }
+                });
             if taken {
                 // An error means the client is gone.
                 let _ = notifier.successful::<State>();
@@ -661,76 +716,121 @@ impl Drm {
         }
     }
 
-    fn input(&mut self, event: InputEvent<LibinputInputBackend>) {
+    /// Use an input device.
+    #[cfg(not(feature = "c-input"))]
+    fn open_input(&mut self, device: &Device) -> Result<(), crate::input::OpenError> {
+        use std::os::fd::AsFd;
+
+        let leds = self.comp.state().leds();
+        let Some(file) = self.inputs.open(device, &mut self.session, leds)? else {
+            return Ok(());
+        };
+        match hardware::watch_input(&mut self.comp, &self.events, device.id, file.as_fd()) {
+            Ok(token) => {
+                self.watched.insert(device.id, token);
+                Ok(())
+            }
+            Err(e) => {
+                self.close_input(device.id);
+                Err(crate::input::OpenError::Failed(e.to_string()))
+            }
+        }
+    }
+
+    /// Stop using an input device, if it is in use.
+    #[cfg(not(feature = "c-input"))]
+    fn close_input(&mut self, id: u64) {
+        if let Some(token) = self.watched.remove(&id) {
+            self.comp.remove_source(token);
+        }
+        let mut events = Vec::new();
+        self.inputs.close(id, &mut self.session, &mut events);
+        for event in events {
+            self.input(event);
+        }
+    }
+
+    #[cfg(not(feature = "c-input"))]
+    fn read_input(&mut self, id: u64) {
+        let mut events = Vec::new();
+        let there = self.inputs.read(id, &mut events);
+        for event in events {
+            self.input(event);
+        }
+        if !there {
+            self.close_input(id);
+        }
+    }
+
+    /// Close the input devices: they are another session's now.
+    fn suspend_inputs(&mut self) {
+        #[cfg(not(feature = "c-input"))]
+        for id in self.inputs.ids() {
+            self.close_input(id);
+        }
+        #[cfg(feature = "c-input")]
+        self.inputs.suspend();
+    }
+
+    /// Have the input devices again. Ours are looked for with the others.
+    fn resume_inputs(&mut self) {
+        #[cfg(feature = "c-input")]
+        if !self.inputs.resume() {
+            warn!("input devices did not all come back");
+        }
+    }
+
+    /// Do what the user did.
+    fn input(&mut self, event: InputEvent) {
         let state = self.comp.state_mut();
         match event {
-            InputEvent::DeviceAdded { device } => {
-                debug!(name = device.name(), "input device added");
-                if device.has_capability(input::DeviceCapability::Keyboard) {
-                    let mut device = device;
-                    device.led_update(state.leds().into());
-                    self.keyboards.push(device);
-                }
-            }
-            InputEvent::DeviceRemoved { device } => {
-                debug!(name = device.name(), "input device removed");
-                self.keyboards.retain(|k| *k != device);
-            }
-            InputEvent::Keyboard { event } => {
-                // The compositor's codes are Linux's, 8 below the keyboard map's.
-                let code = event.key_code().raw().saturating_sub(8);
-                state.key(code, event.state() == KeyState::Pressed, event.time_msec());
-            }
-            InputEvent::PointerMotion { event } => {
+            InputEvent::Key {
+                code,
+                pressed,
+                time,
+            } => state.key(code, pressed, time),
+            InputEvent::Motion { dx, dy, time } => {
                 let (x, y) = state.pointer_position();
-                let to = (x + event.delta_x(), y + event.delta_y());
-                state.pointer_motion(to, event.time_msec());
+                state.pointer_motion((x + dx, y + dy), time);
             }
-            InputEvent::PointerMotionAbsolute { event } => {
-                let device = event.device();
-                if let Some(area) = device_area(&state.outputs(), device.output_name(), true) {
-                    state.pointer_motion(place(&event, area), event.time_msec());
+            InputEvent::Place { at, output, time } => {
+                if let Some(area) = device_area(&state.outputs(), output.as_deref(), true) {
+                    state.pointer_motion(place(at, area), time);
                 }
             }
-            InputEvent::PointerButton { event } => state.pointer_button(
-                event.button_code(),
-                event.state() == ButtonState::Pressed,
-                event.time_msec(),
-            ),
-            InputEvent::PointerAxis { event } => {
-                let amount = |axis: Axis| {
-                    let v120 = event.amount_v120(axis).map(|v| v.round() as i32);
-                    event.amount(axis).map(|v| (v, v120))
-                };
-                let source: AxisSource = event.source();
-                state.pointer_scroll(
-                    source,
-                    amount(Axis::Horizontal),
-                    amount(Axis::Vertical),
-                    event.time_msec(),
-                );
-            }
-            InputEvent::TouchDown { event } => {
-                let device = event.device();
-                if let Some(area) = device_area(&state.outputs(), device.output_name(), false) {
-                    let p = place(&event, area);
-                    state.touch_down(slot(event.slot()), p, event.time_msec());
+            InputEvent::Button {
+                code,
+                pressed,
+                time,
+            } => state.pointer_button(code, pressed, time),
+            InputEvent::Scroll {
+                source,
+                horizontal,
+                vertical,
+                time,
+            } => state.pointer_scroll(source, horizontal, vertical, time),
+            InputEvent::TouchDown {
+                finger,
+                at,
+                output,
+                time,
+            } => {
+                if let Some(area) = device_area(&state.outputs(), output.as_deref(), false) {
+                    state.touch_down(finger, place(at, area), time);
                 }
             }
-            InputEvent::TouchMotion { event } => {
-                let device = event.device();
-                if let Some(area) = device_area(&state.outputs(), device.output_name(), false) {
-                    let p = place(&event, area);
-                    state.touch_motion(slot(event.slot()), p, event.time_msec());
+            InputEvent::TouchMotion {
+                finger,
+                at,
+                output,
+                time,
+            } => {
+                if let Some(area) = device_area(&state.outputs(), output.as_deref(), false) {
+                    state.touch_motion(finger, place(at, area), time);
                 }
             }
-            InputEvent::TouchUp { event } => {
-                state.touch_up(slot(event.slot()), event.time_msec());
-            }
-            InputEvent::TouchCancel { .. } => state.touch_cancel(),
-            // Each touch event is a frame of its own; gestures, tablets and switches are not
-            // used yet.
-            _ => {}
+            InputEvent::TouchUp { finger, time } => state.touch_up(finger, time),
+            InputEvent::TouchCancel => state.touch_cancel(),
         }
     }
 }
@@ -747,6 +847,7 @@ impl Card {
         let output = state.output_named(name).ok_or_else(|| CardError {
             what: "arranging it",
             why: "it has no output".into(),
+            denied: false,
         })?;
         let mode = state
             .outputs()
@@ -765,40 +866,22 @@ impl Card {
             .ok_or_else(|| CardError {
                 what: "choosing a mode",
                 why: "it has none".into(),
+                denied: false,
             })?;
-        let surface = self
-            .drm
-            .create_surface(crtc, kms_mode, &[found.connector])
-            .map_err(failed("setting the mode"))?;
-        let formats: Vec<_> = self
-            .renderer
-            .egl_context()
-            .dmabuf_render_formats()
-            .iter()
-            .copied()
-            .collect();
-        let kms = DrmCompositor::new(
+        let screen = self.painter.screen(
+            &mut self.drm,
             &output,
-            surface,
-            None,
-            GbmAllocator::new(
-                self.gbm.clone(),
-                GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-            ),
-            GbmFramebufferExporter::new(self.gbm.clone(), self.node),
-            FORMATS,
-            formats,
-            self.drm.cursor_size(),
-            Some(self.gbm.clone()),
-        )
-        .map_err(failed("its buffers"))?;
+            crtc,
+            found.connector,
+            kms_mode,
+        )?;
         info!(output = name, ?mode, "monitor driven");
         Ok(Head {
             connector: found.connector,
             crtc,
             monitor: found.monitor,
             modes: found.modes,
-            kms,
+            screen,
             mode,
             refused: None,
             stale: true,
@@ -807,34 +890,6 @@ impl Card {
             failing: false,
         })
     }
-}
-
-/// Draw `elements` (front to back) and queue the frame. Whether there was anything new to show.
-fn draw(
-    kms: &mut KmsCompositor,
-    renderer: &mut GlesRenderer,
-    elements: &[crate::render::OutputElement],
-) -> Result<bool, CardError> {
-    // A client's fullscreen buffer and the cursor may go to the display as they are. Overlay
-    // planes are left alone: drivers differ too much in what they accept together.
-    let flags = FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT | FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT;
-    let empty = {
-        let frame = kms
-            .render_frame(renderer, elements, EMPTY, flags)
-            .map_err(failed("rendering"))?;
-        if frame.needs_sync()
-            && let PrimaryPlaneElement::Swapchain(e) = &frame.primary_element
-        {
-            // The device cannot wait for the drawing itself.
-            let _ = e.sync.wait();
-        }
-        frame.is_empty
-    };
-    if empty {
-        return Ok(false);
-    }
-    kms.queue_frame(()).map_err(failed("showing the frame"))?;
-    Ok(true)
 }
 
 /// A connected monitor, as its connector describes it.
@@ -1013,17 +1068,12 @@ fn device_area(outputs: &[OutputInfo], named: Option<&str>, whole: bool) -> Opti
     })
 }
 
-/// Where an absolute event is in the desktop, for a device covering `area`.
-fn place(event: &impl AbsolutePositionEvent<LibinputInputBackend>, area: Rect) -> (f64, f64) {
+/// Where the place `at` (from 0 to 1 across and down) of a device covering `area` is.
+fn place(at: (f64, f64), area: Rect) -> (f64, f64) {
     (
-        f64::from(area.x) + event.x_transformed(area.w),
-        f64::from(area.y) + event.y_transformed(area.h),
+        f64::from(area.x) + at.0 * f64::from(area.w),
+        f64::from(area.y) + at.1 * f64::from(area.h),
     )
-}
-
-/// A finger's number; a device for one finger does not number it.
-fn slot(slot: smithay::backend::input::TouchSlot) -> u32 {
-    u32::try_from(i32::from(slot)).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1069,6 +1119,7 @@ mod tests {
         );
         assert_eq!(device_area(&[], None, true), None);
         assert_eq!(device_area(&[], None, false), None);
+        assert_eq!(place((0.5, 0.25), right), (1300.0, 125.0));
     }
 
     #[test]

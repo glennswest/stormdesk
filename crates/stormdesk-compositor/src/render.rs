@@ -1,93 +1,41 @@
-//! Drawing an output's scene ([`State::scene`]) with a GPU: clients' surfaces as they are, and
-//! the compositor's own pictures (title bars and named cursors) uploaded once and kept.
+//! The compositor's own pictures, title bars and named cursors: made or loaded once, and kept for
+//! whoever draws them ([`crate::display`]).
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::element::memory::{
-    MemoryRenderBuffer, MemoryRenderBufferRenderElement,
-};
-use smithay::backend::renderer::element::render_elements;
-use smithay::backend::renderer::element::surface::{
-    WaylandSurfaceRenderElement, render_elements_from_surface_tree,
-};
-use smithay::backend::renderer::gles::GlesRenderer;
+#[cfg(feature = "c-render")]
+use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::input::pointer::CursorIcon;
-use smithay::output::Output;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
+use smithay::utils::{Logical, Point};
 use tracing::{debug, warn};
 
 use crate::decoration::{Look, TITLE_BAR};
-use crate::scene::SceneItem;
 use crate::state::State;
 
-render_elements! {
-    /// One thing drawn on an output.
-    pub(crate) OutputElement<=GlesRenderer>;
-    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
-    Picture=MemoryRenderBufferRenderElement<GlesRenderer>,
-}
-
 /// The compositor's own pictures, kept between frames.
-pub(crate) struct Artwork {
+#[derive(Debug)]
+pub struct Artwork {
     /// Title bars by window and scale, with what they show.
-    titles: HashMap<(u64, u64), (Look, Picture)>,
+    titles: HashMap<(u64, u64), (Look, Rc<Picture>)>,
     cursors: Cursors,
 }
 
+impl Default for Artwork {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Artwork {
-    pub(crate) fn new() -> Self {
+    /// With the cursors of the user's theme.
+    pub fn new() -> Self {
         Self {
             titles: HashMap::new(),
             cursors: Cursors::from_env(),
         }
-    }
-
-    /// What `output` shows, front to back, ready to draw with `renderer`.
-    pub(crate) fn elements(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        state: &State,
-        output: &Output,
-    ) -> Vec<OutputElement> {
-        let scale = output.current_scale().fractional_scale();
-        let mut elements = Vec::new();
-        for item in state.scene(&output.name()) {
-            match item {
-                SceneItem::Surface {
-                    surface,
-                    at,
-                    cursor,
-                } => {
-                    let at: Point<i32, Physical> = at.to_f64().to_physical(scale).to_i32_round();
-                    let kind = if cursor {
-                        Kind::Cursor
-                    } else {
-                        Kind::Unspecified
-                    };
-                    elements.extend(render_elements_from_surface_tree::<_, OutputElement>(
-                        renderer, &surface, at, scale, 1.0, kind,
-                    ));
-                }
-                SceneItem::Title { window, look, at } => {
-                    if let Some(bar) = self.title(state, window, look, scale) {
-                        elements.extend(bar.element(
-                            renderer,
-                            at.to_f64(),
-                            scale,
-                            Kind::Unspecified,
-                        ));
-                    }
-                }
-                SceneItem::Cursor { icon, at } => {
-                    let (cursor, hotspot) = self.cursors.get(icon, scale);
-                    elements.extend(cursor.element(renderer, at - *hotspot, scale, Kind::Cursor));
-                }
-            }
-        }
-        elements
     }
 
     /// Forget the title bars of windows that are gone.
@@ -96,74 +44,102 @@ impl Artwork {
             .retain(|(window, _), _| state.has_window(*window));
     }
 
-    fn title(&mut self, state: &State, window: u64, look: Look, scale: f64) -> Option<&Picture> {
+    /// The title bar of `window`, looking like `look`, for an output at `scale`.
+    pub(crate) fn title(
+        &mut self,
+        state: &State,
+        window: u64,
+        look: Look,
+        scale: f64,
+    ) -> Option<Rc<Picture>> {
         let key = (window, scale.to_bits());
         if self.titles.get(&key).is_none_or(|(l, _)| *l != look) {
             let (pixels, size) = state.paint_title(&look, scale)?;
-            let bytes: Vec<u8> = pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
-            let bar = Picture::new(&bytes, size, (look.width, TITLE_BAR))?;
+            let argb = pixels.iter().map(|p| p.to_le_bytes()).collect();
+            let bar = Rc::new(Picture::new(argb, size, (look.width, TITLE_BAR))?);
             self.titles.insert(key, (look, bar));
         }
-        self.titles.get(&key).map(|(_, b)| b)
+        self.titles.get(&key).map(|(_, b)| Rc::clone(b))
+    }
+
+    /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`.
+    pub(crate) fn cursor(
+        &mut self,
+        icon: CursorIcon,
+        scale: f64,
+    ) -> (Rc<Picture>, Point<f64, Logical>) {
+        let (picture, hotspot) = self.cursors.get(icon, scale);
+        (Rc::clone(picture), *hotspot)
     }
 }
 
 /// A picture the compositor made or loaded.
-struct Picture {
-    buffer: MemoryRenderBuffer,
+#[derive(Debug)]
+pub(crate) struct Picture {
+    /// Its pixels, row by row: premultiplied, stored B, G, R, A.
+    argb: Vec<[u8; 4]>,
+    /// No other picture has it.
+    serial: u64,
     /// Its size in its own pixels.
     pixels: (i32, i32),
     /// Its size on the output, in logical pixels.
     size: (i32, i32),
+    #[cfg(feature = "c-render")]
+    buffer: MemoryRenderBuffer,
 }
 
 impl Picture {
     /// A picture of `argb` (premultiplied, stored B, G, R, A), shown `size` large. `None` where
     /// the pixels do not make one.
-    fn new(argb: &[u8], pixels: (i32, i32), size: (i32, i32)) -> Option<Self> {
-        let bytes = usize::try_from(pixels.0)
+    pub(crate) fn new(argb: Vec<[u8; 4]>, pixels: (i32, i32), size: (i32, i32)) -> Option<Self> {
+        let count = usize::try_from(pixels.0)
             .ok()?
-            .checked_mul(usize::try_from(pixels.1).ok()?)?
-            .checked_mul(4)?;
-        if bytes == 0 || argb.len() < bytes || size.0 <= 0 || size.1 <= 0 {
+            .checked_mul(usize::try_from(pixels.1).ok()?)?;
+        if count == 0 || argb.len() < count || size.0 <= 0 || size.1 <= 0 {
             return None;
         }
-        Some(Self {
-            buffer: MemoryRenderBuffer::from_slice(
-                argb,
-                Fourcc::Argb8888,
-                pixels,
-                1,
-                Transform::Normal,
-                None,
-            ),
-            pixels,
-            size,
-        })
+        Some(Self::of(argb, pixels, size))
     }
 
-    /// The picture with its top left at `at`, in logical pixels.
-    fn element(
-        &self,
-        renderer: &mut GlesRenderer,
-        at: Point<f64, Logical>,
-        scale: f64,
-        kind: Kind,
-    ) -> Option<OutputElement> {
-        let at: Point<i32, Physical> = at.to_physical(scale).to_i32_round();
-        let whole = Size::<i32, Logical>::from(self.pixels).to_f64();
-        MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            at.to_f64(),
-            &self.buffer,
-            None,
-            Some(Rectangle::from_size(whole)),
-            Some(self.size.into()),
-            kind,
-        )
-        .map(OutputElement::from)
-        .map_err(|e| warn!(%e, "uploading a picture"))
-        .ok()
+    /// A picture of `argb`, which has as many as `pixels` says.
+    fn of(argb: Vec<[u8; 4]>, pixels: (i32, i32), size: (i32, i32)) -> Self {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
+        Self {
+            serial: SERIAL.fetch_add(1, Ordering::Relaxed),
+            #[cfg(feature = "c-render")]
+            buffer: MemoryRenderBuffer::from_slice(
+                argb.as_flattened(),
+                smithay::backend::allocator::Fourcc::Argb8888,
+                pixels,
+                1,
+                smithay::utils::Transform::Normal,
+                None,
+            ),
+            argb,
+            pixels,
+            size,
+        }
+    }
+
+    pub(crate) fn argb(&self) -> &[[u8; 4]] {
+        &self.argb
+    }
+
+    pub(crate) fn serial(&self) -> u64 {
+        self.serial
+    }
+
+    pub(crate) fn pixels(&self) -> (i32, i32) {
+        self.pixels
+    }
+
+    pub(crate) fn size(&self) -> (i32, i32) {
+        self.size
+    }
+
+    #[cfg(feature = "c-render")]
+    pub(crate) fn buffer(&self) -> &MemoryRenderBuffer {
+        &self.buffer
     }
 }
 
@@ -173,10 +149,11 @@ const CURSOR_SIZE: u32 = 24;
 const CURSOR_THEME: &str = "stormdesk";
 
 /// A cursor's picture and its hotspot, in logical pixels.
-type Cursor = (Picture, Point<f64, Logical>);
+type Cursor = (Rc<Picture>, Point<f64, Logical>);
 
 /// The named cursors, from the user's cursor theme (`XCURSOR_THEME`, `XCURSOR_SIZE`,
 /// `XCURSOR_PATH`), or a plain arrow where the theme has none.
+#[derive(Debug)]
 struct Cursors {
     theme: xcursor::CursorTheme,
     size: u32,
@@ -241,8 +218,9 @@ fn load_cursor(
         (at_size(image.height).round() as i32).max(1),
     );
     // The crate's "RGBA" bytes are the file's own: little-endian ARGB words, as Argb8888 is.
+    let argb = image.pixels_rgba.as_chunks().0.to_vec();
     Some((
-        Picture::new(&image.pixels_rgba, pixels, shown)?,
+        Rc::new(Picture::new(argb, pixels, shown)?),
         (at_size(image.xhot), at_size(image.yhot)).into(),
     ))
 }
@@ -266,7 +244,7 @@ fn arrow(size: u32, want: u32) -> Cursor {
             let edge = [(-1, 0), (1, 0), (0, -1), (0, 1)]
                 .iter()
                 .any(|(dx, dy)| !inside(x + dx, y + dy));
-            argb.extend_from_slice(&match (inside(x, y), edge) {
+            argb.push(match (inside(x, y), edge) {
                 (false, _) => [0; 4],
                 (true, true) => [0, 0, 0, 0xff],
                 (true, false) => [0xff; 4],
@@ -275,18 +253,7 @@ fn arrow(size: u32, want: u32) -> Cursor {
     }
     let shown = size as i32;
     (
-        Picture {
-            buffer: MemoryRenderBuffer::from_slice(
-                &argb,
-                Fourcc::Argb8888,
-                (s, s),
-                1,
-                Transform::Normal,
-                None,
-            ),
-            pixels: (s, s),
-            size: (shown, shown),
-        },
+        Rc::new(Picture::of(argb, (s, s), (shown, shown))),
         (0.0, 0.0).into(),
     )
 }
@@ -313,10 +280,10 @@ mod tests {
 
     #[test]
     fn a_picture_needs_all_its_pixels() {
-        assert!(Picture::new(&[0; 16], (2, 2), (2, 2)).is_some());
-        assert!(Picture::new(&[0; 15], (2, 2), (2, 2)).is_none());
-        assert!(Picture::new(&[], (0, 2), (2, 2)).is_none());
-        assert!(Picture::new(&[0; 16], (-2, -2), (2, 2)).is_none());
+        assert!(Picture::new(vec![[0; 4]; 4], (2, 2), (2, 2)).is_some());
+        assert!(Picture::new(vec![[0; 4]; 3], (2, 2), (2, 2)).is_none());
+        assert!(Picture::new(Vec::new(), (0, 2), (2, 2)).is_none());
+        assert!(Picture::new(vec![[0; 4]; 4], (-2, -2), (2, 2)).is_none());
     }
 
     #[test]

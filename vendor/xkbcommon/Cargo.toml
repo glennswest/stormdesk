@@ -1,3 +1,4 @@
+# Copyright 2026 the stormdesk authors
 [package]
 name = "xkbcommon"
 version = "0.8.0"
