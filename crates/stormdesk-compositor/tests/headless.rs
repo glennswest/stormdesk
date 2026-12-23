@@ -362,3 +362,94 @@ fn disconnect_unmaps() {
         "window outlived client"
     );
 }
+
+#[test]
+fn comp_001_the_scene_is_front_to_back() {
+    use stormdesk_compositor::scene::SceneItem;
+
+    let mut comp = Headless::new((1280, 720)).unwrap();
+    let bar = start(
+        &mut comp,
+        Role::BottomBar {
+            namespace: "scene-bar".into(),
+            height: 40,
+            exclusive: 40,
+        },
+    );
+    assert!(
+        comp.run_until(LIMIT, |s| s.layers().iter().any(|l| l.buffer.is_some()))
+            .unwrap()
+    );
+    let window = start(&mut comp, toplevel("scene", 400, 300));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    comp.state_mut().pointer_motion((30.0, 20.0), 1);
+
+    let geometry = comp.state().windows()[0].geometry;
+    let scene = comp.state().scene("headless-1");
+    let kinds: Vec<(i32, i32)> = scene
+        .iter()
+        .map(|i| match i {
+            SceneItem::Cursor { at, .. } => (at.x as i32, at.y as i32),
+            SceneItem::Surface { at, .. } | SceneItem::Title { at, .. } => (at.x, at.y),
+        })
+        .collect();
+    assert!(matches!(scene[0], SceneItem::Cursor { .. }), "{scene:?}");
+    assert_eq!(
+        kinds,
+        [(30, 20), (0, 680), (geometry.x, geometry.y)],
+        "the cursor, the bar above the windows, the window"
+    );
+    assert!(comp.state().scene("no such output").is_empty());
+    window.finish();
+    bar.finish();
+}
+
+#[test]
+fn comp_001_windows_wait_for_a_monitor() {
+    use stormdesk_compositor::arrangement::Monitor;
+
+    let mut comp = Headless::without_outputs().unwrap();
+    assert!(comp.state().outputs().is_empty());
+    comp.state_mut().pointer_motion((5.0, 5.0), 1);
+    let window = start(&mut comp, toplevel("early", 400, 300));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    comp.state_mut().add_output(Monitor {
+        connector: "DP-1".into(),
+        make: "Maker".into(),
+        model: "Model".into(),
+        serial: "1".into(),
+        modes: vec![(1280, 720).into()],
+        scale: 1.0,
+    });
+    let g = comp.state().windows()[0].geometry;
+    assert!(
+        g.x >= 0 && g.y >= 0 && g.x + g.w <= 1280 && g.y + g.h <= 720,
+        "the window is on the monitor: {g:?}"
+    );
+    assert_eq!(comp.state().windows()[0].output.as_deref(), Some("DP-1"));
+    window.finish();
+}
+
+#[test]
+fn comp_021_ctrl_alt_f_keys_ask_for_a_virtual_terminal() {
+    const KEY_LEFTCTRL: u32 = 29;
+    const KEY_LEFTALT: u32 = 56;
+    const KEY_F1: u32 = 59;
+    const KEY_F12: u32 = 88;
+
+    let mut comp = Headless::new((1280, 720)).unwrap();
+    let state = comp.state_mut();
+    let tap = |state: &mut stormdesk_compositor::state::State, code| {
+        state.key(code, true, 1);
+        state.key(code, false, 2);
+    };
+    tap(state, KEY_F1);
+    assert_eq!(state.take_vt_request(), None, "F1 alone is the client's");
+    state.key(KEY_LEFTCTRL, true, 3);
+    state.key(KEY_LEFTALT, true, 4);
+    tap(state, KEY_F1);
+    assert_eq!(state.take_vt_request(), Some(1));
+    assert_eq!(state.take_vt_request(), None, "asked once");
+    tap(state, KEY_F12);
+    assert_eq!(state.take_vt_request(), Some(12));
+}

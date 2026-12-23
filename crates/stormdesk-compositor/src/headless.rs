@@ -19,8 +19,10 @@ use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
-use smithay::reexports::calloop::{EventLoop, Interest, Mode, PostAction};
-use smithay::reexports::wayland_server::Display;
+use smithay::reexports::calloop::{
+    EventLoop, EventSource, Interest, Mode, PostAction, RegistrationToken,
+};
+use smithay::reexports::wayland_server::{Display, DisplayHandle};
 pub use smithay::wayland::selection::SelectionTarget;
 use smithay::wayland::socket::ListeningSocketSource;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
@@ -28,7 +30,7 @@ use tracing::{debug, warn};
 
 use crate::arrangement::{Arrangement, ArrangementFile};
 use crate::ipc::{self, Next, Peers};
-use crate::state::{ClientState, State};
+use crate::state::{ClientState, State, StateError};
 use crate::supervisor::{ShellEvent, ShellSupervisor};
 
 /// How often the display arrangement files are looked at for changes.
@@ -88,6 +90,8 @@ pub struct Compositor {
     links: Vec<ipc::Link>,
     /// The running shell process, if the compositor launched one.
     shell_pid: Option<u32>,
+    /// Something that can show happened since [`Headless::take_changed`] last asked.
+    changed: bool,
 }
 
 impl Compositor {
@@ -130,10 +134,20 @@ pub const DEFAULT_SIZE: (i32, i32) = (1920, 1080);
 impl Headless {
     /// A compositor with one virtual output of `size` physical pixels at scale 1.
     pub fn new(size: (i32, i32)) -> Result<Self, HeadlessError> {
+        Self::with_state(|dh| State::new(dh, size))
+    }
+
+    /// A compositor with no output yet: a backend with real monitors adds them.
+    pub fn without_outputs() -> Result<Self, HeadlessError> {
+        Self::with_state(State::without_outputs)
+    }
+
+    fn with_state(
+        make: impl FnOnce(&DisplayHandle) -> Result<State, StateError>,
+    ) -> Result<Self, HeadlessError> {
         let mut display: Display<State> =
             Display::new().map_err(|e| HeadlessError::Setup(e.to_string()))?;
-        let state =
-            State::new(&display.handle(), size).map_err(|e| HeadlessError::Setup(e.to_string()))?;
+        let state = make(&display.handle()).map_err(|e| HeadlessError::Setup(e.to_string()))?;
         let event_loop: EventLoop<'static, Compositor> =
             EventLoop::try_new().map_err(|e| HeadlessError::EventLoop(e.to_string()))?;
 
@@ -143,6 +157,7 @@ impl Headless {
             .insert_source(
                 Generic::new(fd, Interest::READ, Mode::Level),
                 |_, _, comp| {
+                    comp.changed = true;
                     comp.display.dispatch_clients(&mut comp.state)?;
                     Ok(PostAction::Continue)
                 },
@@ -158,6 +173,7 @@ impl Headless {
                 accepted: Vec::new(),
                 links: Vec::new(),
                 shell_pid: None,
+                changed: true,
             },
             ipc_path: None,
         })
@@ -229,6 +245,34 @@ impl Headless {
             })
             .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))?;
         Ok(())
+    }
+
+    /// Have the event loop watch `source` and call `callback` for its events: a backend's
+    /// devices (the DRM/KMS backend, `crate::drm`).
+    pub(crate) fn insert_source<S, F>(
+        &mut self,
+        source: S,
+        callback: F,
+    ) -> Result<RegistrationToken, HeadlessError>
+    where
+        S: EventSource + 'static,
+        F: FnMut(S::Event, &mut S::Metadata, &mut Compositor) -> S::Ret + 'static,
+    {
+        self.event_loop
+            .handle()
+            .insert_source(source, callback)
+            .map_err(|e| HeadlessError::EventLoop(e.error.to_string()))
+    }
+
+    /// Stop watching a source.
+    pub(crate) fn remove_source(&mut self, token: RegistrationToken) {
+        self.event_loop.handle().remove(token);
+    }
+
+    /// Whether clients, the shell or the arrangement files did anything since the last call: a
+    /// backend that draws has nothing to look at while they did not.
+    pub(crate) fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.comp.changed)
     }
 
     /// Dispatch until `done` holds or `limit` has passed. Returns whether `done` held.
@@ -355,6 +399,7 @@ impl Headless {
                             Err(e) => warn!(%e, "compositor socket: no handle to send on"),
                         }
                     }
+                    comp.changed |= !requests.is_empty();
                     for r in &requests {
                         if !comp.state.shell_request(r) {
                             // The switcher's, workspaces' and snapping's requests arrive with
@@ -408,6 +453,7 @@ impl Headless {
                     last = now;
                     debug!("display arrangement files changed");
                     load(&mut comp.state);
+                    comp.changed = true;
                 }
                 TimeoutAction::ToDuration(every)
             })

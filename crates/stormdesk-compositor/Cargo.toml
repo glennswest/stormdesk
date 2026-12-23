@@ -22,10 +22,22 @@ anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-# The headless core (COMP-001) needs only the Wayland frontend and the desktop helpers. The
-# DRM/KMS backend (#6) adds its Smithay features, and the system libraries they need, with the
-# code that uses them.
-smithay = { workspace = true, features = ["wayland_frontend", "desktop"] }
+# The headless core (COMP-001) needs only the Wayland frontend and the desktop helpers; the rest is
+# the DRM/KMS backend's (#6, ADR-0011), which needs libudev, libinput, libseat and libgbm to build
+# and loads EGL and OpenGL ES when it runs.
+smithay = { workspace = true, features = [
+    "wayland_frontend",
+    "desktop",
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "renderer_gl",
+] }
+# The DRM/KMS backend draws the named cursors itself, from the user's cursor theme.
+xcursor = "0.3"
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
 # renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }

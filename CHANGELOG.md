@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### 2026-12-23 (DRM/KMS backend)
+- **feat:** the DRM/KMS backend (COMP-001, #6, ADR-0011): `stormdesk-compositor --backend drm`
+  runs on the seat's real monitors and input devices. Each connected monitor is an output, known by
+  its EDID and added and removed as it is plugged in and out, on every display device; the display
+  arrangement and the Displays page set its mode. Outputs are drawn with OpenGL ES, only when
+  something changed, and clients' GPU buffers are taken through linux-dmabuf. Input comes from
+  libinput: pointers, wheels and touchpad scrolling, keyboards with their lights, touch screens.
+- **feat:** Ctrl+Alt+F1 to F12 go to another virtual terminal, and the desktop comes back as it was
+  (COMP-021, #6).
+- **feat:** the compositor draws and hit-tests clients' xdg popups, and draws input method popups,
+  drag pictures, and named cursors from the cursor theme (on the DRM/KMS backend; screenshots and
+  the nested backend do not show them yet).
+- **test:** `cargo xtask drm-test` (part of `ci`) boots a QEMU guest, runs the compositor, the shell
+  and a window on its display, and checks the display's picture, the pointer, a click, a key and a
+  second display device (COMP-001-b).
+
 ### 2026-12-17 (nested backend)
 - **feat:** the nested backend (COMP-001, #6, ADR-0010): `stormdesk-compositor --backend nested`
   runs inside another Wayland session, each output a window there, drawn in software into wl_shm

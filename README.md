@@ -8,15 +8,15 @@ A Rust-first, traditional-layout desktop environment for Linux.
 - **Extensions:** Wasm components (wasmtime), capability-scoped
 - **License:** MIT (see `LICENSE`; third-party licences enforced by `deny.toml`)
 
-Status: pre-alpha, version 0.1.0. It is not yet a desktop you can log into: the compositor runs headless
-or nested in another session, not yet on the hardware, so there is no session manager, session file
-or logout until it can (#6, #24, #25; #54). The list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
+Status: pre-alpha, version 0.1.0. It is not yet a desktop you can log into: the compositor runs on
+real monitors, headless or nested in another session, but there is no session manager, session file
+or logout yet (#24, #25; #54). The list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
 
 ## What works today
 
 | Crate | Today | Not built yet |
 |---|---|---|
-| `stormdesk-compositor` | Headless, or nested in another Wayland session (`--backend nested`: each output a window there, drawn in software, the host's pointer, wheel and keys as input, ADR-0010): virtual outputs (`--size` takes several), each with its own mode, scale (fractional too), position, usable area and layer surfaces, added and removed while it runs and arranged from the user's saved arrangement, the administrator's default or side by side (COMP-002, COMP-015), read again when the files change; wlr-output-management for seeing and arranging the monitors; the pointer crosses shared edges; windows move between outputs and come back onto one when outputs change; shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; title bars it draws for windows that leave their frame to it (xdg-decoration, COMP-003): the title, minimize, maximize or restore and close, from the theme's tokens, a drag on the title moving the window and a double-click maximizing it; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; headless, input comes from the embedding program (the tests); launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check), sending the shell every window and the focused one as they change and carrying out its activate, minimize and close requests; an activation request without a good token marks its window urgent instead of focusing it; Super+Alt+P gives the panel the keyboard and gets it back to the window when the panel lets go; a client's `wl_shm_pool.resize` to 0 or less, or a subsurface placed relative to itself, is a protocol error for that client (Smithay 0.7.0 would panic, #59) | DRM/KMS with real input devices (#6, waiting for the build VM's libraries), foreign-toplevel for other clients (#14), XWayland; the switcher's, workspaces' and snapping's requests on the private socket (#30, #31, #32) |
+| `stormdesk-compositor` | On real monitors (`--backend drm`, ADR-0011: every connected monitor of the seat's display devices an output, plugged in and out while it runs; drawn with OpenGL ES, clients' GPU buffers taken through linux-dmabuf; libinput pointers, keyboards and touch screens; Ctrl+Alt+F1 to F12 to other virtual terminals and back), headless, or nested in another Wayland session (`--backend nested`: each output a window there, drawn in software, the host's pointer, wheel and keys as input, ADR-0010): virtual outputs (`--size` takes several), each with its own mode, scale (fractional too), position, usable area and layer surfaces, added and removed while it runs and arranged from the user's saved arrangement, the administrator's default or side by side (COMP-002, COMP-015), read again when the files change; wlr-output-management for seeing and arranging the monitors; the pointer crosses shared edges; windows move between outputs and come back onto one when outputs change; shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; title bars it draws for windows that leave their frame to it (xdg-decoration, COMP-003): the title, minimize, maximize or restore and close, from the theme's tokens, a drag on the title moving the window and a double-click maximizing it; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; headless, input comes from the embedding program (the tests); launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check), sending the shell every window and the focused one as they change and carrying out its activate, minimize and close requests; an activation request without a good token marks its window urgent instead of focusing it; Super+Alt+P gives the panel the keyboard and gets it back to the window when the panel lets go; a client's `wl_shm_pool.resize` to 0 or less, or a subsurface placed relative to itself, is a protocol error for that client (Smithay 0.7.0 would panic, #59) | foreign-toplevel for other clients (#14), XWayland; the switcher's, workspaces' and snapping's requests on the private socket (#30, #31, #32) |
 | `stormdesk-shell` | A panel on every output, sized to it and drawn at its scale (fractional too), added and removed with the outputs, with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live. The window list shows the compositor's windows (from its private socket; sample ones with `--demo` and no compositor), one button per app named from its desktop entry, else its window's title; a click focuses, minimizes or lists the app's windows, a middle click starts a new instance, a right click opens a menu over the output (its windows, new window, pin or unpin, close), buttons drag to a new place; pins and order are kept in `window-list.toml`; urgent windows' buttons show the warning colour. With the keyboard (Super+Alt+P) the arrows move along the panel, Enter activates, the menu key opens a button's menu, Esc gives the keyboard back | application menu and Super opening it (#28), calendar (#17), tray (#18), icons on the buttons (#19) |
 | `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page but Displays), read-only; the Displays page arranges the monitors by drag, with mode, refresh rate, scale and primary, applies with a 15 s revert, and saves the arrangement | reading and writing settings through settingsd (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside; the theme's colours for GTK (`gtk-3.0/gtk.css`, `gtk-4.0/gtk.css`) and Qt (`stormdesk/qt-colors.conf`) written at start and on each colour-scheme change, leaving files the user wrote alone; the settings portal backend (`color-scheme`, `accent-color`) | picking up edits to the files while it runs |
@@ -38,21 +38,28 @@ It does not ship yet: there is no package, image, install step or session file (
 
 ## Build
 
+The compositor needs the development files of libudev, libinput, libseat and libgbm (Fedora:
+`systemd-devel libinput-devel libseat-devel mesa-libgbm-devel`); `--backend drm` also needs libEGL
+and libGLESv2 when it runs.
+
 The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and runs
 `cargo xtask ci`. stormcentral runs it on a fresh build VM (`sc-build scripts/build.sh`).
 
 ```
 cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
 cargo xtask run-nested    # the panel with sample windows, in a window of your current session
+cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm; part of ci)
 cargo xtask help          # every task
 ```
 
 ## Run
 
 ```
-stormdesk-compositor --backend headless [--socket NAME] [--size WxH[@SCALE][,…]]
+stormdesk-compositor --backend drm|headless|nested [--socket NAME] [--size WxH[@SCALE][,…]]
                      [--shell PROGRAM] [--input-method PROGRAM]
-    # --backend is required; --size defaults to 1920x1080, one output per comma-separated
+    # --backend is required. drm runs on the monitors of the virtual terminal it is started from,
+    # through seatd or logind, and takes no --size; nested opens a window per output in the
+    # session it is started in. --size defaults to 1920x1080, one output per comma-separated
     # entry (headless-1, headless-2, …), e.g. 1920x1080,7680x4320@2; prints WAYLAND_DISPLAY=<name>
     # (the socket name is chosen automatically without --socket); needs XDG_RUNTIME_DIR.
     # --shell launches PROGRAM with WAYLAND_DISPLAY and STORMDESK_COMPOSITOR_SOCKET set, and
@@ -68,8 +75,8 @@ stormdesk-settingsd       # session bus
 stormdesk-notifyd         # session bus
 ```
 
-The compositor's winit and DRM/KMS backends are #6. Until then `run-nested` shows the panel as a
-window of the current Wayland session rather than inside a nested compositor. The shell and the
+`cargo xtask run-nested` shows the panel as a window of the current Wayland session, without the
+compositor. The shell and the
 settings app need a Wayland session. The daemons, compositor and shell log through
 `RUST_LOG`.
 

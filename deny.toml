@@ -94,8 +94,8 @@ deny = [{ crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured
 # #65: no C Wayland client library. The apps run on stormdesk-platform, which uses the Rust
 # Wayland client; every Rust Wayland crate depends on wayland-sys for declarations, so the crate
 # stays and its features that load or link libwayland-client (and its cursor and EGL helpers) are
-# banned. Its `server` feature (Smithay's `use_system_lib`, for importing client GPU buffers) is
-# the compositor's choice in #6.
+# banned. Its `server` feature (Smithay's `use_system_lib`) stays off too: the compositor takes
+# clients' GPU buffers through linux-dmabuf, which does not need it (ADR-0011).
 [[bans.features]]
 crate = "wayland-sys"
 deny = ["client", "cursor", "egl", "dlopen"]

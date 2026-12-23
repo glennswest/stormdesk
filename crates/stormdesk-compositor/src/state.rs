@@ -1,7 +1,8 @@
 //! Compositor core state: the Wayland globals and the window policy hooks (ADR-0003).
 //!
-//! Backend-independent. The headless backend (COMP-001, `crate::headless`) drives it today; the
-//! winit and DRM/KMS backends drive the same state.
+//! Backend-independent: the headless (`crate::headless`), nested (`crate::nested`) and DRM/KMS
+//! (`crate::drm`) backends drive the same state (COMP-001). What an output shows is its
+//! [`State::scene`], which a backend with a renderer draws.
 //!
 //! Window management (COMP-005..008) lives here too. A backend feeds input through
 //! [`State::pointer_motion`], [`State::pointer_button`] and [`State::key`]; the compositor decides
@@ -32,10 +33,18 @@ use std::time::Duration;
 
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, on_commit_buffer_handler};
-use smithay::desktop::{LayerSurface, Space, Window, WindowSurfaceType, layer_map_for_output};
-use smithay::input::keyboard::{FilterResult, KeyboardHandle, Keycode, Keysym, XkbConfig};
+use smithay::backend::allocator::Format as DmabufFormat;
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::desktop::utils::send_frames_surface_tree;
+use smithay::desktop::{
+    LayerSurface, PopupKind, PopupManager, Space, Window, WindowSurfaceType, layer_map_for_output,
+};
+use smithay::input::keyboard::{
+    FilterResult, KeyboardHandle, Keycode, Keysym, LedState, XkbConfig,
+};
 use smithay::input::pointer::{
-    AxisFrame, ButtonEvent, CursorImageStatus, MotionEvent, PointerHandle,
+    AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
+    PointerHandle,
 };
 use smithay::input::touch::{DownEvent, MotionEvent as TouchMotion, TouchHandle, UpEvent};
 use smithay::input::{Seat, SeatHandler, SeatState};
@@ -58,6 +67,9 @@ use smithay::wayland::compositor::{
     send_surface_state, with_states, with_surface_tree_upward,
 };
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
+use smithay::wayland::dmabuf::{
+    DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
+};
 use smithay::wayland::fractional_scale::{
     FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
 };
@@ -93,7 +105,7 @@ use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
+    delegate_cursor_shape, delegate_data_device, delegate_dmabuf, delegate_fractional_scale,
     delegate_input_method_manager, delegate_layer_shell, delegate_output,
     delegate_primary_selection, delegate_seat, delegate_text_input_manager,
     delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
@@ -108,6 +120,7 @@ use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
+use crate::scene::{SceneItem, popup_place};
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 
 /// Linux input event codes (`linux/input-event-codes.h`) the compositor acts on.
@@ -203,6 +216,8 @@ pub struct OutputInfo {
     pub geometry: Rect,
     /// Its mode, in physical pixels.
     pub mode: (i32, i32),
+    /// Its mode's refresh rate, in millihertz.
+    pub refresh: i32,
     pub scale: f64,
     pub primary: bool,
     /// Its area minus the exclusive zones of its layer surfaces (COMP-010).
@@ -326,6 +341,8 @@ enum KeyAction {
     Restore,
     /// PANEL-009: Super+Alt+P gives the panel the keyboard.
     FocusPanel,
+    /// COMP-021: Ctrl+Alt+F1 to F12 go to that virtual terminal.
+    SwitchVt(i32),
 }
 
 /// A layer-shell surface as the compositor arranged it.
@@ -428,7 +445,7 @@ fn over(src: u32, dst: u32) -> u32 {
 pub type SurfaceView = ((i32, i32), Option<(i32, i32)>);
 
 /// A width and a height.
-type Size = (i32, i32);
+pub(crate) type Size = (i32, i32);
 
 /// A surface's buffer size in pixels and its size on screen in logical pixels.
 /// Draw `src` (`src_size` pixels, premultiplied ARGB) onto `canvas` at `at`, clipped.
@@ -477,6 +494,35 @@ fn sizes(surface: &WlSurface) -> (Option<Size>, Option<Size>) {
     })
 }
 
+/// The virtual terminal a key asks for: the keyboard map gives Ctrl+Alt+F1 to F12 their own
+/// symbols.
+fn vt_of(sym: Keysym) -> Option<i32> {
+    let n = sym.raw().checked_sub(Keysym::XF86_Switch_VT_1.raw())?;
+    (n < 12).then(|| i32::try_from(n + 1).ok()).flatten()
+}
+
+/// A surface at `at` with its subsurfaces, and its popups in front of it. `content` is where the
+/// surface's window geometry starts, which popups are placed from.
+fn push_tree(
+    items: &mut Vec<SceneItem>,
+    surface: &WlSurface,
+    at: Point<i32, Logical>,
+    content: Point<i32, Logical>,
+) {
+    for (popup, offset) in PopupManager::popups_for_surface(surface) {
+        items.push(SceneItem::Surface {
+            surface: popup.wl_surface().clone(),
+            at: at + content + offset - popup.geometry().loc,
+            cursor: false,
+        });
+    }
+    items.push(SceneItem::Surface {
+        surface: surface.clone(),
+        at,
+        cursor: false,
+    });
+}
+
 fn to_rect(r: smithay::utils::Rectangle<i32, smithay::utils::Logical>) -> Rect {
     Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h)
 }
@@ -510,9 +556,22 @@ pub struct State {
     drags_started: u32,
     /// The action the window under the drag last chose; empty while none takes it.
     drag_choice: DndAction,
-    /// The input method's popups (candidate lists), placed by its text field. They are drawn
-    /// with the other surfaces once the compositor draws to a display (#6).
+    /// The input method's popups (candidate lists), placed by its text field.
     ime_popups: Vec<ImePopup>,
+    /// Clients' xdg popups (menus, tooltips), kept with the surface they belong to.
+    popups: PopupManager,
+    /// The picture a client drags along with the pointer.
+    drag_icon: Option<WlSurface>,
+    /// linux-dmabuf: offered once a backend can draw clients' GPU buffers
+    /// ([`State::offer_dmabuf`]).
+    dmabuf_state: DmabufState,
+    dmabuf_global: Option<DmabufGlobal>,
+    /// Buffers clients handed over, waiting for the backend to import them.
+    dmabuf_imports: Vec<(Dmabuf, ImportNotifier)>,
+    /// The virtual terminal the user asked to go to (COMP-021).
+    vt_request: Option<i32>,
+    /// The keyboard lights to show, when they changed.
+    leds: Option<LedState>,
     /// The one seat, with a pointer and a keyboard the backend feeds.
     pub seat: Seat<State>,
     pointer: PointerHandle<State>,
@@ -578,6 +637,20 @@ impl State {
     /// Create the globals on `dh` and one output, `headless-1`, of `size` physical pixels at
     /// scale 1.
     pub fn new(dh: &DisplayHandle, size: (i32, i32)) -> Result<Self, StateError> {
+        let mut state = Self::without_outputs(dh)?;
+        state.add_output(Monitor {
+            connector: "headless-1".into(),
+            make: "stormdesk".into(),
+            model: "headless".into(),
+            serial: String::new(),
+            modes: vec![size.into()],
+            scale: 1.0,
+        });
+        Ok(state)
+    }
+
+    /// Create the globals on `dh` and no output: the backend adds the monitors it finds.
+    pub fn without_outputs(dh: &DisplayHandle) -> Result<Self, StateError> {
         let compositor_state = CompositorState::new::<Self>(dh);
         let xdg_shell_state = XdgShellState::new::<Self>(dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(dh);
@@ -611,7 +684,7 @@ impl State {
             .add_keyboard(XkbConfig::default(), 600, 25)
             .map_err(|e| StateError::Keyboard(e.to_string()))?;
 
-        let mut state = Self {
+        Ok(Self {
             display_handle: dh.clone(),
             compositor_state,
             xdg_shell_state,
@@ -627,6 +700,13 @@ impl State {
             input_method_state,
             input_method_pids,
             ime_popups: Vec::new(),
+            popups: PopupManager::default(),
+            drag_icon: None,
+            dmabuf_state: DmabufState::new(),
+            dmabuf_global: None,
+            dmabuf_imports: Vec::new(),
+            vt_request: None,
+            leds: None,
             fractional_scale_state,
             viewporter_state,
             cursor_shape_state,
@@ -657,16 +737,7 @@ impl State {
             painter: RefCell::new(None),
             good_tokens: HashSet::new(),
             layer_focus_return: None,
-        };
-        state.add_output(Monitor {
-            connector: "headless-1".into(),
-            make: "stormdesk".into(),
-            model: "headless".into(),
-            serial: String::new(),
-            modes: vec![size.into()],
-            scale: 1.0,
-        });
-        Ok(state)
+        })
     }
 
     /// The primary output's area minus the exclusive zones of its layer surfaces (COMP-010).
@@ -1550,8 +1621,11 @@ impl State {
             serial,
             time,
             |_, mods, sym| {
+                let sym = sym.modified_sym();
+                if pressed && let Some(vt) = vt_of(sym) {
+                    return FilterResult::Intercept(Some(KeyAction::SwitchVt(vt)));
+                }
                 if pressed && mods.logo {
-                    let sym = sym.modified_sym();
                     if mods.alt && (sym == Keysym::p || sym == Keysym::P) {
                         return FilterResult::Intercept(Some(KeyAction::FocusPanel));
                     }
@@ -1567,12 +1641,13 @@ impl State {
         );
         match action.flatten() {
             Some(KeyAction::FocusPanel) => self.focus_panel(),
+            Some(KeyAction::SwitchVt(vt)) => self.vt_request = Some(vt),
             Some(action) => {
                 if let Some(window) = self.focused_window() {
                     match action {
                         KeyAction::Maximize => self.maximize(&window),
                         KeyAction::Restore => self.unmaximize(&window),
-                        KeyAction::FocusPanel => {}
+                        KeyAction::FocusPanel | KeyAction::SwitchVt(_) => {}
                     }
                     self.refocus_pointer();
                 }
@@ -1642,6 +1717,11 @@ impl State {
         self.space.refresh();
         self.unmapped.retain(|w| w.alive());
         self.minimized.retain(|w| w.alive());
+        self.popups.cleanup();
+        self.ime_popups.retain(|p| p.alive());
+        if self.drag_icon.as_ref().is_some_and(|s| !s.alive()) {
+            self.drag_icon = None;
+        }
         if self.grab.as_ref().is_some_and(|g| !g.window.alive()) {
             self.grab = None;
         }
@@ -1837,6 +1917,7 @@ impl CompositorHandler for State {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
+        self.popups.commit(surface);
         self.toplevel_commit(&root);
         self.layer_commit(&root);
     }
@@ -1873,6 +1954,21 @@ impl SeatHandler for State {
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+    }
+
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, leds: LedState) {
+        self.leds = Some(leds);
+    }
+}
+
+impl DmabufHandler for State {
+    fn dmabuf_state(&mut self) -> &mut DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    /// The backend's renderer decides, after this dispatch ([`State::take_dmabuf_imports`]).
+    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
+        self.dmabuf_imports.push((dmabuf, notifier));
     }
 }
 
@@ -1958,11 +2054,16 @@ impl ClientDndGrabHandler for State {
     fn started(
         &mut self,
         _source: Option<smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource>,
-        _icon: Option<WlSurface>,
+        icon: Option<WlSurface>,
         _seat: Seat<Self>,
     ) {
         self.drags_started += 1;
         self.drag_choice = DndAction::empty();
+        self.drag_icon = icon;
+    }
+
+    fn dropped(&mut self, _target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.drag_icon = None;
     }
 }
 
@@ -2208,6 +2309,7 @@ impl State {
                         .output_geometry(o)
                         .map_or(Rect::new(0, 0, 0, 0), to_rect),
                     mode: o.current_mode().map_or((0, 0), |m| (m.size.w, m.size.h)),
+                    refresh: o.current_mode().map_or(0, |m| m.refresh),
                     scale: o.current_scale().fractional_scale(),
                     primary: slot.primary,
                     usable: self.usable_of(o),
@@ -2569,20 +2671,11 @@ impl State {
                     loc - w.geometry().loc - area.loc,
                 );
             }
-            if title_height(w) > 0
-                && let Some(frame) = self.window_rect(w)
+            if let Some((look, frame)) = self.title_look(w, focused.as_ref())
+                && let Some((bar, bar_size)) = self.paint_title(&look, 1.0)
             {
-                let look = Look {
-                    title: self.info(w, frame, false).title.unwrap_or_default(),
-                    width: frame.w,
-                    active: focused.as_ref() == Some(w),
-                    maximized: with_wm(w, |d| d.restore.is_some()),
-                    hovered: with_wm(w, |d| d.hovered),
-                };
-                if let Some(bar) = self.paint_title(&look) {
-                    let at = (frame.x - area.loc.x, frame.y - area.loc.y);
-                    blit(&mut canvas, size, &bar, (frame.w, TITLE_BAR), at);
-                }
+                let at = (frame.x - area.loc.x, frame.y - area.loc.y);
+                blit(&mut canvas, size, &bar, bar_size, at);
             }
         }
         layers(&mut canvas, Layer::Top);
@@ -2596,9 +2689,10 @@ impl State {
         }
     }
 
-    /// A title bar's pixels, from the painter made on first use. `None` where it cannot be made:
-    /// this thread's Slint platform belongs to someone else.
-    fn paint_title(&self, look: &Look) -> Option<Vec<u32>> {
+    /// A title bar's pixels at `scale` (premultiplied ARGB) and its size in them, from the painter
+    /// made on first use. `None` where it cannot be made: this thread's Slint platform belongs to
+    /// someone else.
+    pub(crate) fn paint_title(&self, look: &Look, scale: f64) -> Option<(Vec<u32>, Size)> {
         let mut painter = self.painter.borrow_mut();
         let painter = painter.get_or_insert_with(|| match Painter::new() {
             Ok(p) => Some(p),
@@ -2607,7 +2701,7 @@ impl State {
                 None
             }
         });
-        Some(painter.as_mut()?.paint(look))
+        Some(painter.as_mut()?.paint(look, scale))
     }
 
     /// Let process `pid` bind the input method manager and become the seat's input method (#75).
@@ -2688,6 +2782,245 @@ impl State {
         for l in layer_map_for_output(output).layers() {
             l.send_frame(output, time, None, on);
         }
+        let cursor = match &self.cursor {
+            CursorImageStatus::Surface(s) => Some(s),
+            _ => None,
+        };
+        let loose = cursor
+            .into_iter()
+            .chain(&self.drag_icon)
+            .chain(self.ime_popups.iter().map(|p| p.wl_surface()))
+            .filter(|s| s.alive());
+        for surface in loose {
+            send_frames_surface_tree(surface, output, time, None, on);
+        }
+    }
+
+    /// The fingers on the screen were taken away without lifting (the device went, or the
+    /// system took the touch): clients forget them.
+    pub fn touch_cancel(&mut self) {
+        let touch = self.touch.clone();
+        touch.cancel(self);
+    }
+
+    /// The user scrolled with a device of kind `source`: `horizontal` and `vertical` are how far
+    /// (in surface pixels; positive is right or down), with a wheel's steps in 120ths of a notch.
+    /// A finger that stops reports 0, which ends the scroll for clients that glide on.
+    pub fn pointer_scroll(
+        &mut self,
+        source: AxisSource,
+        horizontal: Option<(f64, Option<i32>)>,
+        vertical: Option<(f64, Option<i32>)>,
+        time: u32,
+    ) {
+        self.last_time = time;
+        let mut frame = AxisFrame::new(time).source(source);
+        for (axis, amount) in [(Axis::Horizontal, horizontal), (Axis::Vertical, vertical)] {
+            let Some((value, v120)) = amount else {
+                continue;
+            };
+            if value == 0.0 && source == AxisSource::Finger {
+                frame = frame.stop(axis);
+                continue;
+            }
+            frame = frame.value(axis, value);
+            if let Some(steps) = v120 {
+                frame = frame.v120(axis, steps);
+            }
+        }
+        let pointer = self.pointer.clone();
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    /// The virtual terminal the user asked for since the last call (COMP-021): the backend that
+    /// has the seat goes there.
+    pub fn take_vt_request(&mut self) -> Option<i32> {
+        self.vt_request.take()
+    }
+
+    /// The keyboard lights to show, if they changed since the last call.
+    pub(crate) fn take_leds(&mut self) -> Option<LedState> {
+        self.leds.take()
+    }
+
+    /// The keyboard lights as they should be: for a keyboard plugged in.
+    pub(crate) fn leds(&self) -> LedState {
+        self.keyboard.led_state()
+    }
+
+    /// The output called `name`.
+    pub(crate) fn output_named(&self, name: &str) -> Option<Output> {
+        self.outputs
+            .iter()
+            .find(|o| o.output.name() == name)
+            .map(|o| o.output.clone())
+    }
+
+    /// Whether window `id` still exists.
+    pub(crate) fn has_window(&self, id: u64) -> bool {
+        self.window_by_id(id).is_some()
+    }
+
+    /// Offer clients linux-dmabuf with the buffer `formats` the backend's renderer reads, on the
+    /// device they should draw with (`device`, a device number) when it is known.
+    pub(crate) fn offer_dmabuf(&mut self, device: Option<u64>, formats: Vec<DmabufFormat>) {
+        if self.dmabuf_global.is_some() || formats.is_empty() {
+            return;
+        }
+        let dh = self.display_handle.clone();
+        let feedback = device.and_then(|d| {
+            DmabufFeedbackBuilder::new(d, formats.iter().copied())
+                .build()
+                .map_err(|e| warn!(%e, "linux-dmabuf without feedback"))
+                .ok()
+        });
+        self.dmabuf_global = Some(match feedback {
+            Some(f) => self
+                .dmabuf_state
+                .create_global_with_default_feedback::<Self>(&dh, &f),
+            None => self.dmabuf_state.create_global::<Self>(&dh, formats),
+        });
+    }
+
+    /// The buffers clients handed over since the last call. Each notifier is answered once the
+    /// renderer took the buffer or refused it; dropping one refuses it.
+    pub(crate) fn take_dmabuf_imports(&mut self) -> Vec<(Dmabuf, ImportNotifier)> {
+        std::mem::take(&mut self.dmabuf_imports)
+    }
+
+    /// What output `name` shows, front to back, in logical pixels from its top left: the
+    /// pointer's cursor, a drag's picture, input method popups, the overlay and top layers,
+    /// windows with their popups and title bars, and the bottom and background layers.
+    pub fn scene(&self, name: &str) -> Vec<SceneItem> {
+        let Some(output) = self.output_named(name) else {
+            return Vec::new();
+        };
+        let area = self.space.output_geometry(&output).unwrap_or_default();
+        let mut items = Vec::new();
+        self.pointer_scene(area, &mut items);
+        for p in self.ime_popups.iter().filter(|p| p.alive()) {
+            let Some(origin) = p
+                .get_parent()
+                .and_then(|parent| self.surface_origin(&parent.surface))
+            else {
+                continue;
+            };
+            let mut cursor = p.text_input_rectangle();
+            cursor.loc += origin - area.loc;
+            let size = sizes(p.wl_surface()).1.unwrap_or((0, 0));
+            items.push(SceneItem::Surface {
+                surface: p.wl_surface().clone(),
+                at: popup_place(to_rect(cursor), size, (area.size.w, area.size.h)).into(),
+                cursor: false,
+            });
+        }
+        let map = layer_map_for_output(&output);
+        let layers = |items: &mut Vec<SceneItem>, layer: Layer| {
+            for l in map.layers_on(layer).rev() {
+                if let Some(g) = map.layer_geometry(l) {
+                    push_tree(items, l.wl_surface(), g.loc, Point::from((0, 0)));
+                }
+            }
+        };
+        layers(&mut items, Layer::Overlay);
+        layers(&mut items, Layer::Top);
+        let focused = self.focused_window();
+        for w in self.space.elements().rev() {
+            let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) else {
+                continue;
+            };
+            let content = w.geometry().loc;
+            push_tree(
+                &mut items,
+                t.wl_surface(),
+                loc - content - area.loc,
+                content,
+            );
+            if let Some((look, frame)) = self.title_look(w, focused.as_ref()) {
+                items.push(SceneItem::Title {
+                    window: with_wm(w, |d| d.id),
+                    look,
+                    at: Point::from((frame.x, frame.y)) - area.loc,
+                });
+            }
+        }
+        layers(&mut items, Layer::Bottom);
+        layers(&mut items, Layer::Background);
+        items
+    }
+
+    /// The cursor and a drag's picture, where they are on the output at `area`.
+    fn pointer_scene(
+        &self,
+        area: smithay::utils::Rectangle<i32, Logical>,
+        items: &mut Vec<SceneItem>,
+    ) {
+        let at = self.pointer.current_location() - area.loc.to_f64();
+        let whole: Point<i32, Logical> = at.to_i32_floor();
+        match &self.cursor {
+            CursorImageStatus::Hidden => {}
+            CursorImageStatus::Surface(s) if s.alive() => {
+                let hotspot = with_states(s, |states| {
+                    states
+                        .data_map
+                        .get::<CursorImageSurfaceData>()
+                        .and_then(|d| d.lock().ok().map(|d| d.hotspot))
+                        .unwrap_or_default()
+                });
+                items.push(SceneItem::Surface {
+                    surface: s.clone(),
+                    at: whole - hotspot,
+                    cursor: true,
+                });
+            }
+            CursorImageStatus::Surface(_) => items.push(SceneItem::Cursor {
+                icon: CursorIcon::Default,
+                at,
+            }),
+            CursorImageStatus::Named(icon) => items.push(SceneItem::Cursor { icon: *icon, at }),
+        }
+        if let Some(icon) = self.drag_icon.as_ref().filter(|s| s.alive()) {
+            items.push(SceneItem::Surface {
+                surface: icon.clone(),
+                at: whole,
+                cursor: false,
+            });
+        }
+    }
+
+    /// Where the top left of a window's or layer surface's buffer is, in the desktop.
+    fn surface_origin(&self, surface: &WlSurface) -> Option<Point<i32, Logical>> {
+        let window = self
+            .space
+            .elements()
+            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface));
+        if let Some(w) = window {
+            return Some(self.space.element_location(w)? - w.geometry().loc);
+        }
+        self.outputs.iter().find_map(|slot| {
+            let at = self.space.output_geometry(&slot.output)?.loc;
+            let map = layer_map_for_output(&slot.output);
+            let layer = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?;
+            Some(map.layer_geometry(layer)?.loc + at)
+        })
+    }
+
+    /// How the title bar the compositor draws for `w` looks, and the window's frame; `None` for
+    /// a window without one.
+    fn title_look(&self, w: &Window, focused: Option<&Window>) -> Option<(Look, Rect)> {
+        if title_height(w) == 0 {
+            return None;
+        }
+        let frame = self.window_rect(w)?;
+        let look = Look {
+            title: self.info(w, frame, false).title.unwrap_or_default(),
+            width: frame.w,
+            active: focused == Some(w),
+            maximized: with_wm(w, |d| d.restore.is_some()),
+            hovered: with_wm(w, |d| d.hovered),
+        };
+        Some((look, frame))
     }
 
     /// A finger goes down at `p` (global logical coordinates).
@@ -2869,6 +3202,9 @@ impl XdgShellHandler for State {
         surface.with_pending_state(|state| state.geometry = positioner.get_geometry());
         if let Err(e) = surface.send_configure() {
             warn!(%e, "popup configure");
+        }
+        if let Err(e) = self.popups.track_popup(PopupKind::Xdg(surface)) {
+            warn!(%e, "popup of a surface that is gone");
         }
     }
 
@@ -3055,6 +3391,7 @@ delegate_xdg_activation!(State);
 delegate_output!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
+delegate_dmabuf!(State);
 delegate_primary_selection!(State);
 delegate_text_input_manager!(State);
 delegate_input_method_manager!(State);

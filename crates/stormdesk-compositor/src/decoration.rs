@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use slint::PhysicalSize;
+use slint::platform::WindowEvent;
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
@@ -81,6 +82,8 @@ pub struct Painter {
     window: Rc<MinimalSoftwareWindow>,
     bar: ui::Decoration,
     pixels: Vec<PremultipliedRgbaColor>,
+    /// The scale it last drew at.
+    scale: f64,
 }
 
 impl std::fmt::Debug for Painter {
@@ -103,13 +106,22 @@ impl Painter {
             window,
             bar,
             pixels: Vec::new(),
+            scale: 1.0,
         })
     }
 
-    /// The title bar for `look`, `look.width` × [`TITLE_BAR`] pixels, row by row, as
-    /// premultiplied ARGB.
-    pub fn paint(&mut self, look: &Look) -> Vec<u32> {
-        let (w, h) = (look.width.max(1) as u32, TITLE_BAR as u32);
+    /// The title bar for `look` at `scale`: `look.width` × [`TITLE_BAR`] logical pixels, row by
+    /// row, as premultiplied ARGB, and its size in pixels.
+    pub fn paint(&mut self, look: &Look, scale: f64) -> (Vec<u32>, (i32, i32)) {
+        let px = |logical: i32| ((f64::from(logical) * scale).round() as i32).max(1);
+        let size = (px(look.width), px(TITLE_BAR));
+        let (w, h) = (size.0 as u32, size.1 as u32);
+        if self.scale != scale {
+            self.scale = scale;
+            self.window.dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale as f32,
+            });
+        }
         self.bar.set_label(look.title.clone().into());
         self.bar.set_active(look.active);
         self.bar.set_restorable(look.maximized);
@@ -122,7 +134,8 @@ impl Painter {
         self.window.draw_if_needed(|renderer| {
             let _ = renderer.render(pixels.as_mut_slice(), w as usize);
         });
-        self.pixels
+        let argb = self
+            .pixels
             .iter()
             .map(|p| {
                 u32::from(p.alpha) << 24
@@ -130,7 +143,8 @@ impl Painter {
                     | u32::from(p.green) << 8
                     | u32::from(p.blue)
             })
-            .collect()
+            .collect();
+        (argb, size)
     }
 }
 

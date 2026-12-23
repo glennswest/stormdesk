@@ -4,16 +4,19 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use stormdesk_compositor::arrangement::Monitor;
+use stormdesk_compositor::drm::Drm;
 use stormdesk_compositor::headless::{ARRANGEMENTS_POLL, DEFAULT_SIZE, Headless};
 use stormdesk_compositor::nested::Nested;
 use stormdesk_proto::displays;
 use tracing::info;
 
-const USAGE: &str = "stormdesk-compositor --backend headless|nested [--socket NAME] \
+const USAGE: &str = "stormdesk-compositor --backend drm|headless|nested [--socket NAME] \
      [--size WxH[@SCALE][,WxH[@SCALE]...]] [--shell PROGRAM] [--input-method PROGRAM]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
+    /// The monitors and input devices of this virtual terminal's seat (COMP-001, ADR-0011).
+    Drm,
     /// No output hardware; clients connect over a Wayland socket (COMP-001).
     Headless,
     /// Each output a window on the Wayland session in `WAYLAND_DISPLAY` (COMP-001, ADR-0010).
@@ -63,20 +66,23 @@ fn parse_size(s: &str) -> Result<(i32, i32)> {
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
     let mut backend = None;
     let mut socket = None;
-    let mut outputs = vec![(DEFAULT_SIZE, 1.0)];
+    let mut outputs = None;
     let mut shell = None;
     let mut input_method = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--backend" => {
                 backend = match args.next().as_deref() {
+                    Some("drm") => Some(Backend::Drm),
                     Some("headless") => Some(Backend::Headless),
                     Some("nested") => Some(Backend::Nested),
                     other => bail!("unknown backend {other:?}\n{USAGE}"),
                 }
             }
             "--socket" => socket = Some(args.next().context("--socket needs a name")?),
-            "--size" => outputs = parse_outputs(&args.next().context("--size needs WxH")?)?,
+            "--size" => {
+                outputs = Some(parse_outputs(&args.next().context("--size needs WxH")?)?);
+            }
             "--shell" => shell = Some(args.next().context("--shell needs a program")?),
             "--input-method" => {
                 input_method = Some(args.next().context("--input-method needs a program")?);
@@ -89,6 +95,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>> {
         }
     }
     let backend = backend.with_context(|| format!("choose a backend\n{USAGE}"))?;
+    let outputs = match (backend, outputs) {
+        (Backend::Drm, Some(_)) => bail!("--size is for virtual outputs; monitors have their own"),
+        (Backend::Drm, None) => Vec::new(),
+        (_, outputs) => outputs.unwrap_or_else(|| vec![(DEFAULT_SIZE, 1.0)]),
+    };
     Ok(Some(Args {
         backend,
         socket,
@@ -120,20 +131,36 @@ fn main() -> Result<()> {
         proto = stormdesk_proto::PROTO_VERSION,
         "starting stormdesk-compositor"
     );
-    // The nested backend's host is the session this was started in: connect before this
-    // compositor's own socket exists.
-    let host = match args.backend {
-        Backend::Headless => None,
-        Backend::Nested => Some(
-            wayland_client::Connection::connect_to_env()
-                .context("the nested backend runs inside a Wayland session (WAYLAND_DISPLAY)")?,
-        ),
-    };
+    match args.backend {
+        Backend::Drm => {
+            let mut drm = Drm::new(Headless::without_outputs()?)?;
+            serve(drm.compositor_mut(), &args)?;
+            drm.run()?;
+        }
+        Backend::Headless => {
+            let mut comp = virtual_outputs(&args)?;
+            serve(&mut comp, &args)?;
+            comp.run()?;
+        }
+        Backend::Nested => {
+            // The host is the session this was started in: connect before this compositor's own
+            // socket exists.
+            let host = wayland_client::Connection::connect_to_env()
+                .context("the nested backend runs inside a Wayland session (WAYLAND_DISPLAY)")?;
+            let mut comp = virtual_outputs(&args)?;
+            serve(&mut comp, &args)?;
+            Nested::new(comp, host)?.run()?;
+        }
+    }
+    Ok(())
+}
+
+/// A compositor with the virtual outputs `--size` asks for.
+fn virtual_outputs(args: &Args) -> Result<Headless> {
     let first = args.outputs.first().map_or(DEFAULT_SIZE, |o| o.0);
     let mut comp = Headless::new(first)?;
-    let state = comp.state_mut();
     for (i, &(size, _)) in args.outputs.iter().enumerate().skip(1) {
-        state.add_output(Monitor {
+        comp.state_mut().add_output(Monitor {
             connector: format!("headless-{}", i + 1),
             make: "stormdesk".into(),
             model: "headless".into(),
@@ -142,17 +169,22 @@ fn main() -> Result<()> {
             scale: 1.0,
         });
     }
+    Ok(comp)
+}
+
+/// Use the saved display arrangements, open the sockets and launch the shell and input method.
+fn serve(comp: &mut Headless, args: &Args) -> Result<()> {
     // The saved arrangements, read again when they change (COMP-015, SET-006).
     comp.watch_arrangements(
         user_arrangements_path(),
         PathBuf::from(displays::ADMIN_FILE),
         ARRANGEMENTS_POLL,
     )?;
-    let state = comp.state_mut();
     // Scales given on the command line hold until the monitors change.
     for (i, &(_, scale)) in args.outputs.iter().enumerate() {
         if scale != 1.0 {
-            state.set_output_scale_of(&format!("headless-{}", i + 1), scale);
+            comp.state_mut()
+                .set_output_scale_of(&format!("headless-{}", i + 1), scale);
         }
     }
     let name = comp.listen(args.socket.as_deref())?;
@@ -167,10 +199,6 @@ fn main() -> Result<()> {
     }
     // The one line on stdout: what a client sets WAYLAND_DISPLAY to.
     println!("WAYLAND_DISPLAY={}", name.to_string_lossy());
-    match host {
-        None => comp.run()?,
-        Some(conn) => Nested::new(comp, conn)?.run()?,
-    }
     Ok(())
 }
 
@@ -244,7 +272,11 @@ mod tests {
             args("--backend nested").unwrap().unwrap().backend,
             Backend::Nested
         );
-        assert!(args("--backend drm").is_err());
+        let drm = args("--backend drm").unwrap().unwrap();
+        assert_eq!(drm.backend, Backend::Drm);
+        assert!(drm.outputs.is_empty(), "the monitors are the outputs");
+        assert!(args("--backend drm --size 800x600").is_err());
+        assert!(args("--backend winit").is_err());
         assert!(args("--size 0x10 --backend headless").is_err());
     }
 
