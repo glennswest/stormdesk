@@ -49,17 +49,18 @@ exec /run/programs/stormdesk-login
 pub(super) fn install(bin: &Path, to: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
-    ensure!(
-        Path::new("/usr/bin/dbus-daemon").exists(),
-        "the login test needs dbus-daemon installed"
-    );
     let open = || std::fs::Permissions::from_mode(0o755);
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir_all(to)?;
     std::fs::set_permissions(to, open())?;
-    for name in PROGRAMS {
+    // The session starts its own message bus (SESS-002).
+    let bus = std::env::var_os("DBUS_DAEMON")
+        .map_or_else(|| PathBuf::from("/usr/bin/dbus-daemon"), PathBuf::from);
+    let ours = PROGRAMS.map(|name| (name, bin.join(name)));
+    for (name, from) in ours.into_iter().chain([("dbus-daemon", bus)]) {
         let program = to.join(name);
-        std::fs::copy(bin.join(name), &program).with_context(|| format!("copying {name}"))?;
+        std::fs::copy(&from, &program)
+            .with_context(|| format!("copying {} (scripts/dbus-daemon.sh)", from.display()))?;
         std::fs::set_permissions(&program, open())?;
     }
     Ok(())

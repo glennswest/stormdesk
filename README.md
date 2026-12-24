@@ -54,7 +54,7 @@ The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and 
 ```
 cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
 cargo xtask run-nested    # the panel with sample windows, in a window of your current session
-cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm; part of ci)
+cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm and dbus-daemon; part of ci)
 cargo xtask licences      # rewrite the licence list the About views show, after a dependency change
 cargo xtask help          # every task
 ```
