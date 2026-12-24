@@ -105,10 +105,7 @@ impl Background {
     /// The colour at column `x` of row `y`; past the edges, that of the edge.
     pub fn pixel(&self, x: u32, y: u32) -> Rgb {
         let (x, y) = (x.min(self.size.0 - 1), y.min(self.size.1 - 1));
-        let (across, down) = (
-            x as f32 / self.size.0 as f32,
-            y as f32 / self.size.1 as f32,
-        );
+        let (across, down) = (x as f32 / self.size.0 as f32, y as f32 / self.size.1 as f32);
         let fall = down * 0.75 + across * 0.25;
         let mut c = [0.0f32; 3];
         for (c, (top, bottom)) in c.iter_mut().zip(self.top.iter().zip(&self.bottom)) {

@@ -411,8 +411,15 @@ fn comp_001_the_scene_is_front_to_back() {
 fn comp_001_the_scene_is_drawn_without_a_gpu() {
     use stormdesk_compositor::display::compose::{Canvas, EMPTY};
     use stormdesk_compositor::render::Artwork;
+    use stormdesk_theme::{Background, Variant};
 
     const NAME: &str = "headless-1";
+    // Where nothing else is, a display shows the background and a screenshot one colour.
+    let bare = |background: &Background, x: i32, y: i32| {
+        let c = background.pixel(x as u32, y as u32);
+        Some(0xff00_0000 | u32::from(c.0) << 16 | u32::from(c.1) << 8 | u32::from(c.2))
+    };
+    let background = Background::new(Variant::Light, (1280, 720));
     let mut comp = Headless::new((1280, 720)).unwrap();
     let bar = start(
         &mut comp,
@@ -440,12 +447,17 @@ fn comp_001_the_scene_is_drawn_without_a_gpu() {
     for y in 0..720 {
         for x in 0..1280 {
             if !by_pointer(x, y) {
-                assert_eq!(canvas.pixel(x, y), shot.argb(x, y), "at {x}, {y}");
+                let want = match shot.argb(x, y) {
+                    Some(EMPTY) => bare(&background, x, y),
+                    other => other,
+                };
+                assert_eq!(canvas.pixel(x, y), want, "at {x}, {y}");
             }
         }
     }
     let pointer_near = |canvas: &Canvas, at: (i32, i32)| {
-        (at.0..at.0 + 12).any(|x| (at.1..at.1 + 12).any(|y| canvas.pixel(x, y) != Some(EMPTY)))
+        (at.0..at.0 + 12)
+            .any(|x| (at.1..at.1 + 12).any(|y| canvas.pixel(x, y) != bare(&background, x, y)))
     };
     assert!(pointer_near(&canvas, (100, 100)));
 
@@ -469,7 +481,10 @@ fn comp_001_the_scene_is_drawn_without_a_gpu() {
     bar.finish();
     assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
     canvas.draw(&mut art, comp.state(), NAME);
-    assert_eq!(canvas.pixel(middle.0, middle.1), Some(EMPTY));
+    assert_eq!(
+        canvas.pixel(middle.0, middle.1),
+        bare(&background, middle.0, middle.1)
+    );
 }
 
 #[test]
