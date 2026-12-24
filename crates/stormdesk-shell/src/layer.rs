@@ -1041,6 +1041,8 @@ impl Dispatch<WpFractionalScaleV1, u32> for Panels {
                     p.resize_slint();
                 }
             }
+            let scales = panels.panels.iter().map(|p| p.canvas.scale);
+            panels.shared.set_icon_scale(scales.fold(1.0, f64::max));
         }
     }
 }

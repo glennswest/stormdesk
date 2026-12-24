@@ -4,8 +4,14 @@
 import { Tokens } from "tokens.slint";
 import { AboutView, Licence } from "about.slint";
 
+// How large an app's icon is: `SIZE` in src/icons.rs.
+global Icons {
+    out property <length> size: Tokens.space-4 + Tokens.space-1;
+}
+
 export struct GroupItem {
     app-id: string,
+    icon: image,
     label: string,
     count: int,
     focused: bool,
@@ -17,6 +23,11 @@ export struct GroupItem {
 
 component PanelButton inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
+    // Only the icon, where there is no room for the label (a vertical panel).
+    in property <bool> narrow;
+    property <bool> has-icon: root.icon.width > 0;
+    property <bool> icon-only: root.narrow && root.has-icon;
     in property <bool> active;
     in property <bool> urgent;
     in property <bool> running;
@@ -42,10 +53,19 @@ component PanelButton inherits Rectangle {
     animate background { duration: Tokens.motion-0; }
 
     HorizontalLayout {
-        padding-left: Tokens.space-3;
-        padding-right: Tokens.space-3;
+        padding-left: root.icon-only ? (root.width - Icons.size) / 2 : root.has-icon ? Tokens.space-2 : Tokens.space-3;
+        padding-right: root.icon-only ? self.padding-left : Tokens.space-3;
         spacing: Tokens.space-2;
-        Text {
+        if root.has-icon: Rectangle {
+            width: Icons.size;
+            Image {
+                source: root.icon;
+                width: Icons.size;
+                height: Icons.size;
+                image-fit: contain;
+            }
+        }
+        if !root.icon-only: Text {
             text: root.label;
             color: Tokens.text-primary;
             font-size: Tokens.font-1;
@@ -53,7 +73,7 @@ component PanelButton inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if root.count > 1: Rectangle {
+        if root.count > 1 && !root.icon-only: Rectangle {
             width: Tokens.space-5;
             height: Tokens.space-5;
             y: (parent.height - self.height) / 2;
@@ -64,6 +84,20 @@ component PanelButton inherits Rectangle {
                 color: Tokens.accent-text;
                 font-size: Tokens.font-0;
             }
+        }
+    }
+
+    if root.count > 1 && root.icon-only: Rectangle {
+        x: parent.width - self.width;
+        y: 0px;
+        width: Tokens.space-4;
+        height: self.width;
+        border-radius: self.height / 2;
+        background: Tokens.accent;
+        Text {
+            text: root.count;
+            color: Tokens.accent-text;
+            font-size: Tokens.font-0;
         }
     }
 
@@ -237,6 +271,7 @@ export component Panel inherits Window {
             width: root.button-size;
             height: root.across;
             label: g.label;
+            icon: g.icon;
             active: g.focused;
             urgent: g.urgent;
             running: g.running;
@@ -277,6 +312,8 @@ export component Panel inherits Window {
             width: root.across;
             height: root.button-size;
             label: g.label;
+            icon: g.icon;
+            narrow: true;
             active: g.focused;
             urgent: g.urgent;
             running: g.running;
@@ -438,14 +475,17 @@ export component GroupMenu inherits Window {
     }
 }
 
-// An app in the menu: its desktop-file ID and name.
+// An app in the menu: its desktop-file ID, picture and name.
 export struct AppEntry {
     id: string,
+    icon: image,
     label: string,
 }
 
 component MenuRow inherits Rectangle {
     in property <string> label;
+    in property <image> icon;
+    property <length> text-x: Tokens.space-2 + (root.icon.width > 0 ? Icons.size + Tokens.space-2 : 0px);
     in property <bool> selected;
     // The keyboard is in this row's pane.
     in property <bool> active;
@@ -460,9 +500,16 @@ component MenuRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    Text {
+    if root.icon.width > 0: Image {
         x: Tokens.space-2;
-        width: parent.width - 2 * Tokens.space-2;
+        source: root.icon;
+        width: Icons.size;
+        height: Icons.size;
+        image-fit: contain;
+    }
+    Text {
+        x: root.text-x;
+        width: parent.width - root.text-x - Tokens.space-2;
         text: root.label;
         color: root.selected && root.active ? Tokens.accent-text : Tokens.text-primary;
         font-size: Tokens.font-1;
@@ -676,6 +723,7 @@ export component AppMenu inherits Window {
                     width: root.column-w;
                     height: root.row-h;
                     label: f.label;
+                    icon: f.icon;
                     selected: root.pane == 2 && i == root.favourite-index;
                     active: true;
                     clicked => { root.launched(f.id); }
@@ -742,6 +790,7 @@ export component AppMenu inherits Window {
                     width: list.width;
                     height: root.row-h;
                     label: a.label;
+                    icon: a.icon;
                     selected: root.pane == 0 && i == root.app-index;
                     active: true;
                     clicked => { root.launched(a.id); }

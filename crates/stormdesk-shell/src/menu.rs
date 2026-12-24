@@ -105,8 +105,9 @@ impl MenuView {
     }
 }
 
-fn model(apps: Vec<(String, String)>) -> ModelRc<AppEntry> {
+fn model(shared: &Shared, apps: Vec<(String, String)>) -> ModelRc<AppEntry> {
     let entry = |(id, label): (String, String)| AppEntry {
+        icon: shared.menu_icon(&id),
         id: id.into(),
         label: label.into(),
     };
@@ -142,7 +143,7 @@ impl Open {
             .copied();
         menu.set_query(SharedString::default());
         menu.set_category(i32::try_from(index).unwrap_or(0));
-        menu.set_apps(model(self.shared.menu_apps(category)));
+        menu.set_apps(model(&self.shared, self.shared.menu_apps(category)));
         menu.invoke_show_top();
     }
 
@@ -150,7 +151,7 @@ impl Open {
         if text.trim().is_empty() {
             self.show(self.shown.get());
         } else if let Some(menu) = self.menu.upgrade() {
-            menu.set_apps(model(self.shared.menu_search(text)));
+            menu.set_apps(model(&self.shared, self.shared.menu_search(text)));
             menu.invoke_show_top();
         }
     }
@@ -201,7 +202,7 @@ fn app_menu(
         menu.set_edge(edge.into());
     }
     menu.set_can_log_out(shared.can_log_out());
-    menu.set_favourites(model(shared.menu_favourites()));
+    menu.set_favourites(model(shared, shared.menu_favourites()));
     let categories = shared.menu_categories();
     let names = std::iter::once(ALL_APPS).chain(categories.iter().map(|c| c.label()));
     menu.set_categories(ModelRc::from(Rc::new(VecModel::from_iter(

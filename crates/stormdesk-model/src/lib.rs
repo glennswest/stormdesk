@@ -4,6 +4,7 @@
 pub mod apps;
 pub mod desktop_entry;
 pub mod displays;
+pub mod icon_theme;
 pub mod menu;
 pub mod terminal;
 pub mod windows;

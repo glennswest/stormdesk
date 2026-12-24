@@ -26,7 +26,7 @@ use std::time::Duration;
 use slint::{
     ComponentHandle, Model as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
 };
-use stormdesk_model::apps::AppIndex;
+use stormdesk_model::apps::{AppIndex, GENERIC_ICON};
 use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
@@ -39,6 +39,7 @@ use stormdesk_proto::window_list::WindowListFile;
 use tracing::{debug, info, warn};
 
 use crate::ipc::Requests;
+use crate::icons::Icons;
 use crate::menu::MenuView;
 use crate::settings::ShellSettings;
 use crate::ui::{GroupItem, Panel};
@@ -62,6 +63,8 @@ pub struct Wiring {
     pub apps: AppIndex,
     /// Them again, whenever they change (MENU-009).
     pub app_changes: Option<Receiver<AppIndex>>,
+    /// The directories the apps' icons are in, most important first.
+    pub icon_dirs: Vec<PathBuf>,
     /// The window-list file the pins and the order are kept in (WLIST-002, WLIST-008).
     pub file: Option<PathBuf>,
     /// The file of the menu's favourites and launch counts (MENU-002).
@@ -192,6 +195,7 @@ fn spawn(app: &str, command: &[String], token: Option<&str>) {
 pub struct Shared {
     list: RefCell<WindowList>,
     apps: RefCell<AppIndex>,
+    icons: RefCell<Icons>,
     menu: RefCell<MenuIndex>,
     /// Desktop-file IDs, in the order they were added.
     favourites: RefCell<Vec<String>>,
@@ -226,6 +230,7 @@ impl Shared {
     /// The window list for `opts`, with the pins and order the window-list file holds.
     pub fn new(opts: PanelOptions, mut wiring: Wiring) -> Rc<Self> {
         let apps = std::mem::take(&mut wiring.apps);
+        let icons = Icons::new(std::mem::take(&mut wiring.icon_dirs), 1.0);
         let saved = wiring
             .menu_file
             .as_deref()
@@ -246,6 +251,7 @@ impl Shared {
         let shared = Rc::new(Self {
             list: RefCell::new(list),
             apps: RefCell::new(apps),
+            icons: RefCell::new(icons),
             menu: RefCell::new(menu),
             favourites: RefCell::new(saved.favourites),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
@@ -280,8 +286,27 @@ impl Shared {
             let menu = self.menu.borrow().refreshed(&apps, runnable);
             *self.menu.borrow_mut() = menu;
             *self.apps.borrow_mut() = apps;
+            let icons = self.icons.borrow().again(None);
+            *self.icons.borrow_mut() = icons;
             self.refresh();
         }
+    }
+
+    /// Have the icons in the size an output of `scale` shows.
+    pub fn set_icon_scale(&self, scale: f64) {
+        if self.icons.borrow().fit(scale) {
+            return;
+        }
+        let icons = self.icons.borrow().again(Some(scale));
+        *self.icons.borrow_mut() = icons;
+        self.refresh();
+    }
+
+    /// The picture of the app `id` in the menu.
+    pub(crate) fn menu_icon(&self, id: &str) -> slint::Image {
+        let menu = self.menu.borrow();
+        let icon = menu.get(id).and_then(|e| e.icon.as_deref());
+        self.icons.borrow().get(icon.unwrap_or(GENERIC_ICON))
     }
 
     /// The menu's categories that have apps.
@@ -439,6 +464,7 @@ impl Shared {
         self.items.set_vec(to_items(
             &self.list.borrow(),
             &self.apps.borrow(),
+            &self.icons.borrow(),
             self.all_workspaces.get(),
         ));
     }
@@ -978,15 +1004,22 @@ fn demo_list() -> WindowList {
 
 /// The buttons for the list: WLIST-010 names from the desktop entries, or the most recent
 /// window's title for an app without one.
-fn to_items(wl: &WindowList, apps: &AppIndex, all_workspaces: bool) -> Vec<GroupItem> {
+fn to_items(
+    wl: &WindowList,
+    apps: &AppIndex,
+    icons: &Icons,
+    all_workspaces: bool,
+) -> Vec<GroupItem> {
     let focused = wl.focused();
     wl.groups(WorkspaceId(0), all_workspaces)
         .iter()
         .map(|g| {
             let title = g.windows.first().map_or("", |w| w.title.as_str());
+            let app = apps.resolve(g.app_id, title);
             GroupItem {
                 app_id: g.app_id.into(),
-                label: apps.resolve(g.app_id, title).name.into(),
+                icon: icons.get(&app.icon),
+                label: app.name.into(),
                 count: i32::try_from(g.windows.len()).unwrap_or(i32::MAX),
                 focused: g.windows.iter().any(|w| Some(w.id) == focused),
                 urgent: g.urgent,
@@ -1066,7 +1099,8 @@ mod tests {
     use super::*;
 
     fn apps(shared: &Shared, all_workspaces: bool) -> Vec<String> {
-        to_items(&shared.list.borrow(), &shared.apps.borrow(), all_workspaces)
+        let (list, apps) = (shared.list.borrow(), shared.apps.borrow());
+        to_items(&list, &apps, &shared.icons.borrow(), all_workspaces)
             .iter()
             .map(|g| g.app_id.to_string())
             .collect()

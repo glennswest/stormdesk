@@ -10,7 +10,7 @@ use anyhow::Context as _;
 use stormdesk_proto::ipc::CompositorToShell;
 use stormdesk_shell::layer::{self, LayerError};
 use stormdesk_shell::panel::{self, PanelOptions, Wiring};
-use stormdesk_shell::{about, apps, ipc, settings};
+use stormdesk_shell::{about, apps, icons, ipc, settings};
 use tracing::{debug, info, warn};
 
 /// The panel window's xdg-shell app id.
@@ -108,6 +108,7 @@ fn main() -> anyhow::Result<()> {
             requests,
             apps,
             app_changes: Some(app_changes),
+            icon_dirs: icons::dirs(),
             file: panel::window_list_file(),
             menu_file: panel::menu_file(),
         }

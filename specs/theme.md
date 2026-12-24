@@ -18,6 +18,12 @@ spacing, subtle depth. Original work — no reference assets from other projects
 | THEME-008 | MUST | M1 | An original desktop background, drawn from the theme for the output's own size in pixels, light or dark with the colour scheme: a soft fall of colour with three broad waves, dithered so that it shows no bands. `stormdesk-theme` computes it, so nothing is stored or scaled. (#81) |
 | THEME-007 | SHOULD | M3 | High-contrast variant and text scaling (100–200%). |
 
+**THEME-005-a** — Given an icon name, then its picture is looked for in the stormdesk theme, then in
+`hicolor`, then loose beside the themes and in `/usr/share/pixmaps`, in the user's directories before the
+system's. In a theme a directory for the size wins, then the next larger, then the next smaller. SVG and
+PNG are read.
+**THEME-005-b** — Given an app whose icon is missing or cannot be read, then it shows the
+`application-x-executable` icon.
 **THEME-008-a** — Given any output size, then the background is the same each time it is computed, the
 light one is lighter than the dark one everywhere, and neighbouring pixels away from a wave's crest
 differ by at most 3 of 255 in each colour.

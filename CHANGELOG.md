@@ -34,6 +34,8 @@
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
+- **feat:** apps show with their icons in the menu and on the panel, from our own theme or the one apps
+  install theirs in (#81, THEME-005, WLIST-001).
 - **fix:** a click on a menu that had opened under a pointer at rest was lost (#28, COMP-010-b).
 - **fix:** unplugging a monitor could end programs that had just been told of it, the panel included
   (#88).

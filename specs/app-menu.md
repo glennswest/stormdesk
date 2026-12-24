@@ -14,7 +14,7 @@ quick actions.
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | MENU-001 | MUST | M2 | Opens from the panel button or Super (pressed and let go alone; again, it closes the menu), anchored to the button; closes on Esc, outside click, or launch. |
-| MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list (headed by all apps), app list, and a row of buttons: About stormdesk (MENU-012) and the session's (log out; lock and shut down once the session can do them). Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
+| MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list (headed by all apps), app list, and a row of buttons: About stormdesk (MENU-012) and the session's (log out; lock and shut down once the session can do them). Apps show with their icon (THEME-005). Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
 | MENU-003 | MUST | M2 | Categories derived from desktop-entry `Categories` mapped to: Accessories, Development, Education, Games, Graphics, Internet, Office, Multimedia, Science, Settings, System, Other. |
 | MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list: into the triangle from where it was to the list's near edge). |
 | MENU-005 | MUST | M2 | Search matches Name, GenericName, Keywords, Exec basename; fuzzy, case- and accent-insensitive; ranked: prefix > word-prefix > substring > fuzzy, ties by launch frequency. |

@@ -165,7 +165,7 @@ ExecStart=/bin/bash @DIR@/commands.sh
 
 /// The user's session, and what it did, for the log (SESS-002, SESS-003).
 const DESKTOP: &str = "export NO_COLOR=1 RUST_LOG=info XCURSOR_PATH='@ICONS@'
-export XDG_DATA_DIRS='@ICONS@/../../data:/usr/share'
+export XDG_DATA_DIRS='@ICONS@/../../data:@ICONS@/..:/usr/share'
 @SEAT@
 units='stormdesk-settingsd.service stormdesk-notifyd.service graphical-session.target'
 (
@@ -313,7 +313,10 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     // Its first app is in view, and selected: Enter starts it.
     let Rgb(r, g, b) = LIGHT.accent;
     vm.wait_for("the menu with its first app", STEP, |s| {
-        !s.bare(150, h - 60) && s.at(600, h - 450) == [r, g, b]
+        // And Terminal, the first favourite, has its icon (THEME-005).
+        !s.bare(150, h - 60)
+            && s.at(600, h - 450) == [r, g, b]
+            && s.at(34, h - 455) == [0x1c, 0x1c, 0x1a]
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of the menu", STEP, |_| true)?;
