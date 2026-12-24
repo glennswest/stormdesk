@@ -138,6 +138,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   recipe (`docs/image.md`), all in the RPMs of 698debb.
 - Done (2026-12-24): #97 (login leaves the runtime directory of the user's other sessions alone). Open from it:
   #100, where an absolute pointer shows before it first moves.
+- Owner, 2026-12-24: no C in the base image, the browser or the desktop. What is left here: `libc.so.6` (#102),
+  `libm.so.6` (#103), `libgcc_s.so.1` (#104) and the loader (#105), which every packaged program or most of them
+  link; `dbus-daemon` with its six libraries (#106); and, not shipped, the compositor's `c-*` features (#107).
+  musl is C too. #102 needs one answer for all projects.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu, shadows and fades are done); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
