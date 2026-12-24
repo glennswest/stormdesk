@@ -100,7 +100,7 @@ fn main() -> anyhow::Result<()> {
     }
     let wiring = |requests| Wiring {
         requests,
-        apps: apps::load(),
+        apps: apps::load(&apps::dirs()),
         file: panel::window_list_file(),
     };
 

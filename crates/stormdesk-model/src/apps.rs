@@ -110,7 +110,8 @@ impl AppIndex {
         self.len() == 0
     }
 
-    fn visible(&self) -> impl Iterator<Item = &DesktopEntry> {
+    /// Every entry that is not hidden, in the order they were found.
+    pub fn visible(&self) -> impl Iterator<Item = &DesktopEntry> {
         self.order
             .iter()
             .filter_map(|id| self.entries.get(id).and_then(Option::as_ref))

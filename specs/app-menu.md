@@ -16,7 +16,7 @@ quick actions.
 | MENU-001 | MUST | M2 | Opens from the panel button or Super, anchored to the button; closes on Esc, outside click, or launch. |
 | MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list, app list, session buttons (lock, log out, shut down). |
 | MENU-003 | MUST | M2 | Categories derived from desktop-entry `Categories` mapped to: Accessories, Development, Education, Games, Graphics, Internet, Office, Multimedia, Science, Settings, System, Other. |
-| MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list). |
+| MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list: into the triangle from where it was to the list's near edge). |
 | MENU-005 | MUST | M2 | Search matches Name, GenericName, Keywords, Exec basename; fuzzy, case- and accent-insensitive; ranked: prefix > word-prefix > substring > fuzzy, ties by launch frequency. |
 | MENU-006 | MUST | M2 | First result ≤ 16 ms after keystroke for 2,000 entries (measured in model benchmark). |
 | MENU-007 | MUST | M2 | Enter launches the top result; arrows move; Tab cycles panes. |
