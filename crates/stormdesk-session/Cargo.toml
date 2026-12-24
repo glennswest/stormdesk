@@ -19,6 +19,8 @@ path = "src/main.rs"
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+# Being asked to end, as a flag.
+signal-hook = { version = "0.3", default-features = false }
 # Asking the session's programs to end.
 nix = { version = "0.31", features = ["signal"] }
 

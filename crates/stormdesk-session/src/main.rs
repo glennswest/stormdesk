@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use stormdesk_session::{Programs, Session, autostart};
 
 const USAGE: &str = "stormdesk-session [--backend drm|nested|headless]";
@@ -58,6 +59,9 @@ fn main() -> Result<()> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
     let programs = Programs {
         bus: on_path("dbus-daemon"),
+        // The directory is there while the user's own systemd runs.
+        systemctl: on_path("systemctl")
+            .filter(|_| Path::new(&runtime).join("systemd/private").exists()),
         settingsd: own("stormdesk-settingsd"),
         compositor: own("stormdesk-compositor"),
         shell: own("stormdesk-shell"),
@@ -65,6 +69,9 @@ fn main() -> Result<()> {
         backend,
     };
     let mut session = Session::new();
+    for signal in [SIGTERM, SIGINT, SIGHUP] {
+        signal_hook::flag::register(signal, session.ended()).context("signals")?;
+    }
     let ran = session.run(
         &programs,
         Path::new(&runtime),

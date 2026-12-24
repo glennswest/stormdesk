@@ -8,8 +8,8 @@
 - **feat:** `stormdesk-login` and `stormdesk-greeter`: from a started machine to a user's session and
   back, with passwords checked in Rust against `/etc/shadow`, a wait after wrong ones, restart and
   shut down, and a choice of keyboard layout (`specs/login.md`, ADR-0013).
-- **feat:** `stormdesk-session` starts and ends the desktop, with a message bus or without (SESS-001
-  to SESS-003), and Log out in the panel's menu asks windows to close first (SESS-004).
+- **feat:** `stormdesk-session` starts and ends the desktop, with a message bus or without, its
+  services as systemd user units where the user has a manager (SESS-001 to SESS-003, #24), and Log out in the panel's menu asks windows to close first (SESS-004).
 - **feat:** windows can be fullscreen (COMP-023). Programs started from the panel take focus.
 - **feat:** the panel's menu starts the terminal.
 - **build:** RPM packages `stormdesk`, `stormdesk-greeter` and `stormdesk-terminal`

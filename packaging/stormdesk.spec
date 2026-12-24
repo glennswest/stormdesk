@@ -46,6 +46,7 @@ cp -a %{STAGE}/. %{buildroot}/
 %attr(0755,root,root) /usr/bin/stormdesk-notifyd
 %attr(0755,root,root) /usr/bin/stormdesk-session
 /usr/share/wayland-sessions/stormdesk.desktop
+/usr/lib/systemd/user/stormdesk-*
 /usr/share/applications/stormdesk-settings.desktop
 /usr/share/xdg-desktop-portal/portals/stormdesk.portal
 /usr/share/xdg-desktop-portal/stormdesk-portals.conf

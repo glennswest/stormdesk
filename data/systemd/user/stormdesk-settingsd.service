@@ -1,0 +1,9 @@
+[Unit]
+Description=stormdesk settings
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.stormdesk.Settings1
+ExecStart=/usr/bin/stormdesk-settingsd
+Restart=on-failure
