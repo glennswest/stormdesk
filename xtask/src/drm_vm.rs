@@ -352,7 +352,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
         let mut vm = Vm::start(&dir, display, display, "drm-test", &kernel_release, &initrd)?;
         let checked = check(&mut vm, libraries, end);
-        told(&vm, checked).with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
+        told(&mut vm, checked).with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
     }
     // The daemon opens the devices with its own rights, as it ships (ADR-0012).
     if libraries == Libraries::Ours {
@@ -369,20 +369,25 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
                 &initrd,
             )?;
             let checked = check(&mut vm);
-            told(&vm, checked).with_context(|| format!("the {name} check"))?;
+            told(&mut vm, checked).with_context(|| format!("the {name} check"))?;
         }
         std::fs::remove_dir_all(&programs)?;
     }
     Ok(())
 }
 
-/// Print the end of the guest's log if the check failed.
-fn told(vm: &Vm, checked: Result<()>) -> Result<()> {
+/// Print the end of the guest's log if the check failed, and keep a picture of its display.
+fn told(vm: &mut Vm, checked: Result<()>) -> Result<()> {
     if checked.is_err() {
         let log = vm.log();
         let tail: Vec<&str> = log.lines().rev().take(80).collect();
         for line in tail.iter().rev() {
             eprintln!("guest| {line}");
+        }
+        let failure = vm.picture.with_extension("failure.ppm");
+        match vm.qmp("screendump", json!({"filename": failure})) {
+            Ok(_) => eprintln!("the display then: {}", failure.display()),
+            Err(e) => eprintln!("no picture of the display then: {e:#}"),
         }
     }
     checked
