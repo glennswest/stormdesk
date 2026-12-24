@@ -139,17 +139,21 @@ export component BootWindow inherits Window {
                 }
             }
         }
-        if root.failed && !root.early: HorizontalLayout {
-            alignment: center;
-            spacing: Tokens.space-3;
-            Button {
-                text: "See the log";
-                clicked => { root.switch-to(2); }
-            }
-            if root.login-ready: Button {
-                text: "Log in";
-                primary: true;
-                clicked => { root.switch-to(3); }
+        // Its room is there without the buttons too, so that nothing moves when they come (BOOT-010).
+        Rectangle {
+            height: Tokens.panel-height;
+            if root.failed && !root.early: HorizontalLayout {
+                alignment: center;
+                spacing: Tokens.space-3;
+                Button {
+                    text: "See the log";
+                    clicked => { root.switch-to(2); }
+                }
+                if root.login-ready: Button {
+                    text: "Log in";
+                    primary: true;
+                    clicked => { root.switch-to(3); }
+                }
             }
         }
     }
