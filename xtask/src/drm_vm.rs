@@ -415,8 +415,8 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
 
 /// Choose Log out in the panel's menu.
 fn log_out(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
-    vm.point(40, h - 20, (w, h))?;
-    vm.click()?;
+    // Super alone opens it (MENU-001-b).
+    vm.keys(&["meta_l"])?;
     vm.wait_for("the menu again", STEP, |s| !s.bare(150, h - 60))?;
     vm.point(590, h - 64, (w, h))?;
     vm.click()

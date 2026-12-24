@@ -655,6 +655,14 @@ impl Panels {
         if self.menu.as_ref().is_some_and(|m| m.done.get()) {
             self.close_menu();
         }
+        if self.shared.take_menu_wanted() {
+            if self.menu.is_some() {
+                self.close_menu();
+                self.shared.dismiss();
+            } else if let Some(p) = self.panels.first() {
+                p.panel.component().invoke_menu_clicked();
+            }
+        }
         if let Some(req) = self.shared.take_menu() {
             self.open_menu(qh, req);
         }

@@ -13,7 +13,7 @@ quick actions.
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| MENU-001 | MUST | M2 | Opens from the panel button or Super, anchored to the button; closes on Esc, outside click, or launch. |
+| MENU-001 | MUST | M2 | Opens from the panel button or Super (pressed and let go alone; again, it closes the menu), anchored to the button; closes on Esc, outside click, or launch. |
 | MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list (headed by all apps), app list, and a row of buttons: About stormdesk (MENU-012) and the session's (log out; lock and shut down once the session can do them). Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
 | MENU-003 | MUST | M2 | Categories derived from desktop-entry `Categories` mapped to: Accessories, Development, Education, Games, Graphics, Internet, Office, Multimedia, Science, Settings, System, Other. |
 | MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list: into the triangle from where it was to the list's near edge). |
@@ -34,5 +34,7 @@ Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.
 **MENU-011-a** — Given an entry with `NoDisplay=true`, then it never appears in categories or search.
 **MENU-001-a** — Given the panel and an installed app "App A", when the user clicks the menu button and
 types "app" and Enter, then the menu closes and App A starts; opened again, Esc closes it.
+**MENU-001-b** — Given a session, when Super is pressed and let go with nothing in between, then the menu
+opens, or closes if it is open; Super with another key or a click does not open it.
 **MENU-002-a** — Given the open menu, when the user right-clicks an app and chooses Add to favourites,
 then it is a favourite the next time too.

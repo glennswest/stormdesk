@@ -18,7 +18,7 @@ use stormdesk_compositor::state::codes::{
 use stormdesk_model::apps::AppIndex;
 use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{
-    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame,
+    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId, read_frame,
 };
 use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
@@ -458,6 +458,26 @@ fn menu_002_a_favourites_are_kept() {
             saved_menu(&dir).favourites.contains(&id) == favourite && dir.join("menu.toml").exists()
         });
         shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+    }
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// MENU-001-b: what the compositor sends for Super opens the menu, and closes it.
+#[test]
+fn menu_001_b_super_opens_and_closes_the_menu() {
+    let dir = scratch("menu-super");
+    let mut shell = with_two_apps(&dir);
+    for open in [true, false, true] {
+        let action = HotCornerAction::OpenMenu;
+        shell
+            .feed
+            .send(CompositorToShell::HotCorner { action })
+            .unwrap();
+        shell.until("the menu opens or closes", |s| {
+            s.has_layer(MENU_NAMESPACE) == open
+        });
     }
     shell.no_request();
     shell.finish();

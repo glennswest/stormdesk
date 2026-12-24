@@ -106,7 +106,9 @@ use smithay::{
     delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
 };
 use stormdesk_proto::PANEL_NAMESPACE;
-use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, ShellWindow, WindowId};
+use stormdesk_proto::ipc::{
+    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
+};
 use stormdesk_theme::Variant;
 use tracing::{debug, warn};
 
@@ -127,6 +129,8 @@ pub mod codes {
     pub const BTN_RIGHT: u32 = 0x111;
     /// The left Super key.
     pub const KEY_LEFTMETA: u32 = 125;
+    /// The right Super key.
+    pub const KEY_RIGHTMETA: u32 = 126;
     pub const KEY_LEFTALT: u32 = 56;
     pub const KEY_P: u32 = 25;
     pub const KEY_ESC: u32 = 1;
@@ -626,6 +630,8 @@ pub struct State {
     good_tokens: HashSet<XdgActivationToken>,
     /// Messages for the shell, besides the window list's feed.
     to_shell: Vec<CompositorToShell>,
+    /// Super is down, and nothing else was pressed since (MENU-001).
+    super_alone: bool,
     logout: Logout,
     /// While a layer surface has the keyboard (the panel, PANEL-009, or a menu that takes it),
     /// the window to give it back to.
@@ -752,6 +758,7 @@ impl State {
             dark: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
+            super_alone: false,
             logout: Logout::No,
             layer_focus_return: None,
         })
@@ -1634,6 +1641,7 @@ impl State {
     /// A button changed state at `time` ms: `button` is a Linux input code ([`codes`]).
     pub fn pointer_button(&mut self, button: u32, pressed: bool, time: u32) {
         self.last_time = time;
+        self.super_alone = false;
         let serial = SERIAL_COUNTER.next_serial();
         if pressed {
             if !self.buttons.contains(&button) {
@@ -1813,6 +1821,15 @@ impl State {
     /// A key changed state at `time` ms: `code` is a Linux input code ([`codes`]).
     pub fn key(&mut self, code: u32, pressed: bool, time: u32) {
         self.last_time = time;
+        // MENU-001: Super pressed and let go with nothing in between.
+        let is_super = [codes::KEY_LEFTMETA, codes::KEY_RIGHTMETA].contains(&code);
+        if pressed {
+            self.super_alone = is_super;
+        } else if is_super && std::mem::take(&mut self.super_alone) {
+            self.to_shell.push(CompositorToShell::HotCorner {
+                action: HotCornerAction::OpenMenu,
+            });
+        }
         let serial = SERIAL_COUNTER.next_serial();
         let state = if pressed {
             KeyState::Pressed

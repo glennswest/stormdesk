@@ -1737,3 +1737,31 @@ fn sess_004_log_out_anyway() {
     a.finish();
     b.finish();
 }
+
+/// MENU-001-b: Super alone asks the shell for the menu; with another key or a click it does not.
+#[test]
+fn menu_001_b_super_alone_asks_for_the_menu() {
+    use stormdesk_compositor::state::codes::{BTN_LEFT, KEY_LEFTMETA, KEY_RIGHTMETA, KEY_UP};
+    use stormdesk_proto::ipc::HotCornerAction;
+
+    let mut comp = Headless::new((800, 600)).unwrap();
+    let s = comp.state_mut();
+    let menu = [CompositorToShell::HotCorner {
+        action: HotCornerAction::OpenMenu,
+    }];
+    for code in [KEY_LEFTMETA, KEY_RIGHTMETA] {
+        s.key(code, true, 1);
+        assert!(s.take_to_shell().is_empty(), "not before it is let go");
+        s.key(code, false, 2);
+        assert_eq!(s.take_to_shell(), menu);
+    }
+    s.key(KEY_LEFTMETA, true, 3);
+    s.key(KEY_UP, true, 4);
+    s.key(KEY_UP, false, 5);
+    s.key(KEY_LEFTMETA, false, 6);
+    s.key(KEY_LEFTMETA, true, 7);
+    s.pointer_button(BTN_LEFT, true, 8);
+    s.pointer_button(BTN_LEFT, false, 9);
+    s.key(KEY_LEFTMETA, false, 10);
+    assert!(s.take_to_shell().is_empty());
+}

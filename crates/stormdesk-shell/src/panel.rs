@@ -32,7 +32,7 @@ use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use stormdesk_proto::ipc::{
-    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, WorkspaceId,
+    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId, WorkspaceId,
 };
 use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
@@ -205,6 +205,8 @@ pub struct Shared {
     choices: RefCell<Vec<Choice>>,
     /// A panel that gave the keyboard back (PANEL-009), for its host.
     released: Cell<Option<u32>>,
+    /// The compositor asked for the application menu (MENU-001: Super).
+    menu_wanted: Cell<bool>,
     /// Programs waiting for their activation token, oldest first, and the next one's number.
     launches: RefCell<Vec<Launch>>,
     next_launch: Cell<u64>,
@@ -253,6 +255,7 @@ impl Shared {
             pending_menu: RefCell::new(None),
             choices: RefCell::new(Vec::new()),
             released: Cell::new(None),
+            menu_wanted: Cell::new(false),
             launches: RefCell::new(Vec::new()),
             next_launch: Cell::new(0),
             menu_place: Cell::new(None),
@@ -407,6 +410,9 @@ impl Shared {
                 }
             }
             CompositorToShell::LogOutBlocked { windows } => self.logout_blocked(&windows),
+            CompositorToShell::HotCorner {
+                action: HotCornerAction::OpenMenu,
+            } => self.menu_wanted.set(true),
             CompositorToShell::Windows { windows, focused } => self.show_windows(windows, focused),
             _ => {}
         }
@@ -735,6 +741,12 @@ impl Shared {
         self.save();
     }
 
+    /// Whether the compositor asked for the application menu, once: its host opens it, or closes the
+    /// menu that is open.
+    pub fn take_menu_wanted(&self) -> bool {
+        self.menu_wanted.take()
+    }
+
     /// The panel that gave the keyboard back (PANEL-009), for its host to let go of it.
     pub fn take_released(&self) -> Option<u32> {
         self.released.take()
@@ -859,6 +871,7 @@ impl PanelHandle {
     pub fn follow_compositor(&mut self, rx: Receiver<CompositorToShell>) {
         let shared = self.shared.clone();
         let menu_window = self.menu_window.clone();
+        let panel = self.panel.clone_strong();
         let dark = self.panel.get_dark();
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, POLL, move || {
@@ -866,6 +879,16 @@ impl PanelHandle {
                 shared.apply(m);
             }
             shared.poll_apps();
+            if shared.take_menu_wanted() {
+                let open = menu_window.borrow_mut().take();
+                match open {
+                    Some(m) => {
+                        let _ = m.hide();
+                        shared.dismiss();
+                    }
+                    None => panel.invoke_menu_clicked(),
+                }
+            }
             if let Some(req) = shared.take_menu()
                 && let Err(e) = show_menu_window(&shared, &menu_window, &req, dark)
             {
