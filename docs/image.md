@@ -47,7 +47,7 @@ arch = "x86_64"
 - **The devices' groups:** `/etc/group` has `video` and `input`, `/dev/dri/*` belongs to `video` and
   `/dev/input/event*` to `input`, both readable and writable for the group, also for devices that come later. The
   greeter and the session are not root and open them by these groups (LOGIN-007). On Fedora udev does this; an
-  image without udev needs something else that does.
+  image without udev needs something else that does (stormcos-lite#51).
 - **An account to log in with:** an ID from 1000 on, a shell, a home directory of its own and a password in
   `/etc/shadow` (yescrypt, SHA-512 or SHA-256).
 - **The boot screen from the initramfs on:** put its files into the initramfs's tree with
