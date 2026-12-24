@@ -23,6 +23,10 @@ export struct MonitorBox {
 
 export component SettingsWindow inherits Window {
     in property <bool> dark;
+    // The Appearance page (SET-008): dark or not, and why it could not be stored.
+    callback scheme-chosen(bool);
+    in property <string> appearance-status;
+    property <bool> on-appearance: root.pages[root.current-page] == "Appearance";
     in property <[string]> pages;
     in property <[KeyRow]> keys;
     in-out property <int> current-page: 0;
@@ -71,6 +75,7 @@ export component SettingsWindow inherits Window {
     background: Tokens.surface-0;
 
     init => { Tokens.dark = root.dark; }
+    changed dark => { Tokens.dark = root.dark; }
 
     HorizontalLayout {
         Rectangle {
@@ -102,6 +107,25 @@ export component SettingsWindow inherits Window {
                     text: root.pages[root.current-page];
                     color: Tokens.text-primary;
                     font-size: Tokens.font-3;
+                }
+                if root.on-appearance: HorizontalLayout {
+                    alignment: start;
+                    spacing: Tokens.space-4;
+                    Button {
+                        text: "Light";
+                        primary: !root.dark;
+                        clicked => { root.scheme-chosen(false); }
+                    }
+                    Button {
+                        text: "Dark";
+                        primary: root.dark;
+                        clicked => { root.scheme-chosen(true); }
+                    }
+                }
+                if root.on-appearance && root.appearance-status != "": Text {
+                    text: root.appearance-status;
+                    color: Tokens.error;
+                    wrap: word-wrap;
                 }
                 for k in root.keys: HorizontalLayout {
                     spacing: Tokens.space-4;

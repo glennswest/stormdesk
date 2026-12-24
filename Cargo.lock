@@ -4509,6 +4509,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
+ "futures-util",
  "i-slint-core",
  "kbvm",
  "png",
@@ -4518,10 +4519,12 @@ dependencies = [
  "stormdesk-proto",
  "stormdesk-theme",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wayland-client",
  "wayland-cursor",
+ "zbus",
 ]
 
 [[package]]

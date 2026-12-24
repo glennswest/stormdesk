@@ -49,6 +49,9 @@ fn main() -> anyhow::Result<()> {
     let _quit = stormdesk_platform::install_from_env(APP_ID)
         .context("stormdesk-terminal needs a Wayland session")?;
     let this = std::env::current_exe().context("finding this program")?;
-    View::new(this, &program, std::env::var_os("HOME").map(PathBuf::from))?.run()?;
+    let view = View::new(this, &program, std::env::var_os("HOME").map(PathBuf::from))?;
+    view.follow_color_scheme()
+        .context("following the settings")?;
+    view.run()?;
     Ok(())
 }

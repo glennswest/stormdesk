@@ -22,6 +22,8 @@
 //! Screen readers see each window's accessible items on the AT-SPI bus, and can focus, press,
 //! change and expand them (`access`).
 //!
+//! Windows follow the user's settings, the light or dark scheme among them (`settings`).
+//!
 //! Slint takes one platform per process: [`install`] sets this one, and the calling thread is the
 //! one that then creates and runs Slint's windows.
 
@@ -35,6 +37,7 @@ mod cursor;
 mod dnd;
 mod ime;
 pub mod keys;
+pub mod settings;
 mod title;
 mod window;
 

@@ -500,6 +500,16 @@ impl View {
         Ok(Self { window, inner })
     }
 
+    /// Follow the user's light or dark scheme (TERM-010).
+    pub fn follow_color_scheme(&self) -> std::io::Result<()> {
+        let window = self.window.as_weak();
+        stormdesk_platform::settings::follow_color_scheme(move |dark| {
+            if let Some(w) = window.upgrade() {
+                w.set_dark(dark);
+            }
+        })
+    }
+
     /// Show the window until it is closed or the program ends.
     pub fn run(&self) -> Result<(), PlatformError> {
         self.window.run()

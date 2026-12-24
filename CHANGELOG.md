@@ -34,6 +34,8 @@
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
+- **feat:** the Appearance page switches the whole desktop between light and dark; the settings app and
+  the terminal follow the scheme while they run (#81, SET-008, THEME-009, TERM-010).
 - **feat:** apps show with their icons in the menu and on the panel, from our own theme or the one apps
   install theirs in (#81, THEME-005, WLIST-001).
 - **fix:** a click on a menu that had opened under a pointer at rest was lost (#28, COMP-010-b).

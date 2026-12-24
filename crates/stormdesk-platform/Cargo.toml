@@ -24,6 +24,11 @@ wayland-client.workspace = true
 wayland-cursor = "0.31"
 # The window title's font and text colours (#77).
 stormdesk-theme.workspace = true
+# The settings windows follow, from settingsd over D-Bus (SET-003).
+stormdesk-proto.workspace = true
+zbus.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
 # Keyboard maps in Rust (XKB keymaps from the compositor).
 kbvm = { version = "0.2", default-features = false }
 # Screen readers: the accessibility tree, published on the AT-SPI bus over zbus (Rust).
@@ -39,7 +44,6 @@ tracing-subscriber.workspace = true
 png = "0.18"
 # The headless compositor is the test harness: real Wayland, real windows (COMP-001).
 stormdesk-compositor.workspace = true
-stormdesk-proto.workspace = true
 
 # The tests' Slint code carries #[allow(unsafe_code)], which `forbid` rejects; the library forbids
 # unsafe itself.

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use stormdesk_theme::{Background, LIGHT, Rgb, Variant};
+use stormdesk_theme::{Background, DARK, LIGHT, Rgb, Variant};
 
 /// Which build of the compositor is tested (ADR-0012).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,6 +339,8 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         s.bare(w / 2 - 230, h / 2) && s.at_centre(-100, 60) == TYPED
     })?;
 
+    dark_and_light(vm, (w, h))?;
+
     // To another virtual terminal and back (COMP-021-b).
     vm.keys(&["ctrl", "alt", "f2"])?;
     vm.wait_for_log("the seat went to another session", 1)?;
@@ -414,6 +416,57 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     println!("    window, panel, title bar, pointer, click and key: seen");
     println!("    another virtual terminal and back, a second display in and out: seen");
     Ok(())
+}
+
+/// SET-008-a: Settings, a favourite in the menu, turns the desktop dark and back.
+fn dark_and_light(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
+    let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("the menu for Settings", STEP, |s| !s.bare(150, h - 60))?;
+    vm.point(80, h - 421, (w, h))?;
+    vm.click()?;
+    // 900 × 600 below its title bar, centred above the panel.
+    let (left, top) = ((w - 900) / 2, (h - 40 - 632) / 2);
+    let page = (left + 800, top + 600);
+    vm.wait_for("Settings", STEP, |s| is(s, page.0, page.1, LIGHT.surface[0]))?;
+    // Light and Dark are the first things on its first page.
+    let buttons = top + 32 + 79;
+    vm.point(left + 368, buttons, (w, h))?;
+    vm.click()?;
+    vm.wait_for("a dark window and panel", STEP, |s| {
+        is(s, page.0, page.1, DARK.surface[0]) && is(s, w / 2, h - 20, DARK.surface[1])
+    })?;
+    let background = Background::new(Variant::Dark, (w as u32, h as u32));
+    vm.wait_for("a dark background", STEP, |s| {
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 1;
+        let Rgb(r, g, b) = background.pixel(100, 100);
+        let [x, y, z] = s.at(100, 100);
+        near(x, r) && near(y, g) && near(z, b)
+    })?;
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("a dark menu", STEP, |s| is(s, 600, h - 450, DARK.accent))?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of it all in dark", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("dark.ppm"))?;
+    vm.keys(&["esc"])?;
+    vm.wait_for("the menu closed", STEP, |s| !is(s, 600, h - 450, DARK.accent))?;
+    vm.point(left + 280, buttons, (w, h))?;
+    vm.click()?;
+    vm.wait_for("a light desktop", STEP, |s| {
+        is(s, page.0, page.1, LIGHT.surface[0])
+            && is(s, w / 2, h - 20, LIGHT.surface[1])
+            && s.bare(100, 100)
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of Settings", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("settings.ppm"))?;
+    // Its close button.
+    vm.point(left + 880, top + 16, (w, h))?;
+    vm.click()?;
+    vm.wait_for("Settings closed", STEP, |s| {
+        s.bare(page.0, page.1) && s.at_centre(-100, 60) == TYPED
+    })?;
+    vm.point(w / 2, h / 2 + 100, (w, h))
 }
 
 /// Choose Log out in the panel's menu.

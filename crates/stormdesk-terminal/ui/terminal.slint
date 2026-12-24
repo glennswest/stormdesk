@@ -20,6 +20,8 @@ export struct Run {
 }
 
 export component TerminalWindow inherits Window {
+    // The scheme of its menu and About view; the text keeps colours of its own (TERM-010).
+    in property <bool> dark;
     in property <[[Run]]> rows;
     in property <string> window-title: "Terminal";
     in property <string> mono-family;
@@ -84,7 +86,11 @@ export component TerminalWindow inherits Window {
         return floor(max(0, x / root.cell-width));
     }
 
-    init => { keys.focus(); }
+    init => {
+        Tokens.dark = root.dark;
+        keys.focus();
+    }
+    changed dark => { Tokens.dark = root.dark; }
 
     measure := Text {
         visible: false;

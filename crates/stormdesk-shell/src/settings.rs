@@ -6,9 +6,10 @@
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
 
-use futures_util::{Stream, StreamExt as _};
-use stormdesk_proto::settings::{self, Value, key};
-use tracing::{debug, warn};
+use futures_util::Stream;
+use stormdesk_platform::settings::{self as shared, Values};
+use stormdesk_proto::settings::{Value, key};
+use tracing::warn;
 
 /// Screen edge of the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,23 +98,32 @@ impl ShellSettings {
     }
 }
 
+/// `on_change` for the settings, from the values of single keys: called with the first, and with each
+/// that changes something.
+fn applied(
+    initial: ShellSettings,
+    mut on_change: impl FnMut(ShellSettings) -> bool,
+) -> impl FnMut(Values) -> bool {
+    let mut current = initial;
+    let mut first = true;
+    move |values| {
+        let mut new = std::mem::take(&mut first);
+        for (id, raw) in values {
+            new |= current.apply(&id, &raw);
+        }
+        !new || on_change(current)
+    }
+}
+
 /// Read the followed keys from settingsd on `conn` over `initial`, hand the result to
-/// `on_change`, then hand it every change settingsd announces. A settingsd that starts later, or
-/// again, is read again. Returns when the connection closes or `on_change` returns false (nobody
-/// is listening any more).
+/// `on_change`, then hand it every change. Returns when the connection closes or `on_change`
+/// returns false ([`shared::follow`]).
 pub async fn follow(
     conn: &zbus::Connection,
     initial: ShellSettings,
     on_change: impl FnMut(ShellSettings) -> bool,
 ) -> zbus::Result<()> {
-    let proxy = proxy(conn).await?;
-    if conn.is_bus() {
-        let owners = proxy.receive_owner_changed().await?;
-        let starts = owners.map(|owner| owner.is_some());
-        follow_starts(conn, initial, starts, on_change).await
-    } else {
-        follow_starts(conn, initial, futures_util::stream::pending(), on_change).await
-    }
+    shared::follow(conn, KEYS, applied(initial, on_change)).await
 }
 
 /// [`follow`], where `starts` says when settingsd has started (true) or ended.
@@ -121,58 +131,9 @@ pub async fn follow_starts(
     conn: &zbus::Connection,
     initial: ShellSettings,
     starts: impl Stream<Item = bool>,
-    mut on_change: impl FnMut(ShellSettings) -> bool,
+    on_change: impl FnMut(ShellSettings) -> bool,
 ) -> zbus::Result<()> {
-    let proxy = proxy(conn).await?;
-    let mut starts = std::pin::pin!(starts);
-    // Subscribe before reading, so a change between the two is not lost.
-    let mut changed = proxy.receive_signal("Changed").await?;
-    let mut current = initial;
-    read(&proxy, &mut current).await;
-    if !on_change(current) {
-        return Ok(());
-    }
-    loop {
-        let new = tokio::select! {
-            msg = changed.next() => {
-                let Some(msg) = msg else {
-                    return Ok(());
-                };
-                let (id, raw): (String, String) = msg.body().deserialize()?;
-                debug!(%id, %raw, "setting changed");
-                current.apply(&id, &raw)
-            }
-            Some(started) = starts.next() => started && read(&proxy, &mut current).await,
-        };
-        if new && !on_change(current) {
-            return Ok(());
-        }
-    }
-}
-
-async fn proxy(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
-    zbus::Proxy::new(
-        conn,
-        settings::BUS_NAME,
-        settings::OBJECT_PATH,
-        settings::INTERFACE,
-    )
-    .await
-}
-
-/// Read every followed key into `current`. Whether anything is new.
-async fn read(proxy: &zbus::Proxy<'_>, current: &mut ShellSettings) -> bool {
-    let mut new = false;
-    for id in KEYS {
-        match proxy.call::<_, _, String>("Get", &(*id,)).await {
-            Ok(raw) => new |= current.apply(id, &raw),
-            Err(e) => {
-                warn!(%e, "settingsd did not answer; the shell keeps its settings until it does");
-                break;
-            }
-        }
-    }
-    new
+    shared::follow_starts(conn, KEYS, starts, applied(initial, on_change)).await
 }
 
 /// Follow settingsd on the session bus from a thread of its own, starting from `initial` and
@@ -180,31 +141,8 @@ async fn read(proxy: &zbus::Proxy<'_>, current: &mut ShellSettings) -> bool {
 pub fn spawn_follower(
     initial: ShellSettings,
     on_change: impl FnMut(ShellSettings) -> bool + Send + 'static,
-) -> std::io::Result<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new()
-        .name("settings".into())
-        .spawn(move || {
-            let rt = match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(rt) => rt,
-                Err(e) => {
-                    warn!(%e, "no runtime for following settings");
-                    return;
-                }
-            };
-            rt.block_on(async move {
-                let result = async {
-                    let conn = zbus::Connection::session().await?;
-                    follow(&conn, initial, on_change).await
-                }
-                .await;
-                if let Err(e) = result {
-                    warn!(%e, "not following settingsd; the shell keeps its current settings");
-                }
-            });
-        })
+) -> std::io::Result<()> {
+    shared::spawn_follower(KEYS, applied(initial, on_change))
 }
 
 #[cfg(test)]

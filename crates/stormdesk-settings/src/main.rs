@@ -20,9 +20,10 @@ mod outputs;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
+use stormdesk_platform::settings::{Values, spawn_follower, spawn_store};
 use stormdesk_proto::displays;
-use stormdesk_proto::settings::{KEYS, Value};
+use stormdesk_proto::settings::{KEYS, Value, key};
 use tracing::warn;
 
 const PAGES: &[&str] = &[
@@ -80,6 +81,60 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
     Ok(w)
 }
 
+/// The light or dark scheme's key.
+const COLOR_SCHEME: &str = "appearance.color-scheme";
+
+/// The keys the window follows: all of the schema's a page shows.
+const FOLLOWED: &[&str] = &[
+    COLOR_SCHEME,
+    "panel.height",
+    "panel.edge",
+    "window-list.all-workspaces",
+];
+
+/// Show the values settingsd has (SET-008).
+fn show_values(w: &SettingsWindow, values: &Values) {
+    let rows = w.get_keys();
+    for (id, raw) in values {
+        let Some(value) = key(id).and_then(|k| k.parse(raw)) else {
+            continue;
+        };
+        if id == COLOR_SCHEME {
+            w.set_dark(raw == "dark");
+            w.set_appearance_status(SharedString::default());
+        }
+        if let Some(i) = rows.iter().position(|r| r.id == id.as_str())
+            && let Some(mut row) = rows.row_data(i)
+        {
+            row.value = show(&value).into();
+            rows.set_row_data(i, row);
+        }
+    }
+}
+
+/// Follow settingsd, and store the scheme chosen on the Appearance page (SET-008).
+fn connect_settings(w: &SettingsWindow) -> std::io::Result<()> {
+    let weak = w.as_weak();
+    w.on_scheme_chosen(move |dark| {
+        let weak = weak.clone();
+        let failed = move |why: String| {
+            // An error means the window is gone.
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                w.set_appearance_status(format!("Not changed: {why}").into());
+            });
+        };
+        let value = if dark { "dark" } else { "light" };
+        if let Err(e) = spawn_store(COLOR_SCHEME, value, failed) {
+            warn!(%e, "no thread to store a setting");
+        }
+    });
+    let weak = w.as_weak();
+    spawn_follower(FOLLOWED, move |values| {
+        weak.upgrade_in_event_loop(move |w| show_values(&w, &values))
+            .is_ok()
+    })
+}
+
 /// The windows' xdg-shell app id.
 const APP_ID: &str = "stormdesk-settings";
 
@@ -116,6 +171,7 @@ fn main() -> anyhow::Result<()> {
     let _quit = stormdesk_platform::install_from_env(APP_ID)
         .context("stormdesk-settings needs a Wayland session")?;
     let w = build(std::env::args().any(|a| a == "--dark"))?;
+    connect_settings(&w).context("following the settings")?;
     let conn = wayland_client::Connection::connect_to_env()
         .context("stormdesk-settings needs a Wayland session")?;
     let _displays = displays_page(
@@ -147,7 +203,7 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant};
 
-    use slint::{ComponentHandle, Model, Timer, TimerMode};
+    use slint::{Timer, TimerMode};
     use stormdesk_compositor::arrangement::{Monitor, Source};
     use stormdesk_compositor::decoration::TITLE_BAR;
     use stormdesk_compositor::headless::Headless;
@@ -222,6 +278,16 @@ mod tests {
             let w = build(false).unwrap();
             let page = displays_page(&w, Connection::from_socket(displays_stream).unwrap(), files);
             assert!(page.is_some(), "the compositor offers output management");
+            // SET-008: every key that is shown is followed, and shows the value in use.
+            assert!(KEYS.iter().all(|k| FOLLOWED.contains(&k.id)));
+            let is = |id: &str, v: &str| vec![(id.to_owned(), v.to_owned())];
+            show_values(&w, &is(COLOR_SCHEME, "dark"));
+            show_values(&w, &is("panel.height", "48"));
+            show_values(&w, &is("panel.height", "4800"));
+            assert!(w.get_dark());
+            assert!(w.get_keys().iter().any(|r| r.id == "panel.height" && r.value == "48"));
+            show_values(&w, &is(COLOR_SCHEME, "light"));
+            assert!(!w.get_dark());
             // Report the page and what the Displays page shows whenever they change; press
             // what the test asks.
             let weak = w.as_weak();

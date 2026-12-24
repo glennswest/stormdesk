@@ -20,6 +20,7 @@ A window with a shell in it: `stormdesk-terminal`, the one app the first release
 | TERM-007 | MUST | M1 | Dragging selects text; Ctrl+Shift+C copies it and Ctrl+Shift+V pastes. A line that wrapped is copied as one line. |
 | TERM-008 | MUST | M1 | The window's title is the one the program sets, else the shell's name. |
 | TERM-009 | MUST | M1 | A program's output cannot make the terminal send text of the program's choice to the shell: requests for the title or the clipboard are not answered, and control characters other than tab and newline are taken out of a paste. |
+| TERM-010 | MUST | M1 | The menu and the About view follow the light or dark scheme (THEME-009); the text area is dark in both, with colours of its own. |
 
 ## Acceptance tests
 **TERM-003-a** — Given `ESC[1;38;5;196;48;2;1;2;3mX`, then X is bold, palette colour 196 on (1, 2, 3).

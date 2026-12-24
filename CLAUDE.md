@@ -121,7 +121,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-23): the look's first half (#81): background (THEME-008), window shadows, round title
   bars, the colour scheme in title bars (COMP-024); #88 (an output that has just gone can be bound).
 - Done (2026-12-23): the application menu (#26, #27, #28), also by Super. Icons in the menu and on the
-  panel (THEME-005, #81) are written, to be built. Not in it yet: desktop actions (#29), lock and shut down, `Terminal=true` entries in our terminal.
+  panel (THEME-005, #81) are done; the light and dark switch (SET-008, THEME-009) is written, to be built. Not in it yet: desktop actions (#29), lock and shut down, `Terminal=true` entries in our terminal.
 - Waiting for forge1, which is off for the night of 2026-12-23: #80. The scripts are done; when forge
   is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (or build again if the
   checkout is gone), check what the channel serves, then the StormCOS Lite session runs
