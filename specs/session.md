@@ -14,6 +14,10 @@ Prefix: SESS · Phase: M1–M3
 | SESS-007 | MUST | M3 | Portal backend for screenshot, screencast, settings, file chooser (delegated to a GTK/Qt backend initially). |
 
 ## Acceptance tests
+**SESS-001-a** — Given a user's login session on a virtual machine's display, when `stormdesk-session`
+starts, then the panel and an autostart entry's window show, the services are active units with the
+session's environment, an entry for another desktop is not started; and after Log out the units are
+inactive and the environment is gone. (`cargo xtask drm-test`)
 **SESS-002-a** — Given a session with stand-ins for its programs, then they start in order, the ones
 after the compositor with its `WAYLAND_DISPLAY`, and stop in reverse order when it ends.
 **SESS-002-b** — Given a systemd user manager, then settingsd is started as a unit before the
