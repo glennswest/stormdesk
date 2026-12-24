@@ -218,7 +218,9 @@ impl Session {
             let mut command = self.command(bus.as_os_str());
             let mut arg = OsString::from("--address=");
             arg.push(&address);
-            command.args(["--session", "--nofork", "--nopidfile"]).arg(arg);
+            command
+                .args(["--session", "--nofork", "--nopidfile"])
+                .arg(arg);
             if let Err(e) = self.start(bus, command) {
                 warn!(%e, "no message bus");
                 return;

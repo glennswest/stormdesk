@@ -44,10 +44,14 @@ pub enum LoginReply {
     /// The session starts once the greeter has gone.
     Accepted,
     /// LOGIN-004: no reason given. With `wait_seconds`, the name is refused that long.
-    Refused { wait_seconds: u32 },
+    Refused {
+        wait_seconds: u32,
+    },
     /// Restarting or shutting down has begun.
     Ending,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 #[cfg(test)]

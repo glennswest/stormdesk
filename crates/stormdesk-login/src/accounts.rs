@@ -40,7 +40,11 @@ pub fn accounts(passwd: &str) -> Vec<Account> {
                 uid: uid.parse().ok()?,
                 gid: gid.parse().ok()?,
                 // The first of the comma-separated parts; `&` in it stands for the name.
-                full_name: gecos.split(',').next().unwrap_or_default().replace('&', name),
+                full_name: gecos
+                    .split(',')
+                    .next()
+                    .unwrap_or_default()
+                    .replace('&', name),
                 home: home.into(),
                 shell: if shell.is_empty() { "/bin/sh" } else { shell }.into(),
             })
@@ -59,7 +63,11 @@ pub fn people(accounts: &[Account]) -> Vec<Person> {
         })
         .collect();
     people.sort_by_key(|p| {
-        let shown = if p.full_name.is_empty() { &p.name } else { &p.full_name };
+        let shown = if p.full_name.is_empty() {
+            &p.name
+        } else {
+            &p.full_name
+        };
         (shown.to_lowercase(), p.name.clone())
     });
     people
@@ -120,10 +128,16 @@ mod tests {
     /// LOGIN-002-a.
     #[test]
     fn login_002_a_people_are_listed() {
-        let names: Vec<String> = people(&accounts(PASSWD)).into_iter().map(|p| p.name).collect();
+        let names: Vec<String> = people(&accounts(PASSWD))
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
         assert_eq!(names, ["ann", "zoe"]);
         let ann = &accounts(PASSWD)[3];
-        assert_eq!((ann.full_name.as_str(), ann.shell.as_str()), ("ann Lee", "/bin/sh"));
+        assert_eq!(
+            (ann.full_name.as_str(), ann.shell.as_str()),
+            ("ann Lee", "/bin/sh")
+        );
     }
 
     #[test]

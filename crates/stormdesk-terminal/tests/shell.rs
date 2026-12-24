@@ -42,10 +42,16 @@ fn terminal(comp: &Headless) -> Option<WindowInfo> {
 fn wait_title(comp: &mut Headless, title: &str) {
     let ok = comp
         .run_until(LIMIT, |s| {
-            s.windows().iter().any(|w| w.title.as_deref() == Some(title))
+            s.windows()
+                .iter()
+                .any(|w| w.title.as_deref() == Some(title))
         })
         .unwrap();
-    assert!(ok, "the title becomes {title}: {:?}", comp.state().windows());
+    assert!(
+        ok,
+        "the title becomes {title}: {:?}",
+        comp.state().windows()
+    );
 }
 
 fn tap(comp: &mut Headless, key: u32) {
@@ -85,7 +91,8 @@ fn a_shell_in_a_window() {
     comp.state_mut().pointer_button(BTN_LEFT, true, 2);
     comp.state_mut().pointer_button(BTN_LEFT, false, 3);
     assert!(comp.run_until(LIMIT, |s| s.focused().is_some()).unwrap());
-    comp.run_until(Duration::from_millis(300), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(300), |_| false)
+        .unwrap();
     for key in [KEY_A, KEY_B, KEY_ENTER] {
         tap(&mut comp, key);
     }
@@ -103,7 +110,8 @@ fn a_shell_in_a_window() {
     assert!(rows2 > rows && cols2 > cols, "{rows2}x{cols2}");
 
     // Something is drawn: the text's red is on the window.
-    comp.run_until(Duration::from_millis(500), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(500), |_| false)
+        .unwrap();
     let shot = comp.state().screenshot();
     let reddish = shot
         .bytes

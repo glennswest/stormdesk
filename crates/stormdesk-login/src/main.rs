@@ -54,14 +54,17 @@ fn main() -> Result<()> {
     let mut short = 0;
     loop {
         let began = Instant::now();
-        let ended = greet(&mut login, &files, terminal).and_then(|who| {
-            who.map_or(Ok(()), |account| session(&account, &files, terminal))
-        });
+        let ended = greet(&mut login, &files, terminal)
+            .and_then(|who| who.map_or(Ok(()), |account| session(&account, &files, terminal)));
         if let Err(e) = ended {
             warn!("{e:#}");
         }
         // LOGIN-009.
-        short = if began.elapsed() < SHORT { short + 1 } else { 0 };
+        short = if began.elapsed() < SHORT {
+            short + 1
+        } else {
+            0
+        };
         std::thread::sleep(run::delay(short));
     }
 }

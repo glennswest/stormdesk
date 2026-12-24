@@ -10,7 +10,7 @@ use slint::{
     Color, ComponentHandle as _, Model as _, ModelRc, PlatformError, SharedString, VecModel,
 };
 use stormdesk_model::terminal::{
-    Cell, Colour, Key, Line, Mods, Point, Style, Terminal, encode_key, encode_text,
+    Colour, Key, Line, Mods, Point, Style, Terminal, encode_key, encode_text,
 };
 use tracing::warn;
 
@@ -170,7 +170,9 @@ fn special(text: &str) -> Option<Key> {
         (SlintKey::F11, Key::Function(11)),
         (SlintKey::F12, Key::Function(12)),
     ];
-    keys.into_iter().find(|(k, _)| is(k.clone())).map(|(_, k)| k)
+    keys.into_iter()
+        .find(|(k, _)| is(*k))
+        .map(|(_, k)| k)
 }
 
 /// Whether a key event is a modifier or another key that types nothing: Slint's own codes.
@@ -237,9 +239,7 @@ impl Inner {
         for row in 0..rows {
             let line = top + row;
             let at = (visible && focused && cursor.line == line).then_some(cursor.col);
-            let selected = |col| {
-                range.is_some_and(|(a, b)| (a..=b).contains(&Point { line, col }))
-            };
+            let selected = |col| range.is_some_and(|(a, b)| (a..=b).contains(&Point { line, col }));
             let new = self
                 .term
                 .line(line)
@@ -523,7 +523,7 @@ mod tests {
         let mut t = Terminal::new(12, 1);
         t.feed(input.as_bytes());
         t.line(0).cloned().unwrap_or(Line {
-            cells: Vec::<Cell>::new(),
+            cells: Vec::new(),
             wrapped: false,
         })
     }
@@ -535,7 +535,10 @@ mod tests {
             .iter()
             .map(|r| (r.text.as_str(), r.col, r.cells))
             .collect();
-        assert_eq!(texts, [("ab", 0, 2), ("cd", 2, 2), ("漢", 4, 2), ("e", 6, 1)]);
+        assert_eq!(
+            texts,
+            [("ab", 0, 2), ("cd", 2, 2), ("漢", 4, 2), ("e", 6, 1)]
+        );
         assert!(!r[0].filled);
         assert!(runs(&line(""), None, |_| false).is_empty());
     }

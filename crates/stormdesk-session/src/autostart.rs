@@ -43,9 +43,7 @@ fn command(entry: &str) -> Option<Vec<String>> {
             (group == "[Desktop Entry]" && k.trim_end() == key).then(|| v.trim_start().to_owned())
         })
     };
-    let named = |list: Option<String>| {
-        list.map(|l| l.split(';').any(|d| d == DESKTOP))
-    };
+    let named = |list: Option<String>| list.map(|l| l.split(';').any(|d| d == DESKTOP));
     if get("Hidden").as_deref() == Some("true")
         || named(get("OnlyShowIn")) == Some(false)
         || named(get("NotShowIn")) == Some(true)
@@ -102,15 +100,23 @@ mod tests {
     #[test]
     fn exec_words() {
         let words = |s| split(s).unwrap();
-        assert_eq!(words("prog -a  \"two words\" %U"), ["prog", "-a", "two words"]);
-        assert_eq!(words(r#"prog "a \"b\" \\c" 5%%"#), ["prog", r#"a "b" \c"#, "5%"]);
+        assert_eq!(
+            words("prog -a  \"two words\" %U"),
+            ["prog", "-a", "two words"]
+        );
+        assert_eq!(
+            words(r#"prog "a \"b\" \\c" 5%%"#),
+            ["prog", r#"a "b" \c"#, "5%"]
+        );
         assert_eq!(split("prog \"open"), None);
     }
 
     #[test]
     fn who_starts() {
         let entry = |extra: &str| {
-            command(&format!("[Desktop Entry]\nExec=prog\n{extra}\n[Desktop Action x]\nHidden=true\n"))
+            command(&format!(
+                "[Desktop Entry]\nExec=prog\n{extra}\n[Desktop Action x]\nHidden=true\n"
+            ))
         };
         assert!(entry("").is_some());
         assert!(entry("OnlyShowIn=other;stormdesk;").is_some());

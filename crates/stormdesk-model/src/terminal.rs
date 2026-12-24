@@ -425,27 +425,28 @@ impl Screen {
         if (cols, rows) == (self.cols, self.rows) {
             return;
         }
-        let fit = |lines: &mut Vec<Line>, cursor: &mut Cursor, mut gone: Option<&mut VecDeque<Line>>| {
-            // Blank rows below the cursor go first, then rows from the top.
-            while lines.len() > rows && lines.len() > cursor.row + 1 {
-                lines.pop();
-            }
-            while lines.len() > rows {
-                let top = lines.remove(0);
-                if let Some(back) = gone.as_deref_mut() {
-                    back.push_back(top);
+        let fit =
+            |lines: &mut Vec<Line>, cursor: &mut Cursor, mut gone: Option<&mut VecDeque<Line>>| {
+                // Blank rows below the cursor go first, then rows from the top.
+                while lines.len() > rows && lines.len() > cursor.row + 1 {
+                    lines.pop();
                 }
-                cursor.row = cursor.row.saturating_sub(1);
-            }
-            while lines.len() < rows {
-                lines.push(Line::blank(cols, Colour::Default));
-            }
-            for l in lines.iter_mut() {
-                l.resize(cols);
-            }
-            cursor.col = cursor.col.min(cols - 1);
-            cursor.pending_wrap = false;
-        };
+                while lines.len() > rows {
+                    let top = lines.remove(0);
+                    if let Some(back) = gone.as_deref_mut() {
+                        back.push_back(top);
+                    }
+                    cursor.row = cursor.row.saturating_sub(1);
+                }
+                while lines.len() < rows {
+                    lines.push(Line::blank(cols, Colour::Default));
+                }
+                for l in lines.iter_mut() {
+                    l.resize(cols);
+                }
+                cursor.col = cursor.col.min(cols - 1);
+                cursor.pending_wrap = false;
+            };
         let back = &mut self.scrollback;
         match &mut self.main {
             Some((lines, cursor)) => {
@@ -531,7 +532,11 @@ impl Screen {
             };
             row.saturating_add(n).min(end)
         } else {
-            let end = if row >= self.region.0 { self.region.0 } else { 0 };
+            let end = if row >= self.region.0 {
+                self.region.0
+            } else {
+                0
+            };
             row.saturating_sub(n).max(end)
         };
         self.cursor.pending_wrap = false;
@@ -757,7 +762,11 @@ impl Perform for Screen {
                 .map(|p| String::from_utf8_lossy(p))
                 .collect::<Vec<_>>()
                 .join(";");
-            let title: String = title.chars().filter(|c| !c.is_control()).take(256).collect();
+            let title: String = title
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(256)
+                .collect();
             self.title = (!title.is_empty()).then_some(title);
         }
     }
@@ -862,7 +871,9 @@ impl Perform for Screen {
             ([], 'h' | 'l') if nth(0) == 4 => self.modes.insert = action == 'h',
             ([b'?'], 'h' | 'l') => {
                 let modes: Vec<u16> = params.iter().map(|p| p[0]).collect();
-                modes.into_iter().for_each(|m| self.private_mode(m, action == 'h'));
+                modes
+                    .into_iter()
+                    .for_each(|m| self.private_mode(m, action == 'h'));
             }
             ([], 'm') => self.style(params),
             ([], 'n') => match nth(0) {
@@ -870,7 +881,8 @@ impl Perform for Screen {
                 6 => {
                     let top = if self.modes.origin { self.region.0 } else { 0 };
                     let (r, c) = (self.cursor.row - top + 1, self.cursor.col + 1);
-                    self.replies.extend_from_slice(format!("\x1b[{r};{c}R").as_bytes());
+                    self.replies
+                        .extend_from_slice(format!("\x1b[{r};{c}R").as_bytes());
                 }
                 _ => {}
             },
@@ -961,7 +973,11 @@ mod tests {
 
     #[test]
     fn term_003_colours_and_styles() {
-        let t = term(10, 1, "\x1b[1;38;5;196;48;2;1;2;3mX\x1b[0;91;4mY\x1b[m\x1b[38:2::9:8:7mZ");
+        let t = term(
+            10,
+            1,
+            "\x1b[1;38;5;196;48;2;1;2;3mX\x1b[0;91;4mY\x1b[m\x1b[38:2::9:8:7mZ",
+        );
         let x = cell(&t, 0, 0).style;
         assert!(x.bold);
         assert_eq!((x.fg, x.bg), (Colour::Indexed(196), Colour::Rgb(1, 2, 3)));
@@ -995,7 +1011,10 @@ mod tests {
         assert_eq!(screen(&t), ["a", "c", "X", "d"], "only the region scrolls");
         assert_eq!(t.history(), 0);
         let t = term(4, 3, "a\r\nb\r\nc\x1b[H\x1b[M");
-        assert_eq!((screen(&t), t.history()), (vec!["b".into(), "c".into(), String::new()], 0));
+        assert_eq!(
+            (screen(&t), t.history()),
+            (vec!["b".into(), "c".into(), String::new()], 0)
+        );
         assert_eq!(screen(&term(4, 3, "a\r\nb\x1b[H\x1bMz")), ["z", "a", "b"]);
         assert_eq!(screen(&term(20, 1, "a\tb"))[0], "a       b");
         assert_eq!(screen(&term(5, 1, "\x1b(0qx\x1b(Bq"))[0], "─│q");
@@ -1058,7 +1077,11 @@ mod tests {
     #[test]
     fn term_009_output_cannot_type() {
         // The title, the clipboard and the selection asked for; DECRQSS.
-        let mut t = term(8, 2, "\x1b]2;rm -rf\x07\x1b[21t\x1b]52;c;?\x07\x1bP$qm\x1b\\");
+        let mut t = term(
+            8,
+            2,
+            "\x1b]2;rm -rf\x07\x1b[21t\x1b]52;c;?\x07\x1bP$qm\x1b\\",
+        );
         assert!(t.take_replies().is_empty());
         t.feed(b"\x1b[?2004h");
         assert_eq!(
@@ -1099,15 +1122,27 @@ mod tests {
         let mut seed = 0x2545_f491_4f6c_dd1d_u64;
         let mut t = Terminal::new(7, 4);
         let pieces: [&[u8]; 14] = [
-            b"\x1b[", b"\x1b", b";", b"99999", b"0", b"3", b"r", b"L", b"P", b"@", b"?1049h",
-            b"?6h", "漢".as_bytes(), b"\n",
+            b"\x1b[",
+            b"\x1b",
+            b";",
+            b"99999",
+            b"0",
+            b"3",
+            b"r",
+            b"L",
+            b"P",
+            b"@",
+            b"?1049h",
+            b"?6h",
+            "漢".as_bytes(),
+            b"\n",
         ];
         for i in 0..60_000_u32 {
             seed ^= seed << 13;
             seed ^= seed >> 7;
             seed ^= seed << 17;
             let r = seed as usize;
-            if r % 3 == 0 {
+            if r.is_multiple_of(3) {
                 t.feed(&[(r >> 8) as u8]);
             } else {
                 t.feed(pieces[(r >> 8) % pieces.len()]);
@@ -1116,7 +1151,10 @@ mod tests {
                 t.resize((r >> 16) % 12, (r >> 24) % 9);
             }
             let (cols, rows) = t.size();
-            assert!(t.screen.lines.len() == rows && t.screen.lines.iter().all(|l| l.cells.len() == cols));
+            assert!(
+                t.screen.lines.len() == rows
+                    && t.screen.lines.iter().all(|l| l.cells.len() == cols)
+            );
             assert!(t.screen.cursor.row < rows && t.screen.cursor.col < cols);
         }
     }

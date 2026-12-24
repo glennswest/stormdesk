@@ -136,7 +136,11 @@ fn steps(args: Vec<OsString>) -> io::Result<std::convert::Infallible> {
     let [uid, gid, groups, home, program, rest @ ..] = &args[..] else {
         return Err(bad());
     };
-    let id = |s: &OsString| s.to_str().and_then(|s| s.parse::<u32>().ok()).ok_or_else(bad);
+    let id = |s: &OsString| {
+        s.to_str()
+            .and_then(|s| s.parse::<u32>().ok())
+            .ok_or_else(bad)
+    };
     let (uid, gid) = (id(uid)?, id(gid)?);
     let groups: Vec<Gid> = groups
         .to_str()
@@ -209,7 +213,13 @@ mod tests {
 
     #[test]
     fn login_007_environment() {
-        let env = environment(&ann(), Path::new("/run/user/1000"), Terminal(1), "user", None);
+        let env = environment(
+            &ann(),
+            Path::new("/run/user/1000"),
+            Terminal(1),
+            "user",
+            None,
+        );
         let get = |k| env.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
         assert_eq!(get("HOME"), Some("/home/ann".into()));
         assert_eq!(get("XDG_VTNR"), Some("1".into()));
@@ -227,8 +237,14 @@ mod tests {
     #[test]
     fn root_is_refused() {
         let run = |a: &[&str]| become_user(a.iter().map(OsString::from)).kind();
-        assert_eq!(run(&["0", "0", "0", "/", "true"]), io::ErrorKind::PermissionDenied);
-        assert_eq!(run(&["x", "0", "0", "/", "true"]), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            run(&["0", "0", "0", "/", "true"]),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            run(&["x", "0", "0", "/", "true"]),
+            io::ErrorKind::InvalidInput
+        );
         assert_eq!(run(&["1", "1", "1", "/"]), io::ErrorKind::InvalidInput);
     }
 

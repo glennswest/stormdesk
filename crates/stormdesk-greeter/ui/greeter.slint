@@ -205,8 +205,8 @@ export component GreeterWindow inherits Window {
                 overflow: elide;
             }
             if root.people.length > 0: Flickable {
-                height: min(self.viewport-height, 5 * (Tokens.space-6 + Tokens.space-4));
-                viewport-height: list.preferred-height;
+                height: min(self.content-height, 5 * (Tokens.space-6 + Tokens.space-4));
+                content-height: list.preferred-height;
                 list := VerticalLayout {
                     for person[i] in root.people: PersonRow {
                         person: person;
@@ -367,8 +367,8 @@ export component GreeterWindow inherits Window {
     if root.about-open: Rectangle {
         background: Tokens.surface-0;
         AboutView {
-            width: min(100%, Tokens.panel-height * 18);
-            height: 100% - Tokens.panel-height * 2;
+            width: min(parent.width, Tokens.panel-height * 18);
+            height: parent.height - Tokens.panel-height * 2;
             y: 0px;
             version: root.version;
             licences: root.licences;

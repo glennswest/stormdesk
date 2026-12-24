@@ -101,13 +101,14 @@ fn a_login() {
     assert!(matches!(wait(&mut comp, &rx), GreeterRequest::Hello { .. }));
     let full = comp
         .run_until(LIMIT, |s| {
-            s.windows()
-                .iter()
-                .any(|w| (w.geometry.x, w.geometry.y, w.geometry.w, w.geometry.h) == (0, 0, 1280, 800))
+            s.windows().iter().any(|w| {
+                (w.geometry.x, w.geometry.y, w.geometry.w, w.geometry.h) == (0, 0, 1280, 800)
+            })
         })
         .unwrap();
     assert!(full, "it fills the screen: {:?}", comp.state().windows());
-    comp.run_until(Duration::from_millis(500), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(500), |_| false)
+        .unwrap();
     shot(&comp, "greeter.ppm");
 
     // This test launched it, not the compositor, so it has no token: click for the keyboard, on
@@ -116,14 +117,16 @@ fn a_login() {
     comp.state_mut().pointer_button(BTN_LEFT, true, 2);
     comp.state_mut().pointer_button(BTN_LEFT, false, 3);
     assert!(comp.run_until(LIMIT, |s| s.focused().is_some()).unwrap());
-    comp.run_until(Duration::from_millis(200), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(200), |_| false)
+        .unwrap();
     let ab = GreeterRequest::Login {
         name: "ann".into(),
         password: "ab".into(),
     };
     type_password(&mut comp);
     assert!(wait(&mut comp, &rx) == ab, "the first try");
-    comp.run_until(Duration::from_millis(500), |_| false).unwrap();
+    comp.run_until(Duration::from_millis(500), |_| false)
+        .unwrap();
     shot(&comp, "greeter-refused.ppm");
     // The field is empty again and has the focus.
     type_password(&mut comp);

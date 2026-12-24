@@ -70,6 +70,9 @@ pub fn window_list_file() -> Option<PathBuf> {
     Some(stormdesk_proto::window_list::user_file(&config))
 }
 
+/// A panel and a button's place in it.
+type MenuPlace = (u32, (f32, f32, f32, f32));
+
 /// A menu a panel asks its host to show: which panel, the button's place in it (x, y, width,
 /// height, logical px) and the entries, top to bottom.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,7 +93,9 @@ enum Choice {
     /// One of stormdesk's own programs, with its arguments.
     Run(&'static str, &'static [&'static str]),
     /// SESS-004: ask the windows to close and log out, or without waiting for them.
-    LogOut { force: bool },
+    LogOut {
+        force: bool,
+    },
     /// SESS-004: stay after all.
     Stay,
 }
@@ -166,7 +171,7 @@ pub struct Shared {
     launches: RefCell<Vec<Launch>>,
     next_launch: Cell<u64>,
     /// The panel and place of the main menu when it was last open, for the logout menu.
-    menu_place: Cell<Option<(u32, (f32, f32, f32, f32))>>,
+    menu_place: Cell<Option<MenuPlace>>,
 }
 
 impl std::fmt::Debug for Shared {

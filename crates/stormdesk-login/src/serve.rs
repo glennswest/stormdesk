@@ -191,7 +191,8 @@ mod tests {
     const HASH: &str = "$6$saltstring$PVYFhgSwikjh/62IaEhZMC74zKR/yfdDq8qPS0qqDr7JYfIR1WhcejWDPRK6jjuXOXb6nhMb75pbL0COxWGEN0";
 
     fn files(name: &str) -> Files {
-        let dir = std::env::temp_dir().join(format!("stormdesk-login-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("stormdesk-login-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("passwd"),

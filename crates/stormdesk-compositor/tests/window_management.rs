@@ -1710,7 +1710,8 @@ fn sess_004_logging_out() {
     );
     assert!(!comp.state().logged_out());
     // Staying, then closing the last window, does not log out.
-    comp.state_mut().shell_request(&ShellToCompositor::CancelLogOut);
+    comp.state_mut()
+        .shell_request(&ShellToCompositor::CancelLogOut);
     b.finish();
     assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
     assert!(!comp.state().logged_out());
