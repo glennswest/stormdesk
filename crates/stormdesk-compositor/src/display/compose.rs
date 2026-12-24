@@ -273,12 +273,11 @@ impl Canvas {
         if let Some(area) = came_or_went {
             // One that is under way goes on from where it is.
             let area = self.fade.as_ref().map_or(area, |f| f.area.merge(area));
-            let mut from = Vec::with_capacity(pixels_in(&[area]) as usize);
-            for y in area.loc.y..area.loc.y + area.size.h {
-                let start = from.len();
-                from.resize(start + area.size.w as usize, Texel::default());
-                self.show_row(area.loc.x, y, &mut from[start..]);
-            }
+            let mut from = vec![Texel::default(); pixels_in(&[area]) as usize];
+            from.par_chunks_mut(area.size.w as usize)
+                .zip(area.loc.y..area.loc.y + area.size.h)
+                .with_min_len(BAND)
+                .for_each(|(row, y)| self.show_row(area.loc.x, y, row));
             self.fade = Some(Fade {
                 area,
                 from,
@@ -1415,7 +1414,8 @@ mod tests {
 
         // COMP-013: all of it fading, as a maximized window does, and then copied to a buffer.
         let whole = area(0, 0, w, h);
-        let mut memory = vec![0; (w * h * 4) as usize];
+        // Written once before, as a display's buffers are.
+        let mut memory = vec![1; (w * h * 4) as usize];
         let mut frame = |canvas: &mut Canvas, now| {
             let there = HashMap::from([(Animated::Window(1), whole)]);
             let start = Instant::now();
