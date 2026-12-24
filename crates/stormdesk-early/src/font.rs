@@ -61,7 +61,12 @@ mod tests {
 
     #[test]
     fn the_themes_font_first() {
-        let mut files = ["a/Aaa.ttf", "n/NotoSans-Italic[wght].ttf", "n/NotoSans[wght].ttf"].map(PathBuf::from);
+        let mut files = [
+            "a/Aaa.ttf",
+            "n/NotoSans-Italic[wght].ttf",
+            "n/NotoSans[wght].ttf",
+        ]
+        .map(PathBuf::from);
         files.sort_by_key(|p| rank(p));
         assert_eq!(files[0], Path::new("n/NotoSans[wght].ttf"));
         assert_eq!(files[1], Path::new("a/Aaa.ttf"));

@@ -44,7 +44,13 @@ fn main() -> Result<()> {
     asked.set_nonblocking(true)?;
     display::install(font::load()?)?;
     // The kernel's text stays off the display. A machine may have no terminals.
-    let terminal = openat(&dev, "tty1", OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC, Mode::empty()).ok();
+    let terminal = openat(
+        &dev,
+        "tty1",
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .ok();
     show(terminal.as_ref(), Shows::Graphics);
 
     let mut displays = Displays::new(dev, sys);
@@ -83,10 +89,15 @@ fn show(terminal: Option<&OwnedFd>, what: Shows) {
 
 /// Init's file, empty while there is none.
 fn status(run: &OwnedFd) -> String {
-    openat(run, stages::NAME, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
-        .map_err(std::io::Error::from)
-        .and_then(|fd| std::io::read_to_string(std::fs::File::from(fd)))
-        .unwrap_or_default()
+    openat(
+        run,
+        stages::NAME,
+        OFlags::RDONLY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(std::io::Error::from)
+    .and_then(|fd| std::io::read_to_string(std::fs::File::from(fd)))
+    .unwrap_or_default()
 }
 
 /// The program that wants the display, if there is one and it is root's.

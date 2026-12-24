@@ -130,12 +130,7 @@ fn wait_for_turn(login: &Login, tab: u8) {
 
 /// Greeter and session on `terminal`, one after the other, for ever. The first one keeps what the
 /// display shows until it has something itself, if `keep`.
-fn serve_terminal(
-    login: &Login,
-    files: &Files,
-    terminal: Terminal,
-    mut keep: bool,
-) -> Infallible {
+fn serve_terminal(login: &Login, files: &Files, terminal: Terminal, mut keep: bool) -> Infallible {
     let mut short = 0;
     loop {
         let began = Instant::now();
@@ -171,12 +166,7 @@ fn own(program: &str) -> OsString {
 
 /// Show the greeter, or what else the tab has, until somebody has logged in. `None` when it ended
 /// without that.
-fn greet(
-    login: &Login,
-    files: &Files,
-    terminal: Terminal,
-    keep: bool,
-) -> Result<Option<Account>> {
+fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result<Option<Account>> {
     let greeter = files
         .accounts()
         .into_iter()

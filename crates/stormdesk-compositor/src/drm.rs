@@ -24,7 +24,8 @@ use smithay::backend::session::{AsErrno, Session as _};
 use smithay::output::Mode as OutputMode;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{
-    Device as ControlDevice, Mode as KmsMode, ModeFlags, ModeTypeFlags, ResourceHandles, connector, crtc,
+    Device as ControlDevice, Mode as KmsMode, ModeFlags, ModeTypeFlags, ResourceHandles, connector,
+    crtc,
 };
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
@@ -479,7 +480,8 @@ impl Drm {
             ..failed("opening")(e)
         })?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-        let (drm, notifier) = DrmDevice::new(fd, self.keep.is_none()).map_err(failed("mode setting"))?;
+        let (drm, notifier) =
+            DrmDevice::new(fd, self.keep.is_none()).map_err(failed("mode setting"))?;
         let queue = Rc::clone(&self.events);
         let source = self
             .comp
@@ -952,7 +954,7 @@ fn connected(
 
 /// A monitor, what drives it, and the mode it starts in.
 #[derive(Debug, Clone, Copy)]
-pub struct Head {
+pub struct FirstMode {
     pub connector: connector::Handle,
     pub crtc: crtc::Handle,
     pub mode: KmsMode,
@@ -960,7 +962,7 @@ pub struct Head {
 
 /// The monitors of a display device nobody uses, each as this backend starts it: a program that
 /// shows something before does it the same way (BOOT-010).
-pub fn heads(device: &impl ControlDevice) -> std::io::Result<Vec<Head>> {
+pub fn heads(device: &impl ControlDevice) -> std::io::Result<Vec<FirstMode>> {
     let resources = device.resource_handles()?;
     let found: Vec<Connected> = resources
         .connectors()
@@ -969,7 +971,7 @@ pub fn heads(device: &impl ControlDevice) -> std::io::Result<Vec<Head>> {
         .collect();
     let free: Vec<_> = found.iter().map(|f| f.crtcs.clone()).collect();
     let heads = found.iter().zip(assign(&free)).filter_map(|(f, crtc)| {
-        Some(Head {
+        Some(FirstMode {
             connector: f.connector,
             crtc: crtc?,
             mode: *f.modes.first()?,

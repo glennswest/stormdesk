@@ -17,7 +17,7 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, WindowAdapter};
 use slint::{PhysicalSize, PlatformError};
-use stormdesk_compositor::drm::{Head, heads};
+use stormdesk_compositor::drm::{FirstMode, heads};
 use stormdesk_compositor::reexports::drm::Device as DrmDevice;
 use stormdesk_compositor::reexports::drm::buffer::{Buffer as _, DrmFourcc};
 use stormdesk_compositor::reexports::drm::control::dumbbuffer::DumbBuffer;
@@ -84,7 +84,7 @@ impl Picture {
         let (width, height) = (self.size.0 as usize, self.size.1 as usize);
         let mut rows = None;
         self.window.draw_if_needed(|renderer| {
-            let region = renderer.render(&mut self.pixels, width);
+            let region = renderer.render(self.pixels.as_mut_slice(), width);
             let top = usize::try_from(region.bounding_box_origin().y).unwrap_or(0);
             let end = top + region.bounding_box_size().height as usize;
             rows = Some(top.min(height)..end.min(height));
@@ -116,7 +116,7 @@ impl Device for Card {}
 
 /// A monitor of a display device.
 struct Monitor {
-    head: Head,
+    head: FirstMode,
     buffer: DumbBuffer,
     frame: framebuffer::Handle,
     picture: Picture,
@@ -124,7 +124,7 @@ struct Monitor {
 }
 
 impl Monitor {
-    fn new(card: &Card, head: Head) -> Result<Self> {
+    fn new(card: &Card, head: FirstMode) -> Result<Self> {
         let (w, h) = head.mode.size();
         let size = (u32::from(w), u32::from(h));
         let buffer = card.create_dumb_buffer(size, DrmFourcc::Xrgb8888, 32)?;
@@ -144,14 +144,20 @@ impl Monitor {
             let mut memory = card.map_dumb_buffer(&mut self.buffer)?;
             for y in rows.clone() {
                 let line = &mut memory[y * pitch..];
-                for (to, pixel) in line.as_chunks_mut::<4>().0.iter_mut().zip(self.picture.row(y)) {
+                for (to, pixel) in line
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(self.picture.row(y))
+                {
                     *to = pixel;
                 }
             }
             drop(memory);
             if self.lit {
                 let side = |v: usize| u16::try_from(v).unwrap_or(u16::MAX);
-                let clip = ClipRect::new(0, side(rows.start), self.head.mode.size().0, side(rows.end));
+                let clip =
+                    ClipRect::new(0, side(rows.start), self.head.mode.size().0, side(rows.end));
                 // Devices that show the buffer itself have nothing to be told.
                 let _ = card.dirty_framebuffer(self.frame, &[clip]);
             }
@@ -209,7 +215,7 @@ impl Firmware {
 
 fn rgb565([b, g, r, _]: [u8; 4]) -> [u8; 2] {
     let (r, g, b) = (u16::from(r >> 3), u16::from(g >> 2), u16::from(b >> 3));
-    (r << 11 | g << 5 | b).to_le_bytes()
+    ((r << 11) | (g << 5) | b).to_le_bytes()
 }
 
 /// The displays there are, looked for again and again: drivers come one after the other.
@@ -286,13 +292,24 @@ impl Displays {
     }
 
     fn open(&self, path: &str) -> rustix::io::Result<OwnedFd> {
-        openat(&self.dev, path, OFlags::RDWR | OFlags::CLOEXEC, Mode::empty())
+        openat(
+            &self.dev,
+            path,
+            OFlags::RDWR | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
     }
 
     fn open_firmware(&self) -> Option<Firmware> {
         let read = |name: &str| -> Option<String> {
             let path = format!("class/graphics/fb0/{name}");
-            let file = openat(&self.sys, path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).ok()?;
+            let file = openat(
+                &self.sys,
+                path,
+                OFlags::RDONLY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .ok()?;
             io::read_to_string(File::from(file)).ok()
         };
         let depth = match read("bits_per_pixel")?.trim() {
@@ -355,7 +372,8 @@ impl Displays {
             c.monitors.iter().all(|m| {
                 c.card
                     .get_crtc(m.head.crtc)
-                    .map_or(true, |crtc| crtc.framebuffer() != Some(m.frame))
+                    .ok()
+                    .is_none_or(|crtc| crtc.framebuffer() != Some(m.frame))
             })
         })
     }

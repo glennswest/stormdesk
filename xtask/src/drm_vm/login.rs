@@ -1,8 +1,8 @@
 //! LOGIN-009-a: from the greeter into a session and back, as a machine with `stormdesk-login`
 //! does it, without a login service or a message bus. The account is the guest's only.
 
-use std::cell::Cell;
 use super::*;
+use std::cell::Cell;
 
 /// The guest's own account, whose password is "storm".
 const UID: u32 = 2000;
