@@ -299,8 +299,10 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     })?;
     vm.keys(&["alt", "f1"])?;
     vm.wait_for_log("the seat is ours", 1)?;
+    // All of it, with nothing left of the other terminal, whose text is in the corner.
     vm.wait_for("the desktop again", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
+            && (0..s.height / 4).all(|y| (0..s.width / 4).all(|x| s.at(x, y) == EMPTY))
     })?;
     vm.click()?;
     vm.wait_for("a click after coming back", STEP, |s| {

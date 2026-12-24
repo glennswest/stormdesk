@@ -15,6 +15,9 @@
 - **build:** RPM packages `stormdesk`, `stormdesk-greeter` and `stormdesk-terminal`
   (`packaging/build-rpm.sh`; #80 publishes them).
 - **change:** the private protocol is version 3.
+- **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
+  display wherever nothing changed (COMP-021).
+- **fix:** programs started from the panel no longer write into a pipe nobody reads.
 
 ### 2026-12-23 (licence)
 - **fix:** after a window closed, a click did not reach the window under it until the pointer moved.

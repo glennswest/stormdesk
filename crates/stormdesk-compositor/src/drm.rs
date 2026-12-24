@@ -340,6 +340,9 @@ impl Drm {
                         if let Err(e) = head.kms.reset_state() {
                             warn!(output = head.monitor.connector, %e, "taking an output back");
                         }
+                        // The other terminal drew over the picture: all of it is new, not only
+                        // what changes from here on.
+                        head.kms.reset_buffer_ages();
                         head.in_flight = false;
                         head.next = now;
                     }
