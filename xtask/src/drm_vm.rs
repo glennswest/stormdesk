@@ -324,9 +324,10 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.point(60, h - 64, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
-        // It is larger than the test's window and covers its left edge.
-        let (x, y) = (w / 2 - 230, h / 2);
-        !s.bare(x, y) && s.at(x, y) != TYPED
+        // It is larger than the test's window and covers its left edge. The menu, which was there
+        // too, has closed.
+        let Rgb(r, g, b) = LIGHT.surface[0];
+        s.bare(100, h - 100) && s.at(w / 2 - 230, h / 2) == [r, g, b]
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of it", STEP, |_| true)?;
