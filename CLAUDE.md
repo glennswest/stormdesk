@@ -69,7 +69,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-16): #54 (session binary and file removed until #24), #55 (notifyd capabilities
   and expiry), #56 (shell follows settingsd; schema trimmed to applied keys), #57 (rejected user
   file moved aside), #58 (compositor socket, handshake, peer check; compositor launches the shell).
-- Ships as nothing yet: no package or image, and not a stormcentral image component.
+- Ships as three RPMs (`stormdesk`, `stormdesk-greeter`, `stormdesk-terminal`; #80, waiting for forge) and a
+  `desktop` image recipe (`docs/image.md`, not booted yet); no image is built from them yet.
 - Done (2026-12-16): #63 (panel on the left or right edge, vertical layout).
 - Done (2026-12-16): #10 (click-to-focus, raising, activation tokens), #11 (move, resize,
   maximize, minimize), with input fed through `State` until #6 brings real devices; #12

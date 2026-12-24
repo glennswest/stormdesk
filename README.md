@@ -9,23 +9,29 @@ A Rust-first, traditional-layout desktop environment for Linux.
 - **License:** MIT (see `LICENSE`; third-party licences enforced by `deny.toml`; Slint under its
   royalty-free licence, ADR-0002)
 
-Status: pre-alpha, version 0.1.0. It is not yet a desktop you can log into: the compositor runs on
-real monitors, headless or nested in another session, but there is no session manager, session file
-or logout yet (#24, #25; #54). The list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
+Status: pre-alpha, version 0.1.0. It is a desktop you can log into, in a QEMU guest (`cargo xtask
+drm-test`: boot screen, login, panel, menu, terminal, logout): the compositor runs on real monitors,
+headless or nested, `stormdesk-login` and the greeter start the session, `stormdesk-session` runs it
+and Log out ends it. No image carries it yet and the RPMs are not on forge yet (#80, #81, #82). The
+list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
 
 ## What works today
 
 | Crate | Today | Not built yet |
 |---|---|---|
 | `stormdesk-compositor` | On real monitors (`--backend drm`, ADR-0011: every connected monitor of the seat's display devices an output, plugged in and out while it runs; drawn on the CPU, only what changed; pointers, touchpads, keyboards and touch screens; the seat, devices, input, keymaps and drawing all in Rust, ADR-0012; Ctrl+Alt+F1 to F12 to other virtual terminals and back), headless, or nested in another Wayland session (`--backend nested`: each output a window there, drawn in software, the host's pointer, wheel and keys as input, ADR-0010): virtual outputs (`--size` takes several), each with its own mode, scale (fractional too), position, usable area and layer surfaces, added and removed while it runs and arranged from the user's saved arrangement, the administrator's default or side by side (COMP-002, COMP-015), read again when the files change; wlr-output-management for seeing and arranging the monitors; the pointer crosses shared edges; windows move between outputs and come back onto one when outputs change; shm buffers, xdg-shell, wlr-layer-shell, new windows placed by COMP-004, exclusive zones; title bars it draws for windows that leave their frame to it (xdg-decoration, COMP-003): the title, minimize, maximize or restore and close, from the theme's tokens, a drag on the title moving the window and a double-click maximizing it; click-to-focus and raise, xdg-activation tokens; move (Super+drag, a client's title-bar drag), resize (8 px border, Super+right-drag, a client's border), maximize (a client's request, Super+Up; Super+Down restores), minimize; clipboard and primary selection, input methods (text-input-v3, input-method-v2), fractional scales with viewports, touch, cursor shapes and image cursors, drag-and-drop between clients; screenshots of the output; headless, input comes from the embedding program (the tests); launches the shell and restarts it with backoff (`--shell`), and the input method likewise (`--input-method`, the only client offered input-method-v2); serves the private shell socket (handshake and peer check), sending the shell every window and the focused one as they change and carrying out its activate, minimize and close requests; an activation request without a good token marks its window urgent instead of focusing it; Super+Alt+P gives the panel the keyboard and gets it back to the window when the panel lets go; a client's `wl_shm_pool.resize` to 0 or less, or a subsurface placed relative to itself, is a protocol error for that client (Smithay 0.7.0 would panic, #59) | foreign-toplevel for other clients (#14), XWayland; the switcher's, workspaces' and snapping's requests on the private socket (#30, #31, #32) |
-| `stormdesk-shell` | A panel on every output, sized to it and drawn at its scale (fractional too), added and removed with the outputs, with a menu button, window list and HH:MM clock, which follows settingsd's theme, height, edge and window-list keys live. The window list shows the compositor's windows (from its private socket; sample ones with `--demo` and no compositor), one button per app named from its desktop entry, else its window's title; a click focuses, minimizes or lists the app's windows, a middle click starts a new instance, a right click opens a menu over the output (its windows, new window, pin or unpin, close), buttons drag to a new place; pins and order are kept in `window-list.toml`; urgent windows' buttons show the warning colour. With the keyboard (Super+Alt+P) the arrows move along the panel, Enter activates, the menu key opens a button's menu, Esc gives the keyboard back | application menu and Super opening it (#28), calendar (#17), tray (#18), icons on the buttons (#19) |
-| `stormdesk-settings` | A window with the page list and the schema's keys and defaults (the same on every page but Displays), read-only; the Displays page arranges the monitors by drag, with mode, refresh rate, scale and primary, applies with a 15 s revert, and saves the arrangement | reading and writing settings through settingsd (#42) |
+| `stormdesk-shell` | A panel on every output, sized to it and drawn at its scale (fractional too), added and removed with the outputs, with a menu button, window list and HH:MM clock, which follows settingsd's appearance, height, edge and window-list keys live. The menu button (or Super) opens the application menu: type to search, favourites, categories and apps, by pointer or keyboard, with the apps' icons, noticing installed and removed apps within 2 s; its footer has About (Slint's attribution and the licences) and Log out, which asks windows to close first and lists those that block it, and the terminal starts from it. Apps with `Terminal=true` start in `stormdesk-terminal` The window list shows the compositor's windows (from its private socket; sample ones with `--demo` and no compositor), one button per app named from its desktop entry, else its window's title; a click focuses, minimizes or lists the app's windows, a middle click starts a new instance, a right click opens a menu over the output (its windows, new window, pin or unpin, close), buttons drag to a new place; pins and order are kept in `window-list.toml`; urgent windows' buttons show the warning colour. With the keyboard (Super+Alt+P) the arrows move along the panel, Enter activates, the menu key opens a button's menu, Esc gives the keyboard back | desktop actions (#29), lock and shut down (#44), calendar (#17), tray (#18) |
+| `stormdesk-settings` | A window with the page list; the Appearance page (light or dark, reduce motion) and the Panel page (edge, height, window list) read and write settingsd and show only their own keys, the other pages show the schema's keys read-only; an About view with Slint's attribution and licences (SET-007); the Displays page arranges the monitors by drag, with mode, refresh rate, scale and primary, applies with a 15 s revert, and saves the arrangement | search and the remaining pages (#42) |
 | `stormdesk-settingsd` | D-Bus `Get`/`Set` and a `Changed` signal, schema validation, admin locks, atomic TOML writes; a user file it rejects is moved aside; the theme's colours for GTK (`gtk-3.0/gtk.css`, `gtk-4.0/gtk.css`) and Qt (`stormdesk/qt-colors.conf`) written at start and on each colour-scheme change, leaving files the user wrote alone; the settings portal backend (`color-scheme`, `accent-color`) | picking up edits to the files while it runs |
 | `stormdesk-notifyd` | Accepts, replaces and closes notifications, sanitizes body markup, expires them (5 s by default, never for critical) | popups, actions, icons, history (#35, #36) |
-| `stormdesk-model` | Window grouping and click policy, desktop-entry parsing, menu categories and search | desktop-entry lookup on disk, inotify refresh |
+| `stormdesk-model` | Window grouping and click policy, desktop-entry parsing and lookup, menu categories, search, hover and live entries | |
 | `stormdesk-proto` | Settings schema; shell and compositor message types, framing and socket path | |
 | `stormdesk-theme` | Design tokens (light and dark, eight accent presets or a custom accent fitted for contrast, elevation shadows; a WCAG 2.2 AA test over every pair), the generated Slint `Tokens` global and the token-drawn widgets every `.slint` file uses instead of the toolkit's (button, combo box), GTK and Qt colour exports; `assets/icons/stormdesk`: an original icon theme (58 SVG icons, inheriting `hicolor`) and cursor theme (every cursor-shape-v1 name at 24, 32 and 48 px, drawn by `cargo xtask cursors`) | an accent setting (the Appearance page) |
 | `stormdesk-platform` | Slint platform on the Rust Wayland client (no C), used by the settings app and the shell's window fallback: windows that ask the compositor for its title bar and draw their own frame and title where it draws none, pointer, touch, keyboard (kbvm), clipboard and primary selection, input methods, fractional scales, cursor shapes, image cursors and cursor themes (`XCURSOR_THEME`, `XCURSOR_SIZE`), drag-and-drop, screen readers (accesskit) | X11 |
+| `stormdesk-terminal` | A shell in a window: pseudo-terminal, scrollback, colours, selection, copy and paste, following the light and dark scheme (`specs/terminal.md`) | |
+| `stormdesk-greeter`, `stormdesk-login` | Boot to a user's session and back (`specs/login.md`, `specs/boot.md`, ADR-0013, ADR-0014): `stormdesk-login` (root) checks passwords in Rust against `/etc/shadow` (yescrypt, SHA-512, SHA-256), waits after wrong ones (5 in a row: 30 s, doubling up to 15 min), starts the session as the user with its runtime directory, and brings the greeter back when it ends; the greeter runs as its own user, shows the accounts, a keyboard layout choice, restart and shut down. `--tabs`: the boot screen with init's stages, the log, and four logins on virtual terminals 1 to 6, one session per user | the system log before login (#95) |
+| `stormdesk-early` | The boot screen from the initramfs on, handed to `stormdesk-login` without the display going dark (BOOT-009, ADR-0015) | proof in an image's initramfs |
+| `stormdesk-session` | Starts the desktop (settingsd, compositor, notifyd, autostart), as systemd user units where the user has a manager, otherwise itself, with the user's message bus or one it starts (`dbus-daemon`); ends it on Log out or SIGTERM (SESS-001 to SESS-004) | lock, idle, power (#44) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the
@@ -35,7 +41,15 @@ for what gets built), `docs/adr/` the decisions and `backlog/` the list the issu
 
 ## How it ships
 
-It does not ship yet: there is no package, image, install step or session file (#24).
+Three RPMs, made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
+`stormdesk` (compositor, shell, settings, settingsd, notifyd, session, the `stormdesk.desktop`
+session file, user units, icons; recommends `stormdesk-terminal` and `dbus-daemon`),
+`stormdesk-greeter` (`stormdesk-login`, the greeter, `stormdesk-early`, `stormdesk-login.service`,
+started with `graphical.target`) and `stormdesk-terminal`. `packaging/publish.sh` uploads them to
+stream `dev` of forge's `stormdesk` channel and `packaging/build-and-publish.sh` does both; they are
+not uploaded yet, forge not answering (#80). `packaging/prove_install.py` tests an installation.
+The `desktop` image of StormCOS Lite is described in [docs/image.md](docs/image.md); nobody has
+booted it yet (#81).
 
 ## Build
 
@@ -78,6 +92,10 @@ stormdesk-shell [--demo] [--dark] [--window | --about]
     # wlr-layer-shell, a regular window elsewhere or with --window; --dark holds until
     # settingsd's appearance.color-scheme arrives
 stormdesk-settings [--dark]
+stormdesk-session [--backend drm|nested|headless]   # the session file's Exec; default drm
+stormdesk-login [--vt N | --tabs]    # as root, from init; --vt N shows the desktop on terminal N (1)
+stormdesk-terminal [-e COMMAND [ARG…]]  # the user's shell by default
+stormdesk-early                      # no options; the boot screen before the root file system
 stormdesk-settingsd       # session bus
 stormdesk-notifyd         # session bus
 ```
@@ -102,7 +120,7 @@ arrangement applies when it names exactly the connected monitors. The file forma
 The compositor reads both again when they change; the settings app's Displays page writes the
 user's (`specs/settings.md`, SET-006).
 
-The schema holds only keys a component applies; the shell applies all four as they change:
+The schema holds only keys a component applies; the shell and compositor apply them as they change:
 
 | Key | Values | Default | Applied by |
 |---|---|---|---|
@@ -110,6 +128,7 @@ The schema holds only keys a component applies; the shell applies all four as th
 | `panel.height` | 24–64 | `40` | the panel's height (its width on a left or right edge) and exclusive zone |
 | `panel.edge` | `bottom`, `top`, `left`, `right` | `bottom` | the layer-shell panel's edge; left and right lay the panel out top to bottom |
 | `window-list.all-workspaces` | boolean | `false` | the window list |
+| `appearance.reduce-motion` | boolean | `false` | the compositor (windows and menus fade in and out in 150 ms unless set) |
 
 ## Interfaces
 
@@ -123,7 +142,8 @@ No network ports. On the session bus:
 
 The compositor serves a private Unix socket at `$XDG_RUNTIME_DIR/stormdesk/compositor.sock`
 (ADR-0006): length-prefixed postcard frames from `stormdesk-proto::ipc`, a `Hello`/`Welcome`
-version handshake, and only processes the compositor launched, as its own user, are let in.
+version handshake (protocol version 6), and only processes the compositor launched, as its own user, are let in.
+`stormdesk-login` serves the greeter on a socket under `/run/stormdesk-login/` and `stormdesk-early` hands the display over on an abstract socket (`stormdesk-proto::login`).
 
 ## Tests
 

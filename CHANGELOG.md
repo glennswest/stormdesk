@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-24 (documentation refresh)
+- **docs:** README brought up to the code since 2026-12-16: the application menu, Appearance and Panel pages,
+  `appearance.reduce-motion`, the terminal, login, greeter, early boot screen and session, the RPMs and
+  how they are published, the programs' options and the private sockets. CLAUDE.md no longer says nothing ships.
+
 ### 2026-12-23 (hardware layer in Rust)
 - **feat:** the DRM/KMS backend needs no C library (#83, ADR-0012). The seat is the virtual terminal
   itself, without libseat or logind; devices are found in `/sys` and through the kernel's messages,
