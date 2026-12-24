@@ -145,6 +145,12 @@ impl Abilities {
             if self.properties.has(PROP_BUTTONPAD) || finger {
                 return Some(Role::Touchpad);
             }
+            // A mouse's button on a surface nobody touches directly: a virtual machine's pointer,
+            // which may say it is "touched" as well.
+            let direct = self.properties.has(PROP_DIRECT) || self.slots().is_some();
+            if self.keys.has(BTN_LEFT) && !direct {
+                return Some(Role::AbsolutePointer);
+            }
             if self.keys.has(BTN_TOUCH) || (self.slots().is_some() && !self.keys.has(BTN_LEFT)) {
                 return Some(Role::Touchscreen);
             }
@@ -674,6 +680,11 @@ mod tests {
             ..mouse()
         };
         assert_eq!(role(tablet.clone()), Some(Role::AbsolutePointer));
+        let mut touched = tablet.clone();
+        touched.keys = [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_TOUCH]
+            .into_iter()
+            .collect();
+        assert_eq!(role(touched), Some(Role::AbsolutePointer));
         let mut pad = screen(5);
         pad.properties = [PROP_BUTTONPAD].into_iter().collect();
         pad.keys = [BTN_TOUCH, BTN_TOOL_FINGER, BTN_LEFT].into_iter().collect();
