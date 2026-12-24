@@ -6,12 +6,13 @@
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use nix::fcntl::OFlag;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Gid, Pid, Uid, chown, setgid, setgroups, setuid};
 
@@ -104,7 +105,13 @@ pub fn start(
     let path = terminal.path();
     // The user's programs may open the terminal they are on; nobody else's may.
     chown(&path, Some(Uid::from_raw(account.uid)), None)?;
-    let tty = File::options().read(true).write(true).open(&path)?;
+    // Not this process's own terminal: a daemon that init started leads a session without one, so
+    // opening it would make it so, and the program could not have it.
+    let tty = File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(OFlag::O_NOCTTY.bits())
+        .open(&path)?;
     Command::new(std::env::current_exe()?)
         .arg(BECOME)
         .args(arguments(account, groups, program))

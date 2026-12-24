@@ -34,6 +34,8 @@
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
+- **fix:** the greeter starts where init runs `stormdesk-login` as a service: the daemon no longer takes the
+  terminal for itself (LOGIN-009, #81).
 - **test:** `cargo xtask drm-test` also logs in through the greeter, uses the terminal and logs out (LOGIN-009-a, #81).
 - **feat:** windows and menus fade in and out in 150 ms, unless motion is reduced on the Appearance page
   (#34, COMP-013). The shell and the compositor speak protocol version 5.

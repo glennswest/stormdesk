@@ -61,7 +61,9 @@ pub(super) fn check(vm: &mut Vm) -> Result<()> {
     // Terminal is the first favourite.
     vm.point(80, h - 450, (w, h))?;
     vm.click()?;
-    vm.wait_for("the terminal", STEP, |s| s.at(w / 2, h / 2 + 100) == TERMINAL)?;
+    vm.wait_for("the terminal", STEP, |s| {
+        s.at(w / 2, h / 2 + 100) == TERMINAL
+    })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.type_line("uname -a | tee out")?;
     // The shell may take a moment to write it.
@@ -99,6 +101,9 @@ fn log_in(vm: &mut Vm, times: usize) -> Result<()> {
 fn picture(vm: &mut Vm, name: &str) -> Result<()> {
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture", STEP, |_| true)?;
-    std::fs::copy(&vm.picture, vm.picture.with_extension(format!("{name}.ppm")))?;
+    std::fs::copy(
+        &vm.picture,
+        vm.picture.with_extension(format!("{name}.ppm")),
+    )?;
     Ok(())
 }

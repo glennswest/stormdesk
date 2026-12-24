@@ -291,14 +291,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     let initrd = initramfs(&dir, &kernel_release, &fill)?;
     for (display, end) in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
-        let mut vm = Vm::start(
-            &dir,
-            display,
-            display,
-            "drm-test",
-            &kernel_release,
-            &initrd,
-        )?;
+        let mut vm = Vm::start(&dir, display, display, "drm-test", &kernel_release, &initrd)?;
         let checked = check(&mut vm, libraries, end);
         told(&vm, checked).with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
     }
