@@ -25,6 +25,7 @@ there, and `stormdesk-login` checks the answer and starts the session (#81, ADR-
 | LOGIN-009 | MUST | M1 | When the session ends, whatever the reason, the greeter is back. A greeter or session that ends at once is started again with a growing delay, up to 10 s. |
 | LOGIN-010 | MUST | M1 | The greeter has buttons to restart and to shut down, each asked about once more. |
 | LOGIN-011 | MUST | M1 | The greeter shows the keyboard layout in use, and lets another be chosen for the password. |
+| LOGIN-012 | MUST | M1 | A user who is logged in on one tab (BOOT-001) is not logged in on another: after the right password, the greeter says which tab the session is on. |
 
 ## Acceptance tests
 **LOGIN-002-a** — Given root, a daemon with `/sbin/nologin` and two users, then the two users are listed.
@@ -38,3 +39,5 @@ and after 30 s it is accepted.
 wrong password is refused; the right one leads to the desktop, where the terminal in the menu runs a command
 as that user and Settings switches light and dark; logging out leads back to the greeter, the runtime directory is gone, and the user can log in
 again. (`cargo xtask drm-test`)
+**LOGIN-012-a** — Given a user who is logged in, when the right password is given on another tab, then it is
+refused with the tab of the session; when that has ended, then it is accepted.

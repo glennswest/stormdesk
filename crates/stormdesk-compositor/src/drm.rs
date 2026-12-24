@@ -242,7 +242,9 @@ impl Drm {
                 changed = true;
             }
         }
+        // Only from the terminal that is shown: nothing in the background takes the display.
         if let Some(vt) = self.comp.state_mut().take_vt_request()
+            && self.active
             && let Err(e) = self.session.change_vt(vt)
         {
             warn!(vt, %e, "switching virtual terminal");

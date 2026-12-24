@@ -4,10 +4,11 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use stormdesk_greeter::link::{Compositor, Login};
+use stormdesk_greeter::boot::{show_boot, show_log};
+use stormdesk_greeter::link::{Compositor, Login, Terminals};
 use stormdesk_greeter::view::View;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
-use stormdesk_proto::login::LOGIN_SOCKET_ENV;
+use stormdesk_proto::login::{BOOT_TAB, LOG_TAB, LOGIN_SOCKET_ENV, TABS_ENV};
 use tracing::warn;
 use wayland_client::Connection;
 
@@ -34,6 +35,16 @@ fn main() -> Result<()> {
     let conn = Connection::connect_to_env().context("the greeter needs a Wayland compositor")?;
     let _quit = stormdesk_platform::install_activated(conn, APP_ID, token)?;
     let layout = std::env::var("XKB_DEFAULT_LAYOUT").unwrap_or_default();
-    View::new(login, &welcome, compositor, &layout)?.run()?;
-    Ok(())
+    let terminals = Terminals::new(compositor);
+    match tab() {
+        Some(BOOT_TAB) => show_boot(login, terminals),
+        Some(LOG_TAB) => show_log(login, terminals),
+        tab => Ok(View::new(login, &welcome, terminals, &layout, tab)?.run()?),
+    }
+}
+
+/// The tab this is on, where the display has any (BOOT-001).
+fn tab() -> Option<u8> {
+    std::env::var(TABS_ENV).ok().filter(|v| v == "1")?;
+    std::env::var("XDG_VTNR").ok()?.parse().ok()
 }

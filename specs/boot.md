@@ -1,0 +1,42 @@
+# Boot screen — Spec
+
+Prefix: BOOT · Phase: M1
+
+## Purpose
+From the moment the desktop's programs can run until somebody logs in, the display shows how far the
+machine is, in plain words, and not the text of a starting system (#82, ADR-0014). An administrator has
+the log one key away.
+
+## Standards
+- The boot stages that init writes to `/run/boot-status`: one line of JSON per stage, as rustysd's
+  `docs/protocols.md` describes.
+- The kernel's log records (`/dev/kmsg`, Linux `Documentation/ABI/testing/dev-kmsg`), and the journal's
+  JSON format.
+
+## Requirements
+| ID | Level | Phase | Requirement |
+|---|---|---|---|
+| BOOT-001 | MUST | M1 | `stormdesk-login --tabs` gives the display six tabs, each a virtual terminal: 1 the boot screen, 2 the log, 3 to 6 logins of their own. Ctrl+Alt+F1 to F6 go to them, and so does a click on the bar at the top of the boot screen, the log and each greeter. A session has the whole display, without the bar. |
+| BOOT-002 | MUST | M1 | The boot screen shows a mark, one progress bar and the stages that init reports, of *Hardware*, *Storage*, *Network*, *System services* and *Desktop*, in that order. Each is waiting, working, done or failed. *Desktop* is done when the first login is ready. A change shows within half a second. |
+| BOOT-003 | MUST | M1 | A stage that failed has init's sentence saying why, and there are buttons to the log and, once it is ready, to the login. |
+| BOOT-004 | MUST | M1 | When no stage has failed and the login is ready, the display goes from the boot screen to tab 3 by itself, once, unless the user has gone to another tab before. After a failure it stays until the user goes on or the failure is mended. |
+| BOOT-005 | MUST | M1 | The first login starts when no stage but *Desktop* is waiting or working, when its tab is shown, or after 60 s, whichever is first. The log and the other logins start when they are first shown. |
+| BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. |
+| BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
+
+## Acceptance tests
+**BOOT-001-a** — Given a machine that starts `stormdesk-login --tabs`, when a stage fails, then the boot
+screen shows it and stays; Ctrl+Alt+F2 leads to the log and a click on the first tab back; when the failure
+is mended, the login shows by itself; while one user is logged in, Ctrl+Alt+F4 leads to another greeter and
+Ctrl+Alt+F3 back to the session. (`cargo xtask drm-test`)
+**BOOT-002-a** — Given a status file with stages in another order, one unknown and one line that is not
+JSON, then the known stages show in their order.
+**BOOT-005-a** — Given stages that are done or failed, then the login starts; given one that is working,
+then not.
+**BOOT-006-a** — Given lines of several levels, when the log is limited to warnings and to a text, then only
+the lines that are both show; given it is scrolled up when a line comes, then the same lines still show.
+**BOOT-007-a** — Given a line with an escape sequence, then it has none when it is shown.
+
+## Out of scope
+- Showing anything before init can start programs that use the display.
+- The serial console, which keeps init's own text.

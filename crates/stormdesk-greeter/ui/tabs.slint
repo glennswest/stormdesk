@@ -1,0 +1,39 @@
+// The bar with the display's tabs (BOOT-001).
+
+import { Tokens } from "tokens.slint";
+
+export component TabBar inherits Rectangle {
+    // From 1.
+    in property <int> current;
+    callback chosen(int);
+
+    height: Tokens.panel-height;
+    background: Tokens.surface-1;
+    HorizontalLayout {
+        alignment: start;
+        for name[i] in ["Boot", "Log", "Login 1", "Login 2", "Login 3", "Login 4"]: Rectangle {
+            property <bool> current: root.current == i + 1;
+            width: Tokens.panel-height * 2.4;
+            background: touch.has-hover && !self.current ? Tokens.surface-2 : transparent;
+            accessible-role: tab;
+            accessible-label: name;
+            accessible-item-selected: self.current;
+            accessible-action-default => { root.chosen(i + 1); }
+            Text {
+                text: name;
+                color: parent.current ? Tokens.text-primary : Tokens.text-secondary;
+                font-size: Tokens.font-1;
+                font-family: Tokens.font-family;
+            }
+            if self.current: Rectangle {
+                y: parent.height - self.height;
+                height: 3px;
+                background: Tokens.accent;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.chosen(i + 1); }
+            }
+        }
+    }
+}

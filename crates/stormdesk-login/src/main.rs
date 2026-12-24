@@ -1,45 +1,60 @@
 //! `stormdesk-login`: the greeter, then the session of who logged in, and again (ADR-0013).
 #![forbid(unsafe_code)]
 
+use std::convert::Infallible;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use stormdesk_login::accounts::Account;
+use stormdesk_login::log::{self, Log};
 use stormdesk_login::run::{self, Terminal};
-use stormdesk_login::serve::{self, Files, Login, Outcome};
-use stormdesk_proto::login::LOGIN_SOCKET_ENV;
+use stormdesk_login::serve::{self, Boot, Files, Login, Outcome};
+use stormdesk_login::stages;
+use stormdesk_proto::login::{BOOT_TAB, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, TABS_ENV};
 use tracing::{info, warn};
 
 const USAGE: &str =
-    "stormdesk-login [--vt N]\n  --vt  the virtual terminal to show the desktop on (1)";
+    "stormdesk-login [--vt N | --tabs]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6";
 /// The user the greeter runs as.
 const GREETER_USER: &str = "stormdesk-greeter";
 /// Its user and group ID where no account has that name: from a range nobody hands out, so that
 /// an image needs no account for it.
 const GREETER_ID: u32 = 60999;
 const RUNTIME_BASE: &str = "/run/user";
-const SOCKET_DIR: &str = "/run/stormdesk-login";
+/// Of these, each terminal has a directory of its own.
+const SOCKET_BASE: &str = "/run/stormdesk-login";
+const GREETER_BASE: &str = "/run/stormdesk-greeter";
+/// BOOT-005: the first login waits for the boot no longer than this.
+const BOOT_WAIT: Duration = Duration::from_secs(60);
+/// Between looks at which tab is shown and how far the boot is.
+const LOOK: Duration = Duration::from_millis(200);
 /// A run shorter than this has failed.
 const SHORT: Duration = Duration::from_secs(3);
 
 fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let mut terminal = Terminal(1);
+    let mut terminal = None;
+    let mut tabs = false;
     while let Some(a) = args.next() {
         match a.to_str() {
             Some(run::BECOME) => bail!("starting the session: {}", run::become_user(args)),
             Some("--vt") => {
                 let n = args.next().and_then(|n| n.to_str()?.parse().ok());
-                terminal = Terminal(n.filter(|n| (1..=63).contains(n)).context(USAGE)?);
+                terminal = Some(n.filter(|n| (1..=63).contains(n)).context(USAGE)?);
             }
+            Some("--tabs") => tabs = true,
             Some("--help" | "-h") => {
                 println!("{USAGE}");
                 return Ok(());
             }
             _ => bail!("unknown argument {}\n{USAGE}", a.to_string_lossy()),
         }
+    }
+    if tabs && terminal.is_some() {
+        bail!("--tabs has terminals of its own\n{USAGE}");
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -51,14 +66,55 @@ fn main() -> Result<()> {
         bail!("stormdesk-login runs as root");
     }
     let files = Files("/etc".into());
-    let mut login = Login::new(files.clone());
+    if !tabs {
+        let login = Login::new(files.clone(), None);
+        match serve_terminal(&login, &files, Terminal(terminal.unwrap_or(1))) {}
+    }
+    let log = Arc::new(Log::default());
+    log::follow(&log).context("following the log")?;
+    let login = Login::new(files.clone(), Some(Boot::new(stages::FILE.into(), log)));
+    // BOOT-001: each tab on its own; none of them ends.
+    std::thread::scope(|scope| {
+        for tab in BOOT_TAB..=LAST_TAB {
+            let (login, files) = (&login, &files);
+            scope.spawn(move || {
+                wait_for_turn(login, tab);
+                serve_terminal(login, files, Terminal(tab))
+            });
+        }
+    });
+    Ok(())
+}
+
+/// BOOT-005: return when `tab` is to start.
+fn wait_for_turn(login: &Login, tab: u8) {
+    let end = Instant::now() + BOOT_WAIT;
+    let due = || match tab {
+        BOOT_TAB => true,
+        LOGIN_TAB => {
+            Instant::now() >= end || login.boot().is_none_or(|b| stages::settled(&b.stages()))
+        }
+        _ => false,
+    };
+    while !due() && run::shown() != Some(tab) {
+        std::thread::sleep(LOOK);
+    }
+}
+
+/// Greeter and session on `terminal`, one after the other, for ever.
+fn serve_terminal(login: &Login, files: &Files, terminal: Terminal) -> Infallible {
     let mut short = 0;
     loop {
         let began = Instant::now();
-        let ended = greet(&mut login, &files, terminal)
-            .and_then(|who| who.map_or(Ok(()), |account| session(&account, &files, terminal)));
+        let ended = greet(login, files, terminal).and_then(|who| {
+            who.map_or(Ok(()), |account| {
+                let ended = session(&account, files, terminal);
+                login.left(account.uid);
+                ended
+            })
+        });
         if let Err(e) = ended {
-            warn!("{e:#}");
+            warn!(terminal = terminal.0, "{e:#}");
         }
         // LOGIN-009.
         short = if began.elapsed() < SHORT {
@@ -80,8 +136,9 @@ fn own(program: &str) -> OsString {
         .into()
 }
 
-/// Show the greeter until somebody has logged in. `None` when it ended without that.
-fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<Account>> {
+/// Show the greeter, or what else the tab has, until somebody has logged in. `None` when it ended
+/// without that.
+fn greet(login: &Login, files: &Files, terminal: Terminal) -> Result<Option<Account>> {
     let greeter = files
         .accounts()
         .into_iter()
@@ -94,12 +151,21 @@ fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<
             home: "/".into(),
             shell: "/sbin/nologin".into(),
         });
-    let (listener, socket) = serve::listen(Path::new(SOCKET_DIR), greeter.uid, greeter.gid)
+    let own_dir = |base: &str| -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(base)?;
+        Ok(Path::new(base).join(terminal.0.to_string()))
+    };
+    let (listener, socket) = own_dir(SOCKET_BASE)
+        .and_then(|dir| serve::listen(&dir, greeter.uid, greeter.gid))
         .context("the greeter's socket")?;
-    let runtime = run::make_runtime_dir(Path::new(RUNTIME_BASE), greeter.uid, greeter.gid)
+    let runtime = own_dir(GREETER_BASE)
+        .and_then(|dir| run::make_runtime_dir(&dir, greeter.uid, greeter.gid))
         .context("the greeter's runtime directory")?;
     let mut env = run::environment(&greeter, &runtime, terminal, "greeter", lang());
     env.push((LOGIN_SOCKET_ENV, socket.into()));
+    if login.boot().is_some() {
+        env.push((TABS_ENV, "1".into()));
+    }
     env.extend(layout());
     let program = [
         own("stormdesk-compositor"),
@@ -116,7 +182,7 @@ fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<
             break None;
         }
         match serve::accept(&listener, greeter.uid) {
-            Ok(Some(mut stream)) => match login.converse(&mut stream) {
+            Ok(Some(mut stream)) => match login.converse(&mut stream, terminal.0) {
                 Ok(Outcome::LoggedIn(account)) => break Some(account),
                 Ok(Outcome::Gone) => {}
                 Err(e) => warn!(%e, "talking with the greeter"),

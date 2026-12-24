@@ -1,0 +1,127 @@
+// The log (specs/boot.md): the kernel's and the journal's, the newest at the bottom.
+
+import { Tokens } from "tokens.slint";
+import { ComboBox } from "widgets.slint";
+import { Field } from "field.slint";
+import { TabBar } from "tabs.slint";
+
+export struct LogRow {
+    time: string,
+    source: string,
+    text: string,
+    // 0 an error, 1 a warning, 2 anything else.
+    weight: int,
+}
+
+export component LogWindow inherits Window {
+    // What shows, already chosen: as many as there is room for.
+    in property <[LogRow]> rows;
+    // Lines below what shows; 0 at the newest.
+    in property <int> below;
+    in property <[string]> levels;
+    in-out property <int> level;
+    in-out property <string> search <=> search-field.text;
+    out property <int> room: max(1, floor(list.height / root.row-height));
+    property <length> row-height: Tokens.font-1 * 1.6;
+    callback changed-view();
+    // Lines up, or down where it is less than 0.
+    callback scroll(int);
+    callback to-end(bool);
+    callback switch-to(int);
+
+    title: "Log";
+    no-frame: true;
+    full-screen: true;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Tokens.surface-0;
+    default-font-family: Tokens.font-family;
+    init => { Tokens.dark = true; }
+    changed room => { root.changed-view(); }
+    changed search => { root.changed-view(); }
+
+    public function start() { search-field.take-focus(); }
+
+    // Keys that the search does not use come here.
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.PageUp { root.scroll(root.room - 1); return accept; }
+            if e.text == Key.PageDown { root.scroll(1 - root.room); return accept; }
+            if e.text == Key.UpArrow { root.scroll(1); return accept; }
+            if e.text == Key.DownArrow { root.scroll(-1); return accept; }
+            if e.text == Key.Home { root.to-end(false); return accept; }
+            if e.text == Key.End { root.to-end(true); return accept; }
+            reject
+        }
+        VerticalLayout {
+            TabBar {
+                current: 2;
+                chosen(tab) => { root.switch-to(tab); }
+            }
+            HorizontalLayout {
+                padding: Tokens.space-3;
+                spacing: Tokens.space-3;
+                search-field := Field {
+                    horizontal-stretch: 1;
+                    hint: "Find in the log";
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ComboBox {
+                        model: root.levels;
+                        current-index <=> root.level;
+                        selected => { root.changed-view(); }
+                    }
+                }
+                Text {
+                    width: Tokens.panel-height * 4;
+                    text: root.below > 0 ? root.below + " newer below" : "Newest";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-1;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                }
+            }
+            list := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                TouchArea {
+                    scroll-event(e) => {
+                        root.scroll(e.delta-y > 0 ? 3 : e.delta-y < 0 ? -3 : 0);
+                        accept
+                    }
+                }
+                for row[i] in root.rows: HorizontalLayout {
+                    x: 0px;
+                    y: i * root.row-height;
+                    width: list.width;
+                    height: root.row-height;
+                    padding-left: Tokens.space-3;
+                    padding-right: Tokens.space-3;
+                    spacing: Tokens.space-3;
+                    Text {
+                        width: Tokens.panel-height * 2;
+                        text: row.time;
+                        color: Tokens.text-secondary;
+                        font-size: Tokens.font-1;
+                        horizontal-alignment: right;
+                    }
+                    Text {
+                        width: Tokens.panel-height * 4;
+                        text: row.source;
+                        color: Tokens.text-secondary;
+                        font-size: Tokens.font-1;
+                        overflow: elide;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: row.text;
+                        color: row.weight == 0 ? Tokens.error : row.weight == 1 ? Tokens.warning : Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+    }
+}

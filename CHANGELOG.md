@@ -36,6 +36,9 @@
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
 - **fix:** the greeter starts where init runs `stormdesk-login` as a service: the daemon no longer takes the
   terminal for itself (LOGIN-009, #81).
+- **feat:** `stormdesk-login --tabs`: a graphical boot screen with init's stages, the log, and four logins on
+  virtual terminals 1 to 6 (#82, BOOT, ADR-0014). A user is logged in on one of them at a time (LOGIN-012).
+  Protocol version 6.
 - **fix:** the package recommends `dbus-daemon`, without which settings cannot be changed on a system with no
   service manager (SESS-002, #81).
 - **test:** `cargo xtask drm-test` also logs in through the greeter, uses the terminal and logs out (LOGIN-009-a, #81).

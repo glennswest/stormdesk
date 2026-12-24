@@ -8,7 +8,7 @@ use std::time::Duration;
 use slint::{ComponentHandle as _, ModelRc, PlatformError, Timer, TimerMode, VecModel};
 use stormdesk_proto::login::{GreeterRequest, LoginReply, Person};
 
-use crate::link::{Compositor, Login, Welcome};
+use crate::link::{Login, Terminals, Welcome};
 use crate::ui::{GreeterWindow, Licence, Someone};
 
 /// LOGIN-011: what the layout button steps through, after the machine's own.
@@ -72,7 +72,11 @@ fn answered(reply: LoginReply) {
     };
     match reply {
         // The daemon ends the greeter now and starts the session; until then it stays busy.
-        LoginReply::Accepted | LoginReply::Ending | LoginReply::Welcome { .. } => {}
+        LoginReply::Accepted
+        | LoginReply::Ending
+        | LoginReply::Welcome { .. }
+        | LoginReply::Stages { .. }
+        | LoginReply::Log { .. } => {}
         LoginReply::Refused { wait_seconds } => {
             w.set_busy(false);
             w.set_message(REFUSED.into());
@@ -91,11 +95,15 @@ impl View {
     pub fn new(
         login: Login,
         welcome: &Welcome,
-        compositor: Option<Compositor>,
+        terminals: Terminals,
         machine_layouts: &str,
+        tab: Option<u8>,
     ) -> anyhow::Result<Self> {
         let window = GreeterWindow::new()?;
         WINDOW.set(Some(window.as_weak()));
+        window.set_tab(tab.map_or(0, i32::from));
+        let to = terminals.clone();
+        window.on_switch_to(move |tab| to.go(tab));
         window.set_host(welcome.host.as_str().into());
         window.set_version(env!("CARGO_PKG_VERSION").into());
         let licences: Vec<Licence> = stormdesk_theme::third_party()
@@ -147,13 +155,10 @@ impl View {
         let layouts = layouts(machine_layouts);
         window.set_layout(layouts[0].to_uppercase().into());
         let (weak, at) = (window.as_weak(), Cell::new(0));
-        let compositor = RefCell::new(compositor);
         window.on_next_layout(move || {
             at.set((at.get() + 1) % layouts.len());
             let layout = &layouts[at.get()];
-            if let Some(c) = compositor.borrow_mut().as_mut() {
-                c.set_layout(layout);
-            }
+            terminals.with(|c| c.set_layout(layout));
             if let Some(w) = weak.upgrade() {
                 w.set_layout(layout.to_uppercase().into());
             }

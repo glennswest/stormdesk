@@ -1053,6 +1053,9 @@ impl State {
             }
             &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
             &ShellToCompositor::SetReduceMotion { on } => self.reduce_motion = on,
+            &ShellToCompositor::SwitchTerminal { terminal } => {
+                self.vt_request = Some(i32::from(terminal));
+            }
             _ => return false,
         }
         true

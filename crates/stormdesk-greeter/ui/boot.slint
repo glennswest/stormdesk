@@ -1,0 +1,160 @@
+// The boot screen (specs/boot.md): how far the machine is, in plain words.
+
+import { Tokens } from "tokens.slint";
+import { Button } from "widgets.slint";
+import { TabBar } from "tabs.slint";
+
+export struct StageRow {
+    name: string,
+    // 0 waiting, 1 working, 2 done, 3 failed.
+    progress: int,
+    reason: string,
+}
+
+component Mark inherits Rectangle {
+    in property <int> progress;
+    width: Tokens.space-5;
+    height: Tokens.space-5;
+    if root.progress == 0: Rectangle {
+        width: Tokens.space-2;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Tokens.text-secondary;
+    }
+    // Three dots, lit one after the other.
+    if root.progress == 1: Rectangle {
+        property <int> lit: floor(mod(animation-tick() / 1ms, 900) / 300);
+        for i in 3: Rectangle {
+            x: i * 9px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: parent.lit == i ? Tokens.accent : Tokens.surface-3;
+        }
+    }
+    if root.progress == 2: Path {
+        width: 16px;
+        height: 12px;
+        commands: "M 1 6 L 6 11 L 15 1";
+        stroke: Tokens.accent;
+        stroke-width: 2px;
+    }
+    if root.progress == 3: Path {
+        width: 14px;
+        height: 14px;
+        commands: "M 1 1 L 13 13 M 13 1 L 1 13";
+        stroke: Tokens.error;
+        stroke-width: 2px;
+    }
+}
+
+export component BootWindow inherits Window {
+    in property <[StageRow]> stages;
+    // 0 to 1.
+    in property <float> part;
+    in property <bool> failed;
+    in property <bool> login-ready;
+    callback switch-to(int);
+
+    title: "Starting";
+    no-frame: true;
+    full-screen: true;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: @linear-gradient(160deg, Tokens.surface-0 0%, Tokens.accent.darker(1.6) 60%, Tokens.surface-0 100%);
+    default-font-family: Tokens.font-family;
+    init => { Tokens.dark = true; }
+
+    VerticalLayout {
+        x: (root.width - self.width) / 2;
+        y: max(Tokens.panel-height * 2, (root.height - self.height) / 2);
+        width: min(root.width - 2 * Tokens.space-4, Tokens.panel-height * 11);
+        height: self.preferred-height;
+        spacing: Tokens.space-5;
+
+        // The mark: the hills of the desktop's background, and the name.
+        HorizontalLayout {
+            alignment: center;
+            spacing: Tokens.space-3;
+            Path {
+                width: 48px;
+                height: 40px;
+                viewbox-width: 48;
+                viewbox-height: 40;
+                commands: "M 2 14 C 12 2 22 2 46 14 M 2 25 C 14 13 26 15 46 25 M 2 36 C 16 26 30 27 46 36";
+                stroke: Tokens.accent;
+                stroke-width: 3px;
+            }
+            Text {
+                text: "stormdesk";
+                color: Tokens.text-primary;
+                font-size: Tokens.font-4 * 1.4;
+                font-weight: 300;
+                vertical-alignment: center;
+            }
+        }
+        // The progress bar.
+        VerticalLayout {
+            padding-top: Tokens.space-2;
+            padding-bottom: Tokens.space-2;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Tokens.surface-3;
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * clamp(root.part, 0, 1);
+                    border-radius: 3px;
+                    background: root.failed ? Tokens.warning : Tokens.accent;
+                    animate width { duration: Tokens.motion-3; easing: ease-out; }
+                }
+            }
+        }
+        for stage in root.stages: HorizontalLayout {
+            spacing: Tokens.space-3;
+            accessible-role: text;
+            accessible-label: stage.name + (stage.progress == 0 ? ": waiting" : stage.progress == 1 ? ": working"
+                : stage.progress == 2 ? ": done" : " failed: " + stage.reason);
+            VerticalLayout {
+                alignment: start;
+                Mark { progress: stage.progress; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Tokens.space-1;
+                Text {
+                    text: stage.name;
+                    color: stage.progress == 0 ? Tokens.text-secondary : Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                }
+                if stage.progress == 3: Text {
+                    text: stage.reason;
+                    color: Tokens.error;
+                    font-size: Tokens.font-1;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if root.failed: HorizontalLayout {
+            alignment: center;
+            spacing: Tokens.space-3;
+            Button {
+                text: "See the log";
+                clicked => { root.switch-to(2); }
+            }
+            if root.login-ready: Button {
+                text: "Log in";
+                primary: true;
+                clicked => { root.switch-to(3); }
+            }
+        }
+    }
+    TabBar {
+        y: 0px;
+        width: 100%;
+        current: 1;
+        chosen(tab) => { root.switch-to(tab); }
+    }
+}

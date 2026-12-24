@@ -6,6 +6,44 @@ use serde::{Deserialize, Serialize};
 /// The socket's path, in the greeter's environment.
 pub const LOGIN_SOCKET_ENV: &str = "STORMDESK_LOGIN_SOCKET";
 
+/// Set to `1` in the greeter's environment where the display has tabs (BOOT-001). Which one it is
+/// on is in `XDG_VTNR`.
+pub const TABS_ENV: &str = "STORMDESK_TABS";
+/// The tabs' virtual terminals; those after [`LOGIN_TAB`] up to [`LAST_TAB`] are logins too.
+pub const BOOT_TAB: u8 = 1;
+pub const LOG_TAB: u8 = 2;
+pub const LOGIN_TAB: u8 = 3;
+pub const LAST_TAB: u8 = 6;
+
+/// How far a stage of the boot is (BOOT-002).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Progress {
+    Waiting,
+    Working,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stage {
+    pub name: String,
+    pub progress: Progress,
+    /// Why it failed; empty otherwise.
+    pub reason: String,
+}
+
+/// A line of the log (BOOT-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    /// Milliseconds since the start of the machine.
+    pub time: u64,
+    /// syslog's severity: 0 is the worst, 7 is for debugging.
+    pub level: u8,
+    /// Who said it.
+    pub source: String,
+    pub text: String,
+}
+
 /// An account the greeter lists (LOGIN-002).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
@@ -20,6 +58,10 @@ pub enum GreeterRequest {
     Login { name: String, password: String },
     Restart,
     ShutDown,
+    /// How far the boot is.
+    Stages,
+    /// The log's lines from number `from` on.
+    Log { from: u64 },
 }
 
 // By hand, so that no log ever has a password in it.
@@ -30,6 +72,8 @@ impl std::fmt::Debug for GreeterRequest {
             Self::Login { name, .. } => write!(f, "Login({name:?})"),
             Self::Restart => f.write_str("Restart"),
             Self::ShutDown => f.write_str("ShutDown"),
+            Self::Stages => f.write_str("Stages"),
+            Self::Log { from } => write!(f, "Log({from})"),
         }
     }
 }
@@ -51,6 +95,16 @@ pub enum LoginReply {
     Ending,
     Failed {
         message: String,
+    },
+    Stages {
+        stages: Vec<Stage>,
+        /// The first login can be shown.
+        login_ready: bool,
+    },
+    /// Some of the lines asked for; the next has the number `next`.
+    Log {
+        lines: Vec<LogLine>,
+        next: u64,
     },
 }
 

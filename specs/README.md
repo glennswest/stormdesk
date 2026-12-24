@@ -18,6 +18,7 @@ tests and PRs can cite it, e.g. `PANEL-012`.
 | [window-list.md](window-list.md) | WLIST | M1 |
 | [session.md](session.md) | SESS | M1 |
 | [login.md](login.md) | LOGIN | M1 |
+| [boot.md](boot.md) | BOOT | M1 |
 | [terminal.md](terminal.md) | TERM | M1 |
 | [app-menu.md](app-menu.md) | MENU | M2 |
 | [window-switcher.md](window-switcher.md) | SWITCH | M2 |

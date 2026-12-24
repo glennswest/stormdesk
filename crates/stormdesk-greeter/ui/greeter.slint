@@ -4,53 +4,17 @@
 import { Tokens } from "tokens.slint";
 import { Button } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
+import { Field } from "field.slint";
+import { TabBar } from "tabs.slint";
+import { BootWindow, StageRow } from "boot.slint";
+import { LogWindow, LogRow } from "log.slint";
+export { BootWindow, StageRow, LogWindow, LogRow }
 
 export struct Someone {
     name: string,
     // The full name, else the name.
     shown: string,
     initial: string,
-}
-
-component Field inherits Rectangle {
-    in property <string> hint;
-    in property <bool> secret;
-    in property <bool> enabled: true;
-    in-out property <string> text <=> input.text;
-    callback accepted();
-    public function take-focus() { input.focus(); }
-
-    height: Tokens.panel-height;
-    border-radius: Tokens.radius-1;
-    background: Tokens.surface-0;
-    border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Tokens.focus-ring : Tokens.surface-3;
-    Text {
-        x: Tokens.space-3;
-        height: 100%;
-        visible: input.text == "";
-        text: root.hint;
-        color: Tokens.text-secondary;
-        font-size: Tokens.font-2;
-        font-family: Tokens.font-family;
-        vertical-alignment: center;
-    }
-    input := TextInput {
-        x: Tokens.space-3;
-        width: parent.width - 2 * Tokens.space-3;
-        height: 100%;
-        enabled: root.enabled;
-        input-type: root.secret ? InputType.password : InputType.text;
-        single-line: true;
-        color: Tokens.text-primary;
-        selection-background-color: Tokens.accent;
-        selection-foreground-color: Tokens.accent-text;
-        font-size: Tokens.font-2;
-        font-family: Tokens.font-family;
-        vertical-alignment: center;
-        accessible-label: root.hint;
-        accepted => { root.accepted(); }
-    }
 }
 
 component PersonRow inherits Rectangle {
@@ -126,12 +90,15 @@ export component GreeterWindow inherits Window {
     in-out property <bool> about-open;
     // "restart" or "shut-down" while the user is asked about it.
     in-out property <string> confirm;
+    // BOOT-001: the tab it is on, from 1; 0 where there are none.
+    in property <int> tab;
     property <bool> ready: !root.busy && root.wait == 0;
 
     callback login(string, string);
     callback next-layout();
     callback restart();
     callback shut-down();
+    callback switch-to(int);
 
     title: "Log in";
     no-frame: true;
@@ -315,6 +282,13 @@ export component GreeterWindow inherits Window {
             }
             reject
         }
+    }
+
+    if root.tab > 0: TabBar {
+        y: 0px;
+        width: 100%;
+        current: root.tab;
+        chosen(tab) => { root.switch-to(tab); }
     }
 
     // LOGIN-010: asked about once more.

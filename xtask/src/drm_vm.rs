@@ -74,7 +74,7 @@ exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 14] = [
+const ETC: [(&str, &str); 16] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
@@ -160,6 +160,27 @@ StandardError=journal+console
 ExecStart=/bin/bash @DIR@/login.sh
 ",
     ),
+    // The same with the boot screen, the log and four logins (BOOT-001-a).
+    (
+        "systemd/system/drm-test-tabs.target",
+        "[Unit]
+Requires=basic.target
+Wants=drm-test-devices.service drm-test-tabs.service drm-test-commands.service
+After=basic.target
+AllowIsolate=yes
+",
+    ),
+    (
+        "systemd/system/drm-test-tabs.service",
+        "[Unit]
+Requires=drm-test-devices.service
+After=drm-test-devices.service
+[Service]
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/bin/bash @DIR@/login.sh --tabs
+",
+    ),
     // The session's units, with this build's programs (see `run`).
     (
         "systemd/user/stormdesk-settingsd.service",
@@ -229,6 +250,13 @@ while read -r command; do
     end)
         # The session, by the 15 characters the kernel keeps of its name.
         pkill -TERM -x stormdesk-sessi ;;
+    network-*)
+        # What init says of the network.
+        stage() { echo \"{\\\"stage\\\":\\\"$1\\\",\\\"state\\\":\\\"$2\\\",\\\"reason\\\":\\\"$3\\\"}\"; }
+        { stage Hardware done; stage Storage done
+          stage Network ${command#network-} 'no DHCP answer on eth0'
+          stage 'System services' done; } > /run/boot-status.new
+        mv /run/boot-status.new /run/boot-status ;;
     read-out) echo \"written by $(stat -c %u /home/ann/out): $(cat /home/ann/out)\" ;;
     runtime) [ -e /run/user/2000 ] || echo \"runtime directory: gone\" ;;
     see-tty2)
@@ -297,20 +325,22 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     }
     // The daemon opens the devices with its own rights, as it ships (ADR-0012).
     if libraries == Libraries::Ours {
-        println!("==> drm-test, logging in");
         let programs = dir.join("programs");
         login::install(&bin, &programs)?;
-        let mut vm = Vm::start(
-            &dir,
-            "login",
-            "virtio-gpu-pci",
-            "drm-test-login",
-            &kernel_release,
-            &initrd,
-        )?;
-        let checked = login::check(&mut vm);
+        for (name, target, check) in login::CHECKS {
+            println!("==> drm-test, {name}");
+            let mut vm = Vm::start(
+                &dir,
+                name,
+                "virtio-gpu-pci",
+                target,
+                &kernel_release,
+                &initrd,
+            )?;
+            let checked = check(&mut vm);
+            told(&vm, checked).with_context(|| format!("the {name} check"))?;
+        }
         std::fs::remove_dir_all(&programs)?;
-        told(&vm, checked).context("logging in")?;
     }
     Ok(())
 }

@@ -35,6 +35,12 @@ impl Terminal {
     }
 }
 
+/// The virtual terminal on the display now.
+pub fn shown() -> Option<u8> {
+    let active = fs::read_to_string("/sys/class/tty/tty0/active").ok()?;
+    active.trim().strip_prefix("tty")?.parse().ok()
+}
+
 /// LOGIN-008: make `<base>/<uid>`, the user's own and closed to others. What an earlier session
 /// left there is removed first.
 pub fn make_runtime_dir(base: &Path, uid: u32, gid: u32) -> io::Result<PathBuf> {

@@ -81,6 +81,10 @@ pub enum ShellToCompositor {
     SetReduceMotion {
         on: bool,
     },
+    /// BOOT-001: go to this virtual terminal, if the compositor's own is shown.
+    SwitchTerminal {
+        terminal: u8,
+    },
 }
 
 /// A toplevel as the shell's window list sees it.

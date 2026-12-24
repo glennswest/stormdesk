@@ -8,6 +8,15 @@ const UID: u32 = 2000;
 const HASH: &str = "$6$stormdesktest$GkeTNCTvYkrWIOFE6pAJ3CIm0cGwgJjsxIopXzbuM0VyRyYfCqE1h4a2obco4KKBx81PYgbenPO6.kMFoyLm/.";
 const PASSWORD: &str = "storm";
 
+type Check = fn(&mut Vm) -> Result<()>;
+
+/// Each in a guest of its own, with the target it boots to.
+pub(super) const CHECKS: [(&str, &str, Check); 3] = [
+    ("login", "drm-test-login", check),
+    ("tabs", "drm-test-tabs", check_tabs),
+    ("good-boot", "drm-test-tabs", check_good_boot),
+];
+
 const PROGRAMS: [&str; 9] = [
     "stormdesk-compositor",
     "stormdesk-greeter",
@@ -41,7 +50,9 @@ mv -f /etc/passwd.new /etc/passwd
 (umask 077; echo 'ann:@HASH@:20000::::::' > /etc/shadow.new)
 mv -f /etc/shadow.new /etc/shadow
 chown 2000:2000 /home/ann
-exec /run/programs/stormdesk-login
+# As init does, before anything else.
+echo '{\"stage\":\"Network\",\"state\":\"working\"}' > /run/boot-status
+exec /run/programs/stormdesk-login \"$@\"
 ";
 
 /// Copy the programs in `bin` to `to`, for every user to run, as packages install them: the build
@@ -70,7 +81,7 @@ pub(super) fn script() -> String {
     LOGIN.replace("@HASH@", HASH)
 }
 
-pub(super) fn check(vm: &mut Vm) -> Result<()> {
+fn check(vm: &mut Vm) -> Result<()> {
     let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
     // Inside the card's left edge, where nothing is written.
     let greeter = |s: &Screen| is(s, s.width / 2 - 170, s.height / 2, DARK.surface[1]);
@@ -118,6 +129,67 @@ pub(super) fn check(vm: &mut Vm) -> Result<()> {
     std::thread::sleep(Duration::from_secs(1));
     log_in(vm, 2)?;
     println!("    greeter, refusal, login, terminal, settings, logout and login again: seen");
+    Ok(())
+}
+
+/// BOOT-001-a: the boot screen, the log and several logins.
+fn check_tabs(vm: &mut Vm) -> Result<()> {
+    let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
+    // The bar's tabs are 96 wide; the one shown has a line under it.
+    let on = |tab: usize| move |s: &Screen| is(s, 96 * tab - 48, 38, DARK.accent);
+    let error = |s: &Screen| {
+        (60..s.height).any(|y| (s.width / 4..s.width * 3 / 4).any(|x| is(s, x, y, DARK.error)))
+    };
+    let first = vm.wait_for("the boot screen", BOOT, on(1))?;
+    let size = (first.width, first.height);
+    ensure!(!error(&first), "the boot screen begins with a failure");
+    picture(vm, "boot")?;
+    vm.tell("network-failed")?;
+    vm.wait_for("the failure", STEP, |s| on(1)(s) && error(s))?;
+    picture(vm, "failed")?;
+
+    vm.keys(&["ctrl", "alt", "f2"])?;
+    vm.wait_for("the log", STEP, on(2))?;
+    picture(vm, "log")?;
+    // The first login is ready by now, and still the failure stays on the display.
+    vm.point(48, 20, size)?;
+    vm.click()?;
+    vm.wait_for("the boot screen again", STEP, |s| on(1)(s) && error(s))?;
+    std::thread::sleep(Duration::from_secs(2));
+    vm.wait_for("the failure still", STEP, |s| on(1)(s) && error(s))?;
+    vm.keys(&["ctrl", "alt", "f3"])?;
+    vm.wait_for("the login", STEP, on(3))?;
+    picture(vm, "tab3")?;
+    log_in(vm, 1)?;
+
+    // Another login beside the session, for another user.
+    vm.keys(&["ctrl", "alt", "f4"])?;
+    vm.wait_for("another login", STEP, on(4))?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.type_line(PASSWORD)?;
+    vm.wait_for("the refusal of a second session", STEP, |s| on(4)(s) && error(s))?;
+    picture(vm, "second")?;
+    vm.keys(&["ctrl", "alt", "f3"])?;
+    let Rgb(r, g, b) = LIGHT.surface[1];
+    let desktop = |s: &Screen| s.at(s.width / 2, s.height - 20) == [r, g, b] && s.bare(100, 100);
+    vm.wait_for("the session again", STEP, desktop)?;
+    log_out(vm, size)?;
+    vm.wait_for_log("the session ended", 1)?;
+    vm.wait_for("the login after the session", STEP, on(3))?;
+    println!("    boot screen, failure, log, four logins, a session beside them: seen");
+    Ok(())
+}
+
+/// BOOT-004: a boot without a failure leads to the login by itself.
+fn check_good_boot(vm: &mut Vm) -> Result<()> {
+    let Rgb(r, g, b) = DARK.accent;
+    let on = |tab: usize| move |s: &Screen| s.at(96 * tab - 48, 38) == [r, g, b];
+    vm.wait_for("the boot screen", BOOT, on(1))?;
+    vm.tell("network-done")?;
+    vm.wait_for("the login by itself", STEP, on(3))?;
+    std::thread::sleep(Duration::from_secs(1));
+    log_in(vm, 1)?;
+    println!("    a good boot leads to the login: seen");
     Ok(())
 }
 

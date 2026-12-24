@@ -17,6 +17,8 @@ tracing-subscriber.workspace = true
 nix = { version = "0.31", features = ["fs", "hostname", "process", "signal", "socket", "user"] }
 # The session's controlling terminal.
 rustix = { version = "1", features = ["process", "stdio"] }
+# The boot stages and the journal (BOOT).
+serde_json.workspace = true
 # LOGIN-003 (ADR-0013). Checking only: neither needs its random number source.
 sha-crypt = "0.6"
 yescrypt = { version = "0.1", default-features = false, features = ["password-hash"] }

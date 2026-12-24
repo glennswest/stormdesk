@@ -4473,6 +4473,7 @@ dependencies = [
  "anyhow",
  "nix",
  "rustix 1.1.6",
+ "serde_json",
  "sha-crypt",
  "stormdesk-proto",
  "tracing",

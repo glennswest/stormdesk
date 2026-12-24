@@ -1,8 +1,10 @@
 //! The greeter's two connections: to the login daemon, and to the compositor it is the shell of.
 
+use std::cell::RefCell;
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::mpsc;
 
 use anyhow::{Context as _, Result, bail};
@@ -102,6 +104,14 @@ impl Compositor {
         Ok((Self(stream), token))
     }
 
+    /// BOOT-001: show another tab.
+    fn switch_to(&mut self, terminal: u8) {
+        let request = ShellToCompositor::SwitchTerminal { terminal };
+        if let Err(e) = write_frame(&mut self.0, &request) {
+            warn!(%e, "going to another tab");
+        }
+    }
+
     /// LOGIN-011.
     pub fn set_layout(&mut self, layout: &str) {
         let request = ShellToCompositor::SetKeyboardLayout {
@@ -109,6 +119,30 @@ impl Compositor {
         };
         if let Err(e) = write_frame(&mut self.0, &request) {
             warn!(%e, "the keyboard layout");
+        }
+    }
+}
+
+/// The way to the compositor for all of a window's parts, where there is one.
+#[derive(Debug, Clone)]
+pub struct Terminals(Rc<RefCell<Option<Compositor>>>);
+
+impl Terminals {
+    pub fn new(compositor: Option<Compositor>) -> Self {
+        Self(Rc::new(RefCell::new(compositor)))
+    }
+
+    pub fn go(&self, tab: i32) {
+        self.with(|c| {
+            if let Ok(tab) = u8::try_from(tab) {
+                c.switch_to(tab);
+            }
+        });
+    }
+
+    pub fn with(&self, f: impl FnOnce(&mut Compositor)) {
+        if let Some(c) = self.0.borrow_mut().as_mut() {
+            f(c);
         }
     }
 }

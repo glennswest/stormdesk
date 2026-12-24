@@ -5,5 +5,7 @@
 pub mod accounts;
 pub mod auth;
 pub mod lockout;
+pub mod log;
 pub mod run;
 pub mod serve;
+pub mod stages;
