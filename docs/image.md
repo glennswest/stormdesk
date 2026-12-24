@@ -46,6 +46,12 @@ arch = "x86_64"
 - **Mounted:** `/dev`, `/dev/pts`, `/proc`, `/sys`, and a writable `/run` and `/tmp`.
 - **An account to log in with:** an ID from 1000 on, a shell, a home directory of its own and a password in
   `/etc/shadow` (yescrypt, SHA-512 or SHA-256).
+- **The boot screen from the initramfs on:** put its files into the initramfs's tree with
+  `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, its libraries and one font: about 25 MiB, less
+  when packed), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
+  once `/dev`, `/sys` and `/run` are mounted, and does not end it at `switch_root`; `/run` goes along. The
+  initramfs has the display's driver too, or the kernel has `simpledrm` or `efifb` built in. The kernel's
+  text stays off the display with `quiet` and a console on the serial port.
 - **Boot stages:** `/run/boot-status`, as Lite writes it (stormcos-lite#43). Without it the login just comes.
 
 ## Proof

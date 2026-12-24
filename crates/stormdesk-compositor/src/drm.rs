@@ -24,10 +24,11 @@ use smithay::backend::session::{AsErrno, Session as _};
 use smithay::output::Mode as OutputMode;
 use smithay::reexports::calloop::RegistrationToken;
 use smithay::reexports::drm::control::{
-    Device as _, Mode as KmsMode, ModeFlags, ModeTypeFlags, ResourceHandles, connector, crtc,
+    Device as ControlDevice, Mode as KmsMode, ModeFlags, ModeTypeFlags, ResourceHandles, connector, crtc,
 };
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
+use stormdesk_proto::login::KEEP_ENV;
 use tracing::{debug, info, warn};
 
 use crate::arrangement::{Monitor, MonitorMode};
@@ -41,6 +42,9 @@ use crate::policy::Rect;
 use crate::render::Artwork;
 use crate::seat::SeatEvent;
 use crate::state::{OutputInfo, State};
+
+/// How long an earlier picture may wait for the first window.
+const KEEP: Duration = Duration::from_secs(5);
 
 /// Errors starting or running the DRM/KMS backend.
 #[derive(Debug, thiserror::Error)]
@@ -120,6 +124,8 @@ pub struct Drm {
     /// The compositor was asked to end.
     ended: bool,
     start: Instant,
+    /// What the display shows already stays until there is a window, or until this time.
+    keep: Option<Instant>,
 }
 
 impl std::fmt::Debug for Drm {
@@ -182,7 +188,12 @@ impl Drm {
             started: false,
             ended: false,
             start: Instant::now(),
+            keep: std::env::var_os(KEEP_ENV).map(|_| Instant::now() + KEEP),
         };
+        if drm.keep.is_some() {
+            // The window that comes takes the place of what is there: it does not fade in.
+            drm.comp.state_mut().hold_still();
+        }
         if active {
             drm.look_for_devices();
             drm.check_displays()?;
@@ -468,7 +479,7 @@ impl Drm {
             ..failed("opening")(e)
         })?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-        let (drm, notifier) = DrmDevice::new(fd, true).map_err(failed("mode setting"))?;
+        let (drm, notifier) = DrmDevice::new(fd, self.keep.is_none()).map_err(failed("mode setting"))?;
         let queue = Rc::clone(&self.events);
         let source = self
             .comp
@@ -641,6 +652,11 @@ impl Drm {
         }
         let now = Instant::now();
         let state = self.comp.state();
+        // BOOT-010.
+        if self.keep.is_some_and(|end| now < end) && state.windows().is_empty() {
+            return;
+        }
+        self.keep = None;
         for card in &mut self.cards {
             for head in &mut card.heads {
                 if !head.stale || head.in_flight || now < head.next {
@@ -857,7 +873,7 @@ struct Connected {
 
 /// The monitor on `handle`; `None` where there is none for a desktop.
 fn connected(
-    drm: &DrmDevice,
+    drm: &impl ControlDevice,
     resources: &ResourceHandles,
     handle: connector::Handle,
 ) -> Option<Connected> {
@@ -931,8 +947,36 @@ fn connected(
     })
 }
 
+/// A monitor, what drives it, and the mode it starts in.
+#[derive(Debug, Clone, Copy)]
+pub struct Head {
+    pub connector: connector::Handle,
+    pub crtc: crtc::Handle,
+    pub mode: KmsMode,
+}
+
+/// The monitors of a display device nobody uses, each as this backend starts it: a program that
+/// shows something before does it the same way (BOOT-010).
+pub fn heads(device: &impl ControlDevice) -> std::io::Result<Vec<Head>> {
+    let resources = device.resource_handles()?;
+    let found: Vec<Connected> = resources
+        .connectors()
+        .iter()
+        .filter_map(|c| connected(device, &resources, *c))
+        .collect();
+    let free: Vec<_> = found.iter().map(|f| f.crtcs.clone()).collect();
+    let heads = found.iter().zip(assign(&free)).filter_map(|(f, crtc)| {
+        Some(Head {
+            connector: f.connector,
+            crtc: crtc?,
+            mode: *f.modes.first()?,
+        })
+    });
+    Ok(heads.collect())
+}
+
 /// The value of a connector's property.
-fn property(drm: &DrmDevice, connector: connector::Handle, name: &str) -> Option<u64> {
+fn property(drm: &impl ControlDevice, connector: connector::Handle, name: &str) -> Option<u64> {
     let set = drm.get_properties(connector).ok()?;
     set.iter().find_map(|(id, value)| {
         let info = drm.get_property(*id).ok()?;

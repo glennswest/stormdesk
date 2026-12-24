@@ -3,6 +3,9 @@
 
 use std::convert::Infallible;
 use std::ffi::OsString;
+use std::io::Read as _;
+use std::os::linux::net::SocketAddrExt as _;
+use std::os::unix::net::{SocketAddr, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,7 +16,9 @@ use stormdesk_login::log::{self, Log};
 use stormdesk_login::run::{self, Terminal};
 use stormdesk_login::serve::{self, Boot, Files, Login, Outcome};
 use stormdesk_login::stages;
-use stormdesk_proto::login::{BOOT_TAB, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, TABS_ENV};
+use stormdesk_proto::login::{
+    BOOT_TAB, EARLY_SOCKET, KEEP_ENV, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, TABS_ENV,
+};
 use tracing::{info, warn};
 
 const USAGE: &str = "stormdesk-login [--vt N | --tabs]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6";
@@ -67,7 +72,7 @@ fn main() -> Result<()> {
     let files = Files("/etc".into());
     if !tabs {
         let login = Login::new(files.clone(), None);
-        match serve_terminal(&login, &files, Terminal(terminal.unwrap_or(1))) {}
+        match serve_terminal(&login, &files, Terminal(terminal.unwrap_or(1)), false) {}
     }
     let log = Arc::new(Log::default());
     log::follow(&log).context("following the log")?;
@@ -76,17 +81,36 @@ fn main() -> Result<()> {
     let _held: Vec<std::fs::File> = (BOOT_TAB..=LAST_TAB)
         .filter_map(|tab| run::hold(Terminal(tab)).ok())
         .collect();
+    let taken = take_from_early();
     // BOOT-001: each tab on its own; none of them ends.
     std::thread::scope(|scope| {
         for tab in BOOT_TAB..=LAST_TAB {
             let (login, files) = (&login, &files);
             scope.spawn(move || {
                 wait_for_turn(login, tab);
-                serve_terminal(login, files, Terminal(tab))
+                serve_terminal(login, files, Terminal(tab), taken && tab == BOOT_TAB)
             });
         }
     });
     Ok(())
+}
+
+/// BOOT-010: get the display from the early boot screen. Whether there was one.
+fn take_from_early() -> bool {
+    let ask = || -> std::io::Result<()> {
+        let name = SocketAddr::from_abstract_name(EARLY_SOCKET)?;
+        let mut stream = UnixStream::connect_addr(&name)?;
+        stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+        stream.read_exact(&mut [0])
+    };
+    match ask() {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => false,
+        Err(e) => {
+            warn!(%e, "the early boot screen does not answer");
+            false
+        }
+    }
 }
 
 /// BOOT-005: return when `tab` is to start.
@@ -104,12 +128,18 @@ fn wait_for_turn(login: &Login, tab: u8) {
     }
 }
 
-/// Greeter and session on `terminal`, one after the other, for ever.
-fn serve_terminal(login: &Login, files: &Files, terminal: Terminal) -> Infallible {
+/// Greeter and session on `terminal`, one after the other, for ever. The first one keeps what the
+/// display shows until it has something itself, if `keep`.
+fn serve_terminal(
+    login: &Login,
+    files: &Files,
+    terminal: Terminal,
+    mut keep: bool,
+) -> Infallible {
     let mut short = 0;
     loop {
         let began = Instant::now();
-        let ended = greet(login, files, terminal).and_then(|who| {
+        let ended = greet(login, files, terminal, std::mem::take(&mut keep)).and_then(|who| {
             who.map_or(Ok(()), |account| {
                 let ended = session(&account, files, terminal);
                 login.left(account.uid);
@@ -141,7 +171,12 @@ fn own(program: &str) -> OsString {
 
 /// Show the greeter, or what else the tab has, until somebody has logged in. `None` when it ended
 /// without that.
-fn greet(login: &Login, files: &Files, terminal: Terminal) -> Result<Option<Account>> {
+fn greet(
+    login: &Login,
+    files: &Files,
+    terminal: Terminal,
+    keep: bool,
+) -> Result<Option<Account>> {
     let greeter = files
         .accounts()
         .into_iter()
@@ -168,6 +203,9 @@ fn greet(login: &Login, files: &Files, terminal: Terminal) -> Result<Option<Acco
     env.push((LOGIN_SOCKET_ENV, socket.into()));
     if login.boot().is_some() {
         env.push((TABS_ENV, "1".into()));
+    }
+    if keep {
+        env.push((KEEP_ENV, "1".into()));
     }
     env.extend(layout());
     let program = [

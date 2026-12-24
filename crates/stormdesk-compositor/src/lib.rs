@@ -15,6 +15,11 @@
 //! - [`slint_surface`]: the fallback path that draws shell surfaces inside the compositor (#4).
 //! - [`backend`]: FFI edges, the only place `unsafe` is allowed.
 
+/// The kernel's display interface, as this crate uses it.
+pub mod reexports {
+    pub use smithay::reexports::drm;
+}
+
 pub mod arrangement;
 pub mod backend;
 pub mod decoration;

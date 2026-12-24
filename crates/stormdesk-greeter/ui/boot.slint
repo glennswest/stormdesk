@@ -55,6 +55,8 @@ export component BootWindow inherits Window {
     in property <float> part;
     in property <bool> failed;
     in property <bool> login-ready;
+    // Nothing to go to yet (BOOT-009).
+    in property <bool> early;
     callback switch-to(int);
 
     title: "Starting";
@@ -137,7 +139,7 @@ export component BootWindow inherits Window {
                 }
             }
         }
-        if root.failed: HorizontalLayout {
+        if root.failed && !root.early: HorizontalLayout {
             alignment: center;
             spacing: Tokens.space-3;
             Button {
@@ -151,7 +153,7 @@ export component BootWindow inherits Window {
             }
         }
     }
-    TabBar {
+    if !root.early: TabBar {
         y: 0px;
         width: 100%;
         current: 1;

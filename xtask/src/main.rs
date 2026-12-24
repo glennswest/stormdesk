@@ -418,6 +418,8 @@ fn drm_test() -> Result<()> {
             "-p",
             "stormdesk-greeter",
             "-p",
+            "stormdesk-early",
+            "-p",
             "stormdesk-terminal",
             "--bins",
             "--examples",

@@ -1,0 +1,27 @@
+[package]
+name = "stormdesk-early"
+description = "stormdesk's boot screen before there is a login daemon, from the initramfs on"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The window, the stages and what display devices there are are those of the programs that follow
+# (ADR-0015).
+stormdesk-compositor.workspace = true
+stormdesk-greeter.workspace = true
+stormdesk-login.workspace = true
+stormdesk-proto.workspace = true
+slint.workspace = true
+# Its one font is given to Slint from memory, for which `slint` has no function. The version is the
+# one `slint` pins, as in stormdesk-platform.
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["std"] }
+fontique = { version = "0.12", default-features = false, features = ["std"] }
+anyhow.workspace = true
+rustix = { version = "1", features = ["fs", "net"] }
+
+[lints]
+workspace = true

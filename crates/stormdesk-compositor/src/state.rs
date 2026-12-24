@@ -627,6 +627,8 @@ pub struct State {
     dark: bool,
     /// COMP-013: nothing fades.
     reduce_motion: bool,
+    /// Nothing fades, whatever the shell says.
+    still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
     /// other token marks its window urgent instead (WLIST-006).
     good_tokens: HashSet<XdgActivationToken>,
@@ -759,6 +761,7 @@ impl State {
             painter: RefCell::new(None),
             dark: false,
             reduce_motion: false,
+            still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
             super_alone: false,
@@ -3202,10 +3205,15 @@ impl State {
         items
     }
 
+    /// Have nothing fade from now on.
+    pub fn hold_still(&mut self) {
+        self.still = true;
+    }
+
     /// Whether what comes and goes fades (COMP-013). A window that is being moved does not: it may
     /// be coming to another output.
     pub fn motion(&self) -> bool {
-        !self.reduce_motion && self.grab.is_none()
+        !self.still && !self.reduce_motion && self.grab.is_none()
     }
 
     /// The windows and menus on the output called `name`, from its top left.

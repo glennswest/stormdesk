@@ -128,7 +128,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
   The `desktop` image needs `dbus-daemon` for its settings.
 - In progress: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
-  tested in QEMU (f104bea). Left: starting it from the initramfs (the image's part), the proof on a pve VM.
+  tested in QEMU (f104bea). `stormdesk-early` (ADR-0015) shows it from the initramfs on: written, to be built.
+  Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
 - #80 is parked: stormcentral looks for forge's channel (stormstar#19) and hands it back when it answers.
 - Waiting for forge1, which is off for the night of 2026-12-23: #80. The scripts are done; when forge
   is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (RPMs of f104bea; older ones do not

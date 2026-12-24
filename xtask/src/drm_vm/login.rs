@@ -1,6 +1,7 @@
 //! LOGIN-009-a: from the greeter into a session and back, as a machine with `stormdesk-login`
 //! does it, without a login service or a message bus. The account is the guest's only.
 
+use std::cell::Cell;
 use super::*;
 
 /// The guest's own account, whose password is "storm".
@@ -11,10 +12,11 @@ const PASSWORD: &str = "storm";
 type Check = fn(&mut Vm) -> Result<()>;
 
 /// Each in a guest of its own, with the target it boots to.
-pub(super) const CHECKS: [(&str, &str, Check); 3] = [
+pub(super) const CHECKS: [(&str, &str, Check); 4] = [
     ("login", "drm-test-login", check),
     ("tabs", "drm-test-tabs", check_tabs),
     ("good-boot", "drm-test-tabs", check_good_boot),
+    ("early", "drm-test-early", check_early),
 ];
 
 const PROGRAMS: [&str; 9] = [
@@ -52,6 +54,11 @@ mv -f /etc/shadow.new /etc/shadow
 chown 2000:2000 /home/ann
 # As init does, before anything else.
 echo '{\"stage\":\"Network\",\"state\":\"working\"}' > /run/boot-status
+if grep -q drm-test-early /proc/cmdline; then
+  # The early boot screen still shows what init reports, on the new root directory.
+  echo '{\"stage\":\"Network\",\"state\":\"failed\",\"reason\":\"no DHCP answer on eth0\"}' > /run/boot-status
+  sleep 5
+fi
 exec /run/programs/stormdesk-login \"$@\"
 ";
 
@@ -179,6 +186,47 @@ fn check_tabs(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log("the session ended", 1)?;
     vm.wait_for("the login after the session", STEP, on(3))?;
     println!("    boot screen, failure, log, four logins, a session beside them: seen");
+    Ok(())
+}
+
+/// BOOT-009-a, BOOT-010-a: the boot screen from the initramfs on, and what follows takes its place.
+fn check_early(vm: &mut Vm) -> Result<()> {
+    let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
+    let bar = |s: &Screen| is(s, 48, 38, DARK.accent);
+    // The mark, the progress bar and the ticks are in the middle.
+    let middle = |s: &Screen, colour: Rgb| {
+        (60..s.height).any(|y| (s.width / 4..s.width * 3 / 4).any(|x| is(s, x, y, colour)))
+    };
+    vm.wait_for("the early boot screen", BOOT, |s| {
+        !bar(s) && middle(s, DARK.accent)
+    })?;
+    ensure!(
+        !vm.log().contains("systemd["),
+        "the first picture came after the initramfs"
+    );
+    picture(vm, "first")?;
+    vm.wait_for("a failure on the early boot screen", BOOT, |s| {
+        !bar(s) && middle(s, DARK.error)
+    })?;
+    picture(vm, "failed")?;
+    // As often as pictures can be taken, there is a boot screen on the display.
+    let (looks, dark) = (Cell::new(0), Cell::new(0));
+    vm.wait_for("the boot screen with its tabs", STEP, |s| {
+        looks.set(looks.get() + 1);
+        if !(middle(s, DARK.accent) && middle(s, DARK.error)) {
+            dark.set(dark.get() + 1);
+        }
+        bar(s)
+    })?;
+    let (looks, dark) = (looks.get(), dark.get());
+    picture(vm, "after")?;
+    ensure!(
+        dark == 0,
+        "{dark} of {looks} pictures had no boot screen on them"
+    );
+    vm.tell("network-done")?;
+    vm.wait_for("the login by itself", STEP, |s| is(s, 240, 38, DARK.accent))?;
+    println!("    boot screen from the initramfs on, {looks} pictures until the next: seen");
     Ok(())
 }
 

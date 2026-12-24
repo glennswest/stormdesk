@@ -4441,6 +4441,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "stormdesk-early"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fontique",
+ "i-slint-core",
+ "rustix 1.1.6",
+ "slint",
+ "stormdesk-compositor",
+ "stormdesk-greeter",
+ "stormdesk-login",
+ "stormdesk-proto",
+]
+
+[[package]]
 name = "stormdesk-ext-host"
 version = "0.1.0"
 dependencies = [

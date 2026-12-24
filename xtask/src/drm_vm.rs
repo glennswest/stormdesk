@@ -56,6 +56,8 @@ const STEP: Duration = Duration::from_secs(20);
 
 /// What the root file system needs before udev can load the rest.
 const EARLY_MODULES: [&str; 4] = ["virtio_pci", "9pnet_virtio", "9p", "overlay"];
+/// What the early boot screen needs beside those.
+const DISPLAY_MODULES: [&str; 1] = ["virtio_gpu"];
 
 const INIT: &str = "#!/bin/busybox sh
 /bin/busybox mkdir -p /proc /sys /dev /root
@@ -63,6 +65,18 @@ const INIT: &str = "#!/bin/busybox sh
 /bin/busybox mount -t sysfs sys /sys
 /bin/busybox mount -t devtmpfs dev /dev
 while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/order
+early=
+case $(/bin/busybox cat /proc/cmdline) in *drm-test-early*) early=1 ;; esac
+if [ $early ]; then
+  # The boot screen from here on (BOOT-009), with the stages as an init reports them.
+  while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/display
+  /bin/busybox mkdir -p /run
+  /bin/busybox mount -t tmpfs run /run
+  echo '{\"stage\":\"Hardware\",\"state\":\"done\"}
+{\"stage\":\"Storage\",\"state\":\"working\"}' > /run/boot-status
+  /usr/bin/stormdesk-early &
+  /bin/busybox sleep 4
+fi
 /bin/busybox mkdir -p /host /rw
 /bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /host
 /bin/busybox mount -t tmpfs tmpfs /rw
@@ -70,11 +84,12 @@ while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/order
 /bin/busybox mount -t overlay -o lowerdir=/host,upperdir=/rw/upper,workdir=/rw/work root /root
 /bin/busybox cp -r /etc /root/
 for d in proc sys dev; do /bin/busybox mount --move /$d /root/$d; done
+if [ $early ]; then /bin/busybox mount --move /run /root/run; fi
 exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 16] = [
+const ETC: [(&str, &str); 17] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
@@ -163,6 +178,15 @@ ExecStart=/bin/bash @DIR@/login.sh
     // The same with the boot screen, the log and four logins (BOOT-001-a).
     (
         "systemd/system/drm-test-tabs.target",
+        "[Unit]
+Requires=basic.target
+Wants=drm-test-devices.service drm-test-tabs.service drm-test-commands.service
+After=basic.target
+AllowIsolate=yes
+",
+    ),
+    (
+        "systemd/system/drm-test-early.target",
         "[Unit]
 Requires=basic.target
 Wants=drm-test-devices.service drm-test-tabs.service drm-test-commands.service
@@ -316,7 +340,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
     std::fs::write(dir.join("login.sh"), fill(&login::script()))?;
-    let initrd = initramfs(&dir, &kernel_release, &fill)?;
+    let initrd = initramfs(root, &bin, &dir, &kernel_release, &fill)?;
     for (display, end) in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
         let mut vm = Vm::start(&dir, display, display, "drm-test", &kernel_release, &initrd)?;
@@ -865,8 +889,43 @@ fn output(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Have the package's own script put the early boot screen into `tree`, from a root directory made
+/// of this machine's libraries and fonts and this build's program.
+fn early_files(root: &Path, bin: &Path, dir: &Path, tree: &Path) -> Result<()> {
+    let packages = dir.join("packages");
+    let _ = std::fs::remove_dir_all(&packages);
+    std::fs::create_dir_all(packages.join("usr/bin"))?;
+    std::fs::create_dir_all(packages.join("usr/share"))?;
+    for (link, to) in [
+        ("lib64", "/usr/lib64"),
+        ("usr/lib64", "/usr/lib64"),
+        ("usr/share/fonts", "/usr/share/fonts"),
+    ] {
+        std::os::unix::fs::symlink(to, packages.join(link))?;
+    }
+    // Without what is for debuggers: it all has to fit into the guest's memory.
+    output(
+        Command::new("strip")
+            .arg("-o")
+            .arg(packages.join("usr/bin/stormdesk-early"))
+            .arg(bin.join("stormdesk-early")),
+    )?;
+    output(
+        Command::new(root.join("packaging/early-files.sh"))
+            .arg(&packages)
+            .arg(tree),
+    )?;
+    Ok(())
+}
+
 /// The first files the guest has: busybox and what mounts the root file system.
-fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Result<PathBuf> {
+fn initramfs(
+    root: &Path,
+    bin: &Path,
+    dir: &Path,
+    release: &str,
+    fill: &impl Fn(&str) -> String,
+) -> Result<PathBuf> {
     let tree = dir.join("initramfs");
     let _ = std::fs::remove_dir_all(&tree);
     std::fs::create_dir_all(tree.join("bin"))?;
@@ -893,8 +952,11 @@ fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Resul
             .arg(tree.join("etc")),
     )?;
 
+    early_files(root, bin, dir, &tree)?;
+
     let mut order: Vec<String> = Vec::new();
-    for module in EARLY_MODULES {
+    let mut before = 0;
+    for module in EARLY_MODULES.into_iter().chain(DISPLAY_MODULES) {
         let needs = output(Command::new("modprobe").args(["-S", release, "-D", module]))?;
         // "insmod PATH", or "builtin NAME" for what the kernel has.
         for path in needs.lines().filter_map(|l| l.strip_prefix("insmod ")) {
@@ -931,10 +993,15 @@ fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Resul
             }
             order.push(name);
         }
+        if EARLY_MODULES.contains(&module) {
+            before = order.len();
+        }
     }
-    let mut list = order.join("\n");
-    list.push('\n');
-    std::fs::write(tree.join("modules/order"), list)?;
+    let (first, display) = order.split_at(before);
+    for (name, modules) in [("order", first), ("display", display)] {
+        let list: String = modules.iter().map(|m| format!("{m}\n")).collect();
+        std::fs::write(tree.join("modules").join(name), list)?;
+    }
 
     let image = dir.join("initramfs.cpio");
     let status = Command::new("sh")

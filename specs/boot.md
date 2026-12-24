@@ -24,6 +24,8 @@ the log one key away.
 | BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. |
 | BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
 | BOOT-008 | MUST | M1 | The greeter's package has a unit for init that starts `stormdesk-login --tabs` with `graphical.target`, in the stage *Desktop*, so that a machine with the package boots to the boot screen and the login. No other login is started on the terminals of the tabs. |
+| BOOT-009 | MUST | M1 | `stormdesk-early` shows the boot screen from the initramfs on, before `stormdesk-login` runs, without the bar and the buttons. It draws on every monitor of every display device, in the mode the compositor chooses, and on the firmware's framebuffer while there is no device; it goes on when a driver takes the display over and when the root directory changes. |
+| BOOT-010 | MUST | M1 | `stormdesk-login --tabs` takes the display over from it. The picture stays until the first tab's is there: the monitor is not turned off and nothing else is shown between. |
 
 ## Acceptance tests
 **BOOT-001-a** — Given a machine that starts `stormdesk-login --tabs`, when a stage fails, then the boot
@@ -37,7 +39,11 @@ then not.
 **BOOT-006-a** — Given lines of several levels, when the log is limited to warnings and to a text, then only
 the lines that are both show; given it is scrolled up when a line comes, then the same lines still show.
 **BOOT-007-a** — Given a line with an escape sequence, then it has none when it is shown.
+**BOOT-009-a** — Given an initramfs that starts `stormdesk-early`, then the boot screen shows before the root
+file system is mounted, and a stage that fails after the change of the root directory shows on it.
+**BOOT-010-a** — Given that screen, when `stormdesk-login --tabs` starts, then every picture taken of the
+display until the tabs are there has the boot screen on it.
 
 ## Out of scope
-- Showing anything before init can start programs that use the display.
+- Showing anything before the initramfs starts programs.
 - The serial console, which keeps init's own text.

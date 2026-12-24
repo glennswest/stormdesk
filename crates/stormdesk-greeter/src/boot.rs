@@ -92,50 +92,88 @@ fn failed(stages: &[Stage]) -> bool {
     stages.iter().any(|s| s.progress == Progress::Failed)
 }
 
+/// The boot screen's window.
+pub struct BootView {
+    window: BootWindow,
+    rows: Rc<VecModel<StageRow>>,
+    stages: RefCell<Vec<Stage>>,
+}
+
+impl std::fmt::Debug for BootView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BootView")
+            .field("stages", &self.stages)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BootView {
+    pub fn new() -> Result<Self, slint::PlatformError> {
+        let window = BootWindow::new()?;
+        let rows = Rc::new(VecModel::<StageRow>::default());
+        window.set_stages(ModelRc::from(Rc::clone(&rows)));
+        Ok(Self {
+            window,
+            rows,
+            stages: RefCell::default(),
+        })
+    }
+
+    /// There are no other tabs yet (BOOT-009).
+    pub fn early(&self) {
+        self.window.set_early(true);
+    }
+
+    pub fn show(&self) -> Result<(), slint::PlatformError> {
+        self.window.show()
+    }
+
+    pub fn update(&self, stages: &[Stage], login_ready: bool) {
+        if *self.stages.borrow() != stages {
+            self.window.set_part(part(stages));
+            self.window.set_failed(failed(stages));
+            self.rows
+                .set_vec(stages.iter().map(row).collect::<Vec<_>>());
+            *self.stages.borrow_mut() = stages.to_vec();
+        }
+        self.window.set_login_ready(login_ready);
+    }
+}
+
 /// Show the boot screen until the program is ended.
-pub fn show_boot(login: Login, terminals: Terminals) -> Result<()> {
-    let window = BootWindow::new()?;
-    let model = Rc::new(VecModel::<StageRow>::default());
-    window.set_stages(ModelRc::from(Rc::clone(&model)));
+pub fn show_boot(mut login: Login, terminals: Terminals) -> Result<()> {
+    let view = Rc::new(BootView::new()?);
+    // The first picture has the stages (BOOT-010).
+    if let LoginReply::Stages { stages, .. } = login.ask(&GreeterRequest::Stages)? {
+        view.update(&stages, false);
+    }
     // BOOT-004: whether the user went somewhere, or was brought to the login.
     let gone = Rc::new(Cell::new(false));
     let (to, left) = (terminals.clone(), Rc::clone(&gone));
-    window.on_switch_to(move |tab| {
+    view.window.on_switch_to(move |tab| {
         left.set(true);
         to.go(tab);
     });
-    let weak = window.as_weak();
-    let mut before = Vec::new();
-    let update = RefCell::new(move |stages: Vec<Stage>, login_ready: bool| {
-        let Some(w) = weak.upgrade() else {
-            return;
-        };
-        if stages != before {
-            w.set_part(part(&stages));
-            w.set_failed(failed(&stages));
-            model.set_vec(stages.iter().map(row).collect::<Vec<_>>());
-            before.clone_from(&stages);
-        }
-        w.set_login_ready(login_ready);
-        if login_ready && !failed(&stages) && !gone.replace(true) {
-            let to = terminals.clone();
-            Timer::single_shot(SEEN, move || to.go(i32::from(LOGIN_TAB)));
-        }
-    });
+    let shown = Rc::clone(&view);
     let _timer = ask_again(
         login,
         || GreeterRequest::Stages,
         move |reply| {
-            if let LoginReply::Stages {
+            let LoginReply::Stages {
                 stages,
                 login_ready,
             } = reply
-            {
-                (update.borrow_mut())(stages, login_ready);
+            else {
+                return;
+            };
+            shown.update(&stages, login_ready);
+            if login_ready && !failed(&stages) && !gone.replace(true) {
+                let to = terminals.clone();
+                Timer::single_shot(SEEN, move || to.go(i32::from(LOGIN_TAB)));
             }
         },
     )?;
-    window.run()?;
+    view.window.run()?;
     Ok(())
 }
 

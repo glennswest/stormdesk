@@ -23,5 +23,6 @@ compositor on one virtual terminal; COMP-021 lets compositors on several termina
 ## Consequences
 - Whoever is at the display can read the log without logging in, as the owner asked for in #82. A machine
   where that is not wanted runs `stormdesk-login` without `--tabs`.
+- Before the daemon runs, ADR-0015 has the display.
 - On a machine without virtual terminals there are no tabs.
 - Going from one tab to another may show the terminal between them for a moment.

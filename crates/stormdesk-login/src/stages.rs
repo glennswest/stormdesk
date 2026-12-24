@@ -3,6 +3,8 @@
 use stormdesk_proto::login::{Progress, Stage};
 
 pub const FILE: &str = "/run/boot-status";
+/// Its name in `/run`.
+pub const NAME: &str = "boot-status";
 const DESKTOP: &str = "Desktop";
 /// Every stage there is, in the order shown.
 const NAMES: [&str; 5] = ["Hardware", "Storage", "Network", "System services", DESKTOP];
