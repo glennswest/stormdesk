@@ -5,6 +5,8 @@
 ### 2026-12-24 (no C library needed)
 - **change:** the packaged programs are static, for images without a C library (ADR-0016). `drm-test` runs them so, and
   `cargo xtask check-static` refuses a program that needs a library or a loader.
+- **fix:** the packages no longer ask for `rtld(GNU_HASH)`, which only glibc provides, and packaging stops when one asks
+  for a C library.
 - **change:** `stormdesk` no longer recommends `dbus-daemon`, which is C. Without a message bus settings cannot be
   changed; one in Rust is #106.
 

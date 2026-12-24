@@ -131,17 +131,21 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - In progress: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
-- In progress: #80. Published (2026-12-24): the RPMs of 89d5542 are in stream `dev` of forge's `stormdesk` channel,
-  checked by metadata, checksum and signature. Left: the StormCOS Lite session runs
-  `packaging/prove_install.py` on its Linux live ISO; #80 closes when that passes. Then the `desktop` image.
+- In progress: #80. Published (2026-12-24): the RPMs of 4df788f, the first static ones that ask for no C library
+  (ADR-0016), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
+  Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
+  (stormcos-lite#50). That waits for stormdnf#24 (it refuses `xkeyboard-config`'s Lua script); #80 closes when it
+  passes. Then the `desktop` image. A plain `yum install stormdesk` also needs the fonts and keyboard data in a
+  channel that is on by default (stormstar#32).
 - Done (2026-12-24): the unit in the greeter's package (BOOT-008), `Terminal=true` (MENU-013), the image's
   recipe (`docs/image.md`), all in the RPMs of 89d5542.
 - Done (2026-12-24): #97 (login leaves the runtime directory of the user's other sessions alone).
 - Done (2026-12-24): #98 (the theme's typeface in every window), #100 (the pointer where it is from the start).
-- Owner, 2026-12-24: no C in the base image, the browser or the desktop. What is left here: `libc.so.6` (#102),
-  `libm.so.6` (#103), `libgcc_s.so.1` (#104) and the loader (#105), which every packaged program or most of them
-  link; `dbus-daemon` with its six libraries (#106); and, not shipped, the compositor's `c-*` features (#107).
-  musl is C too. #102 needs one answer for all projects.
+- Owner, 2026-12-24: no C in the base image, the browser or the desktop. The packaged programs are static and
+  need no library or loader (ADR-0016, `cargo xtask check-static`; #105 done). What is left here: musl and the
+  unwinder inside them (#102, #103, #104), where #102 needs one answer for all projects; a message bus in Rust in
+  place of `dbus-daemon`, without which settings cannot be changed (#106); and, not shipped, the compositor's `c-*`
+  features (#107).
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu, shadows and fades are done); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
