@@ -41,8 +41,8 @@ export component TerminalWindow inherits Window {
     property <length> menu-row: Tokens.panel-height - Tokens.space-2;
 
     callback resized(length, length);
-    // Whether the terminal took the key.
-    callback key(KeyEvent) -> bool;
+    // A key's text, and Shift, Alt and Ctrl held with it. Whether the terminal took it.
+    callback key(string, bool, bool, bool) -> bool;
     // Rows to scroll by, up positive.
     callback scrolled(float);
     callback select-start(int, int);
@@ -50,6 +50,8 @@ export component TerminalWindow inherits Window {
     callback copy();
     callback paste();
     callback paste-primary();
+    callback focus-changed();
+    changed has-focus => { root.focus-changed(); }
 
     title: root.window-title;
     preferred-width: 80 * root.cell-width + 2 * root.margin;
@@ -105,7 +107,8 @@ export component TerminalWindow inherits Window {
                 }
                 return accept;
             }
-            root.key(event) ? accept : reject
+            root.key(event.text, event.modifiers.shift, event.modifiers.alt, event.modifiers.control)
+                ? accept : reject
         }
 
         area := Rectangle {

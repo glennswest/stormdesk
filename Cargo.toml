@@ -11,6 +11,7 @@ members = [
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
     "crates/stormdesk-ext-host",
+    "crates/stormdesk-terminal",
     "xtask",
 ]
 # Vendored crates are patched in below, not built as members.
