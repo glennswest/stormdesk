@@ -1,6 +1,9 @@
 # Made by packaging/build-rpm.sh, which gives VERSION, RELEASE, COMMIT and STAGE.
 %global debug_package %{nil}
 %global __os_install_post %{nil}
+# rpmbuild takes a table that static programs have, too, for the wish for a loader that reads it, and only
+# glibc provides that (ADR-0016).
+%global __requires_exclude ^rtld\\(GNU_HASH\\)$
 Name: stormdesk
 Version: %{VERSION}
 Release: %{RELEASE}

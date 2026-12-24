@@ -40,4 +40,11 @@ rpmbuild -bb --quiet --define "_topdir $work/top" --define "_buildhost stormdesk
   packaging/stormdesk.spec
 rm -f "$out"/stormdesk*.rpm
 find "$work/top/RPMS" -name '*.rpm' -exec cp {} "$out/" \;
+# Installing them must bring no C library along (ADR-0016).
+for package in "$out"/stormdesk*.rpm; do
+  if rpm -qp --requires --recommends "$package" | grep -E '^rtld|\.so|^(glibc|libgcc|dbus)'; then
+    echo "${package##*/} asks for a C library" >&2
+    exit 1
+  fi
+done
 (cd "$out" && sha256sum stormdesk*.rpm)
