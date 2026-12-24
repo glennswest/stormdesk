@@ -107,7 +107,10 @@ fn physical(scale: f64) -> u32 {
 
 /// `from` made to fit `size` × `size`, each pixel the mean of those it covers, premultiplied. `None`
 /// for one that fits already.
-fn shrunk(from: &SharedPixelBuffer<Rgba8Pixel>, size: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+fn shrunk(
+    from: &SharedPixelBuffer<Rgba8Pixel>,
+    size: u32,
+) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     let (w, h) = (from.width(), from.height());
     let longest = w.max(h);
     if longest <= size || w == 0 || h == 0 {

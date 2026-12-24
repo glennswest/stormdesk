@@ -38,8 +38,8 @@ use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
 use tracing::{debug, info, warn};
 
-use crate::ipc::Requests;
 use crate::icons::Icons;
+use crate::ipc::Requests;
 use crate::menu::MenuView;
 use crate::settings::ShellSettings;
 use crate::ui::{GroupItem, Panel};
