@@ -59,6 +59,8 @@ These override anything above that says branch, PR or green CI first.
 
 Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-deny, runs
 `cargo xtask ci`).
+Published: `sc-build scripts/release.sh` (the same checks, then the RPMs), then `packaging/publish.sh`
+uploads them to forge's `stormdesk` channel, stream `dev` (#80; both scripts say how).
 
 - Done, Phase 0 / E0 (2026-12-16): #2 cargo-deny policy (ADR-0008), #1 xtask, #4 in-compositor
   Slint fallback (docs/spikes/0002), #3 layer-shell panel (docs/spikes/0001), #5 headless harness.
@@ -112,6 +114,7 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   with the terminal, greeter and login (ADR-0013) and the package recipe (#80 publishes them).
 - In progress: #25 (reopened: leaving the list of blocking windows left the logout pending; fixed,
   to be built).
+- In progress: #80, publishing the packages.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, after
   #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa, so after #83; then

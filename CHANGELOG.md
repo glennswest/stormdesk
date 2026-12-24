@@ -13,7 +13,8 @@
 - **feat:** windows can be fullscreen (COMP-023). Programs started from the panel take focus.
 - **feat:** the panel's menu starts the terminal.
 - **build:** RPM packages `stormdesk`, `stormdesk-greeter` and `stormdesk-terminal`
-  (`packaging/build-rpm.sh`; #80 publishes them).
+  (`packaging/build-rpm.sh`). `scripts/release.sh` makes them after every check has passed, and
+  `packaging/publish.sh` uploads them to `dev` of forge's `stormdesk` channel (#80).
 - **change:** the private protocol is version 3.
 - **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
   display wherever nothing changed (COMP-021).
