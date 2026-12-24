@@ -33,6 +33,8 @@ export component SettingsWindow inherits Window {
     callback value-chosen(int, int);
     property <bool> on-panel: root.pages[root.current-page] == "Panel";
     in property <string> appearance-status;
+    // Counts the choices that were not stored: the lists then show the values in use again.
+    in-out property <int> failures;
     property <bool> on-appearance: root.pages[root.current-page] == "Appearance";
     in property <[string]> pages;
     in property <[KeyRow]> keys;
@@ -140,7 +142,7 @@ export component SettingsWindow inherits Window {
                     font-size: Tokens.font-1;
                 }
                 VerticalLayout {
-                    for k[r] in root.keys: Rectangle {
+                    for k[r] in root.keys: line := Rectangle {
                         visible: k.page == root.pages[root.current-page];
                         height: self.visible ? Tokens.panel-height : 0px;
                         HorizontalLayout {
@@ -156,10 +158,12 @@ export component SettingsWindow inherits Window {
                             ComboBox {
                                 // A choice made here ends a binding, so the value in use is set by hand.
                                 property <int> in-use: k.index;
+                                property <int> failures: root.failures;
                                 model: k.choices;
-                                enabled: parent.parent.visible;
+                                enabled: line.visible;
                                 init => { self.current-index = self.in-use; }
                                 changed in-use => { self.current-index = self.in-use; }
+                                changed failures => { self.current-index = self.in-use; }
                                 selected(i) => { root.value-chosen(r, i); }
                             }
                         }

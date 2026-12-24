@@ -149,8 +149,7 @@ fn show_values(w: &SettingsWindow, values: &Values) {
         if id == COLOR_SCHEME {
             w.set_dark(raw == "dark");
         }
-        if let Some(i) = rows.iter().position(|r| r.id == id.as_str())
-        {
+        if let Some(i) = rows.iter().position(|r| r.id == id.as_str()) {
             rows.set_row_data(i, row(k, &value));
         }
     }
@@ -163,6 +162,7 @@ fn change(weak: &slint::Weak<SettingsWindow>, id: &'static str, value: String) {
         // An error means the window is gone.
         let _ = weak.upgrade_in_event_loop(move |w| {
             w.set_appearance_status(format!("Not changed: {why}").into());
+            w.set_failures(w.get_failures().wrapping_add(1));
         });
     };
     if let Err(e) = spawn_store(id, value, failed) {
