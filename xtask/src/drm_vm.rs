@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use stormdesk_theme::{Background, Rgb, Variant};
+use stormdesk_theme::{Background, LIGHT, Rgb, Variant};
 
 /// Which build of the compositor is tested (ADR-0012).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,7 +310,11 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     // The panel's menu leads to About (MENU-012): the button at the menu's bottom left.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
-    vm.wait_for("the menu", STEP, |s| !s.bare(150, h - 60))?;
+    // Its first app is in view, and selected: Enter starts it.
+    let Rgb(r, g, b) = LIGHT.accent;
+    vm.wait_for("the menu with its first app", STEP, |s| {
+        !s.bare(150, h - 60) && s.at(600, h - 450) == [r, g, b]
+    })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of the menu", STEP, |_| true)?;
     std::fs::copy(&vm.picture, vm.picture.with_extension("menu.ppm"))?;

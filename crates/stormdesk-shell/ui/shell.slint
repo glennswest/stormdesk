@@ -556,8 +556,10 @@ export component AppMenu inherits Window {
         }
     }
 
+    // Also before the menu has its size, when what is in view is not known.
     public function show-top() {
-        root.show-app(0);
+        root.app-index = 0;
+        list.content-y = 0px;
     }
 
     FocusScope {
