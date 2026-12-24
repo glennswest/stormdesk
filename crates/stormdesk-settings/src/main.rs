@@ -285,7 +285,11 @@ mod tests {
             show_values(&w, &is("panel.height", "48"));
             show_values(&w, &is("panel.height", "4800"));
             assert!(w.get_dark());
-            assert!(w.get_keys().iter().any(|r| r.id == "panel.height" && r.value == "48"));
+            assert!(
+                w.get_keys()
+                    .iter()
+                    .any(|r| r.id == "panel.height" && r.value == "48")
+            );
             show_values(&w, &is(COLOR_SCHEME, "light"));
             assert!(!w.get_dark());
             // Report the page and what the Displays page shows whenever they change; press

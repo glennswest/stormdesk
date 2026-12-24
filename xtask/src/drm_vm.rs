@@ -428,7 +428,9 @@ fn dark_and_light(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     // 900 × 600 below its title bar, centred above the panel.
     let (left, top) = ((w - 900) / 2, (h - 40 - 632) / 2);
     let page = (left + 800, top + 600);
-    vm.wait_for("Settings", STEP, |s| is(s, page.0, page.1, LIGHT.surface[0]))?;
+    vm.wait_for("Settings", STEP, |s| {
+        is(s, page.0, page.1, LIGHT.surface[0])
+    })?;
     // Light and Dark are the first things on its first page.
     let buttons = top + 32 + 79;
     vm.point(left + 368, buttons, (w, h))?;
@@ -449,7 +451,9 @@ fn dark_and_light(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     vm.wait_for("a picture of it all in dark", STEP, |_| true)?;
     std::fs::copy(&vm.picture, vm.picture.with_extension("dark.ppm"))?;
     vm.keys(&["esc"])?;
-    vm.wait_for("the menu closed", STEP, |s| !is(s, 600, h - 450, DARK.accent))?;
+    vm.wait_for("the menu closed", STEP, |s| {
+        !is(s, 600, h - 450, DARK.accent)
+    })?;
     vm.point(left + 280, buttons, (w, h))?;
     vm.click()?;
     vm.wait_for("a light desktop", STEP, |s| {
