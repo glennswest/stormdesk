@@ -59,8 +59,9 @@ These override anything above that says branch, PR or green CI first.
 
 Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-deny, runs
 `cargo xtask ci`).
-Published: `sc-build scripts/release.sh` (the same checks, then the RPMs), then `packaging/publish.sh`
-uploads them to forge's `stormdesk` channel, stream `dev` (#80; both scripts say how).
+After a batch's build, publish: `packaging/build-and-publish.sh TOKEN_FILE CA_FILE` runs the same
+checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `dev` of forge's
+`stormdesk` channel (#80). `packaging/prove_install.py` installs them on a live system in QEMU.
 
 - Done, Phase 0 / E0 (2026-12-16): #2 cargo-deny policy (ADR-0008), #1 xtask, #4 in-compositor
   Slint fallback (docs/spikes/0002), #3 layer-shell panel (docs/spikes/0001), #5 headless harness.

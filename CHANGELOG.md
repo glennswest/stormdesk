@@ -31,6 +31,7 @@
 - **build:** RPM packages `stormdesk`, `stormdesk-greeter` and `stormdesk-terminal`
   (`packaging/build-rpm.sh`). `scripts/release.sh` makes them after every check has passed, and
   `packaging/publish.sh` uploads them to `dev` of forge's `stormdesk` channel (#80).
+  `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **change:** the private protocol is version 3.
 - **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
   display wherever nothing changed (COMP-021).
