@@ -1,0 +1,10 @@
+[Unit]
+Description=stormdesk notifications
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.Notifications
+ExecStart=/usr/bin/stormdesk-notifyd
+Restart=on-failure

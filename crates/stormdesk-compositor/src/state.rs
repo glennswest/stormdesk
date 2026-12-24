@@ -29,7 +29,7 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, on_commit_buffer_handler};
@@ -262,6 +262,10 @@ struct WmData {
     focus_on_map: bool,
     /// COMP-007: while maximized, the usable area it was last fitted to.
     fitted: Option<Rect>,
+    /// COMP-023: while fullscreen, the frame to restore.
+    fullscreen: Option<Rect>,
+    /// The client asked to be fullscreen before it mapped.
+    fullscreen_on_map: bool,
     /// COMP-003: the part of its title bar under the pointer.
     hovered: Option<Part>,
     /// WLIST-006: it asked to be activated without a good token and has not had focus since.
@@ -276,6 +280,21 @@ struct TitlePress {
     button: u32,
     /// Where the pointer was pressed; a drag from the title starts once it moves away.
     origin: (f64, f64),
+}
+
+/// SESS-004: how long windows have to close before the user is told which are still open.
+pub const LOGOUT_GRACE: Duration = Duration::from_secs(10);
+
+/// SESS-004.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Logout {
+    No,
+    /// The windows were asked to close at this time.
+    Asked(Instant),
+    /// The user was told which are still open.
+    Told,
+    /// The session is over.
+    Done,
 }
 
 /// How far the pointer moves with the button down before a press on the title becomes a move.
@@ -302,17 +321,13 @@ fn with_wm<T>(window: &Window, f: impl FnOnce(&mut WmData) -> T) -> T {
 /// The height of the title bar the compositor draws above `w`: [`TITLE_BAR`] when the window
 /// left its frame to the compositor (COMP-003) and is not fullscreen, else none.
 fn title_height(w: &Window) -> i32 {
-    let Some(t) = w.toplevel() else {
+    if with_wm(w, |d| d.fullscreen.is_some()) {
         return 0;
-    };
-    let state = t.current_state();
-    if state.decoration_mode == Some(DecorationMode::ServerSide)
-        && !state.states.contains(xdg_toplevel::State::Fullscreen)
-    {
-        TITLE_BAR
-    } else {
-        0
     }
+    let server_side = w
+        .toplevel()
+        .is_some_and(|t| t.current_state().decoration_mode == Some(DecorationMode::ServerSide));
+    if server_side { TITLE_BAR } else { 0 }
 }
 
 /// An interactive move or resize the compositor is running with the pointer (COMP-006).
@@ -611,6 +626,9 @@ pub struct State {
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
     /// other token marks its window urgent instead (WLIST-006).
     good_tokens: HashSet<XdgActivationToken>,
+    /// Messages for the shell, besides the window list's feed.
+    to_shell: Vec<CompositorToShell>,
+    logout: Logout,
     /// While a layer surface has the keyboard (the panel, PANEL-009, or a menu that takes it),
     /// the window to give it back to.
     layer_focus_return: Option<Option<Window>>,
@@ -736,6 +754,8 @@ impl State {
             last_title_click: None,
             painter: RefCell::new(None),
             good_tokens: HashSet::new(),
+            to_shell: Vec::new(),
+            logout: Logout::No,
             layer_focus_return: None,
         })
     }
@@ -986,19 +1006,87 @@ impl State {
     /// Carry out a request from the shell (ADR-0006). Returns whether this compositor handles
     /// that request.
     pub fn shell_request(&mut self, msg: &ShellToCompositor) -> bool {
-        match *msg {
-            ShellToCompositor::ActivateWindow { window } => {
+        match msg {
+            &ShellToCompositor::ActivateWindow { window } => {
                 self.activate(window.0);
             }
-            ShellToCompositor::MinimizeWindow { window } => {
+            &ShellToCompositor::MinimizeWindow { window } => {
                 self.minimize_window(window.0);
             }
-            ShellToCompositor::CloseWindow { window } => {
+            &ShellToCompositor::CloseWindow { window } => {
                 self.close_window(window.0);
+            }
+            ShellToCompositor::RequestLaunchToken => {
+                let token = self.launch_token();
+                self.to_shell.push(CompositorToShell::LaunchToken { token });
+            }
+            ShellToCompositor::LogOut { force: true } => self.logout = Logout::Done,
+            ShellToCompositor::LogOut { force: false } => {
+                self.logout = Logout::Asked(Instant::now());
+                for w in self.space.elements().chain(self.minimized.iter()) {
+                    if let Some(t) = w.toplevel() {
+                        t.send_close();
+                    }
+                }
+            }
+            ShellToCompositor::CancelLogOut => {
+                if self.logout != Logout::Done {
+                    self.logout = Logout::No;
+                }
+            }
+            ShellToCompositor::SetKeyboardLayout { layout } => {
+                let keyboard = self.keyboard.clone();
+                let config = XkbConfig {
+                    layout,
+                    ..XkbConfig::default()
+                };
+                if let Err(e) = keyboard.set_xkb_config(self, config) {
+                    warn!(%e, layout, "no such keyboard layout");
+                }
             }
             _ => return false,
         }
         true
+    }
+
+    /// COMP-005: a good token for a program the user is starting from the shell.
+    fn launch_token(&mut self) -> String {
+        let (token, _) = self.xdg_activation_state.create_external_token(None);
+        let token = token.clone();
+        self.good_tokens.insert(token.clone());
+        token.into()
+    }
+
+    /// What the shell is to hear besides the window list's feed.
+    pub fn take_to_shell(&mut self) -> Vec<CompositorToShell> {
+        std::mem::take(&mut self.to_shell)
+    }
+
+    /// SESS-004: see how far logging out has come at `now`.
+    pub fn check_logout(&mut self, now: Instant) {
+        let (Logout::Asked(_) | Logout::Told) = self.logout else {
+            return;
+        };
+        let open: Vec<WindowId> = self
+            .space
+            .elements()
+            .chain(self.minimized.iter())
+            .map(|w| WindowId(with_wm(w, |d| d.id)))
+            .collect();
+        if open.is_empty() {
+            self.logout = Logout::Done;
+        } else if let Logout::Asked(at) = self.logout
+            && now.saturating_duration_since(at) >= LOGOUT_GRACE
+        {
+            self.logout = Logout::Told;
+            self.to_shell
+                .push(CompositorToShell::LogOutBlocked { windows: open });
+        }
+    }
+
+    /// Whether the user has logged out: the compositor is to end (SESS-004).
+    pub fn logged_out(&self) -> bool {
+        self.logout == Logout::Done
     }
 
     /// The namespace of the layer surface with keyboard focus, if one has it (PANEL-009).
@@ -1101,6 +1189,9 @@ impl State {
 
     /// COMP-007: fill the usable area, remembering the geometry to restore.
     fn maximize(&mut self, window: &Window) {
+        if with_wm(window, |d| d.fullscreen.is_some()) {
+            return;
+        }
         let Some(current) = self.window_rect(window) else {
             return;
         };
@@ -1126,8 +1217,110 @@ impl State {
         self.place_at(window, (usable.x, usable.y));
     }
 
+    /// COMP-023: fill the output (`on`, else the one the window is on), above the panel.
+    fn fullscreen(&mut self, window: &Window, on: Option<Output>) {
+        let (Some(current), Some(toplevel)) = (self.window_rect(window), window.toplevel()) else {
+            return;
+        };
+        let Some(area) = on
+            .or_else(|| self.output_of_rect(current))
+            .and_then(|o| self.space.output_geometry(&o))
+        else {
+            return;
+        };
+        with_wm(window, |d| {
+            d.fullscreen.get_or_insert(current);
+            d.resize = None;
+        });
+        if self.grab.as_ref().is_some_and(|g| &g.window == window) {
+            self.grab = None;
+        }
+        toplevel.with_pending_state(|s| {
+            s.states.set(xdg_toplevel::State::Fullscreen);
+            s.states.unset(xdg_toplevel::State::Resizing);
+            s.size = Some(area.size);
+        });
+        toplevel.send_pending_configure();
+        self.place_at(window, (area.loc.x, area.loc.y));
+    }
+
+    /// COMP-023: back to the frame it had, maximized if it was.
+    fn unfullscreen(&mut self, window: &Window) {
+        let Some(rect) = with_wm(window, |d| {
+            d.fitted = None;
+            d.fullscreen.take()
+        }) else {
+            return;
+        };
+        let th = title_height(window);
+        if let Some(toplevel) = window.toplevel() {
+            toplevel.with_pending_state(|s| {
+                s.states.unset(xdg_toplevel::State::Fullscreen);
+                s.size = Some((rect.w, rect.h - th).into());
+            });
+            toplevel.send_pending_configure();
+        }
+        self.place_at(window, (rect.x, rect.y));
+        self.refit_maximized();
+    }
+
+    /// Fullscreen windows fill their output again when it changed.
+    fn refit_fullscreen(&mut self) {
+        let windows: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|w| with_wm(w, |d| d.fullscreen.is_some()))
+            .cloned()
+            .collect();
+        for w in windows {
+            self.fullscreen(&w, None);
+        }
+    }
+
+    /// COMP-023: a window that has not mapped yet is to be fullscreen, or not after all. It hears
+    /// the output's size at once, so its first picture fits.
+    fn fullscreen_when_mapped(&mut self, surface: &ToplevelSurface, full: bool) {
+        if let Some(w) = self
+            .unmapped
+            .iter()
+            .find(|w| w.toplevel().is_some_and(|t| t == surface))
+        {
+            with_wm(w, |d| d.fullscreen_on_map = full);
+        }
+        let size = self
+            .output_at(self.pointer_location())
+            .and_then(|o| self.space.output_geometry(&o))
+            .map(|g| g.size);
+        surface.with_pending_state(|s| {
+            if full {
+                s.states.set(xdg_toplevel::State::Fullscreen);
+                s.size = size;
+            } else {
+                s.states.unset(xdg_toplevel::State::Fullscreen);
+                s.size = None;
+            }
+        });
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
+    /// COMP-023: whether the top window on `output` is fullscreen, so that nothing but overlay
+    /// layer surfaces shows above it.
+    fn is_covered(&self, output: &Output) -> bool {
+        let top = self.space.elements().rev().find(|w| {
+            self.window_rect(w)
+                .and_then(|r| self.output_of_rect(r))
+                .is_some_and(|o| &o == output)
+        });
+        top.is_some_and(|w| with_wm(w, |d| d.fullscreen.is_some()))
+    }
+
     /// COMP-007: go back to the geometry the window had before it was maximized.
     fn unmaximize(&mut self, window: &Window) {
+        if with_wm(window, |d| d.fullscreen.is_some()) {
+            return;
+        }
         let Some(restore) = with_wm(window, |d| d.restore.take()) else {
             return;
         };
@@ -1155,7 +1348,7 @@ impl State {
         let maximized: Vec<Window> = self
             .space
             .elements()
-            .filter(|w| with_wm(w, |d| d.restore.is_some()))
+            .filter(|w| with_wm(w, |d| d.restore.is_some() && d.fullscreen.is_none()))
             .cloned()
             .collect();
         for w in maximized {
@@ -1198,7 +1391,9 @@ impl State {
                 l.surface_under(point - origin.to_f64(), WindowSurfaceType::ALL)?;
             Some((surface, (origin + loc).to_f64()))
         };
-        if let Some(hit) = layer_hit(Layer::Overlay).or_else(|| layer_hit(Layer::Top)) {
+        let covered = output.as_ref().is_some_and(|o| self.is_covered(o));
+        let top = || (!covered).then(|| layer_hit(Layer::Top)).flatten();
+        if let Some(hit) = layer_hit(Layer::Overlay).or_else(top) {
             return Some(hit);
         }
         if let Some((window, render)) = self.space.element_under(point)
@@ -1222,7 +1417,7 @@ impl State {
         let local = Point::<f64, Logical>::from(p) - at.to_f64();
         let map = layer_map_for_output(&output);
         map.layer_under(Layer::Overlay, local).is_some()
-            || map.layer_under(Layer::Top, local).is_some()
+            || (!self.is_covered(&output) && map.layer_under(Layer::Top, local).is_some())
     }
 
     /// The window a press at `p` lands on, and the resize edges when it lands in the window's
@@ -1545,6 +1740,10 @@ impl State {
     }
 
     fn start_grab(&mut self, window: Window, button: u32, kind: GrabKind, forwarded: bool) {
+        // COMP-023: a fullscreen window stays where it is.
+        if with_wm(&window, |d| d.fullscreen.is_some()) {
+            return;
+        }
         let p = self.pointer_location();
         let kind = match kind {
             // COMP-007: dragging a maximized window restores it under the pointer.
@@ -1760,6 +1959,9 @@ impl State {
         });
         if maximize {
             self.maximize(&window);
+        }
+        if with_wm(&window, |d| std::mem::take(&mut d.fullscreen_on_map)) {
+            self.fullscreen(&window, None);
         }
         if focus {
             self.focus_window(&window, SERIAL_COUNTER.next_serial());
@@ -2454,6 +2656,7 @@ impl State {
         }
         self.space.refresh();
         self.refit_maximized();
+        self.refit_fullscreen();
         self.update_scales();
         let heads = self.head_states();
         self.output_management.update(&self.display_handle, heads);
@@ -2661,6 +2864,10 @@ impl State {
         };
         layers(&mut canvas, Layer::Background);
         layers(&mut canvas, Layer::Bottom);
+        let covered = self.is_covered(output);
+        if covered {
+            layers(&mut canvas, Layer::Top);
+        }
         let focused = self.focused_window();
         for w in self.space.elements() {
             if let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) {
@@ -2678,7 +2885,9 @@ impl State {
                 blit(&mut canvas, size, &bar, bar_size, at);
             }
         }
-        layers(&mut canvas, Layer::Top);
+        if !covered {
+            layers(&mut canvas, Layer::Top);
+        }
         layers(&mut canvas, Layer::Overlay);
         ShmImage {
             width: size.0,
@@ -2924,7 +3133,10 @@ impl State {
             }
         };
         layers(&mut items, Layer::Overlay);
-        layers(&mut items, Layer::Top);
+        let covered = self.is_covered(&output);
+        if !covered {
+            layers(&mut items, Layer::Top);
+        }
         let focused = self.focused_window();
         for w in self.space.elements().rev() {
             let (Some(loc), Some(t)) = (self.space.element_location(w), w.toplevel()) else {
@@ -2944,6 +3156,9 @@ impl State {
                     at: Point::from((frame.x, frame.y)) - area.loc,
                 });
             }
+        }
+        if covered {
+            layers(&mut items, Layer::Top);
         }
         layers(&mut items, Layer::Bottom);
         layers(&mut items, Layer::Background);
@@ -3189,6 +3404,26 @@ impl XdgShellHandler for State {
                     surface.send_configure();
                 }
             }
+        }
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        match self.mapped_window(surface.wl_surface()) {
+            Some(window) => {
+                self.fullscreen(&window, output.as_ref().and_then(Output::from_resource));
+                self.refocus_pointer();
+            }
+            None => self.fullscreen_when_mapped(&surface, true),
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        match self.mapped_window(surface.wl_surface()) {
+            Some(window) => {
+                self.unfullscreen(&window);
+                self.refocus_pointer();
+            }
+            None => self.fullscreen_when_mapped(&surface, false),
         }
     }
 

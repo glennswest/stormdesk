@@ -30,11 +30,13 @@ atspi	0.29.0	Apache-2.0 OR MIT
 atspi-common	0.13.0	Apache-2.0 OR MIT
 atspi-proxies	0.13.0	Apache-2.0 OR MIT
 base64	0.23.1	MIT OR Apache-2.0
+base64ct	1.8.3	Apache-2.0 OR MIT
 bincode	2.0.1	MIT
 bit-set	0.10.0	Apache-2.0 OR MIT
 bit-vec	0.9.1	Apache-2.0 OR MIT
 bitflags	2.13.2	MIT OR Apache-2.0
 block-buffer	0.10.4	MIT OR Apache-2.0
+block-buffer	0.12.3	MIT OR Apache-2.0
 blocking	1.7.0	Apache-2.0 OR MIT
 borsh	1.9.0	MIT OR Apache-2.0
 bstr	1.14.0	MIT OR Apache-2.0
@@ -50,7 +52,9 @@ calloop-wayland-source	0.4.2	MIT
 cfg-if	1.0.5	MIT OR Apache-2.0
 cgmath	0.18.0	Apache-2.0
 chrono	0.4.46	MIT OR Apache-2.0
+cipher	0.5.3	MIT OR Apache-2.0
 clru	0.6.3	MIT
+cmov	0.5.4	Apache-2.0 OR MIT
 cobs	0.3.0	MIT OR Apache-2.0
 codespan-reporting	0.13.1	Apache-2.0
 color_quant	1.1.0	MIT
@@ -60,18 +64,22 @@ const-field-offset-macro	0.2.1	MIT OR Apache-2.0
 convert_case	0.10.0	MIT
 countme	3.0.1	MIT OR Apache-2.0
 cpufeatures	0.2.17	MIT OR Apache-2.0
+cpufeatures	0.3.2	MIT OR Apache-2.0
 crc32fast	1.5.6	MIT OR Apache-2.0
 critical-section	1.2.0	MIT OR Apache-2.0
 crossbeam-deque	0.8.8	MIT OR Apache-2.0
 crossbeam-epoch	0.9.21	MIT OR Apache-2.0
 crossbeam-utils	0.8.23	MIT OR Apache-2.0
 crypto-common	0.1.7	MIT OR Apache-2.0
+crypto-common	0.2.2	MIT OR Apache-2.0
+ctutils	0.4.9	Apache-2.0 OR MIT
 cursor-icon	1.2.0	MIT OR Apache-2.0 OR Zlib
 data-url	0.3.2	MIT OR Apache-2.0
 debug-fn	1.0.0	MIT OR Apache-2.0
 derive_more	2.1.1	MIT
 derive_more-impl	2.1.1	MIT
 digest	0.10.7	MIT OR Apache-2.0
+digest	0.11.3	MIT OR Apache-2.0
 displaydoc	0.2.7	MIT OR Apache-2.0
 dlib	0.5.3	MIT
 document-features	0.2.12	MIT OR Apache-2.0
@@ -129,7 +137,9 @@ hashbrown	0.17.2	MIT OR Apache-2.0
 heapless	0.7.17	MIT OR Apache-2.0
 heck	0.5.0	MIT OR Apache-2.0
 hex	0.4.3	MIT OR Apache-2.0
+hmac	0.13.0	MIT OR Apache-2.0
 htmlparser	0.2.1	MIT OR Apache-2.0
+hybrid-array	0.4.16	MIT OR Apache-2.0
 i-slint-backend-linuxkms	1.19.1	LicenseRef-Slint-Royalty-free-2.0
 i-slint-backend-selector	1.19.1	LicenseRef-Slint-Royalty-free-2.0
 i-slint-backend-testing	1.19.1	LicenseRef-Slint-Royalty-free-2.0
@@ -162,6 +172,7 @@ image-webp	0.2.5	MIT OR Apache-2.0
 imagesize	0.15.0	MIT
 imgref	1.12.3	CC0-1.0 OR Apache-2.0
 indexmap	2.15.0	Apache-2.0 OR MIT
+inout	0.2.6	MIT OR Apache-2.0
 input	0.10.0	MIT
 input	0.9.1	MIT
 input-sys	1.19.0	MIT
@@ -194,6 +205,7 @@ lyon_extra	1.1.0	MIT OR Apache-2.0
 lyon_geom	1.0.20	MIT OR Apache-2.0
 lyon_path	1.0.19	MIT OR Apache-2.0
 matchers	0.2.0	MIT
+mcf	0.6.0	Apache-2.0 OR MIT
 memchr	2.8.4	Unlicense OR MIT
 memmap2	0.9.12	MIT OR Apache-2.0
 memoffset	0.9.1	MIT
@@ -220,6 +232,8 @@ parley	0.12.0	Apache-2.0 OR MIT
 parley_data	0.12.0	Apache-2.0 OR MIT
 parley_emoji	0.12.0	MIT
 parley_engine	0.12.0	Apache-2.0 OR MIT
+password-hash	0.6.1	MIT OR Apache-2.0
+pbkdf2	0.13.0	MIT OR Apache-2.0
 percent-encoding	2.3.2	MIT OR Apache-2.0
 phf	0.14.0	MIT
 phf_generator	0.14.0	MIT
@@ -269,6 +283,7 @@ rustc-hash	1.1.0	Apache-2.0/MIT
 rustix	0.38.44	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 rustix	1.1.6	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 rustversion	1.0.23	MIT OR Apache-2.0
+salsa20	0.11.0	MIT OR Apache-2.0
 scoped-tls-hkt	0.1.5	MIT/Apache-2.0
 scopeguard	1.2.0	MIT OR Apache-2.0
 secure-execution	0.1.0	MIT OR Apache-2.0
@@ -278,8 +293,11 @@ serde_derive	1.0.230	MIT OR Apache-2.0
 serde_json	1.0.157	MIT OR Apache-2.0
 serde_repr	0.1.21	MIT OR Apache-2.0
 serde_spanned	1.1.3	MIT OR Apache-2.0
+sha-crypt	0.6.0	MIT OR Apache-2.0
 sha2	0.10.9	MIT OR Apache-2.0
+sha2	0.11.3	MIT OR Apache-2.0
 sharded-slab	0.1.7	MIT
+signal-hook	0.3.18	Apache-2.0/MIT
 signal-hook-registry	1.4.9	MIT OR Apache-2.0
 simd-adler32	0.3.10	MIT
 simplecss	0.2.2	Apache-2.0 OR MIT
@@ -359,6 +377,7 @@ utf_types	1.0.0	Apache-2.0 OR MIT
 uuid	1.29.3	Apache-2.0 OR MIT
 vtable	0.5.1	MIT OR Apache-2.0
 vtable-macro	0.5.1	MIT OR Apache-2.0
+vte	0.15.0	Apache-2.0 OR MIT
 wayland-backend	0.3.17	MIT
 wayland-client	0.31.15	MIT
 wayland-csd-frame	0.3.0	MIT
@@ -389,6 +408,7 @@ xkbcommon-dl	0.4.2	MIT
 xkeysym	0.2.1	MIT OR Apache-2.0 OR Zlib
 xmlwriter	0.1.0	MIT
 yazi	0.2.2	Apache-2.0 OR MIT
+yescrypt	0.1.0	MIT OR Apache-2.0
 yoke	0.8.4	Unicode-3.0
 yoke-derive	0.8.4	Unicode-3.0
 zbus	5.19.0	MIT

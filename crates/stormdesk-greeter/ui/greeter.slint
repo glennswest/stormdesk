@@ -1,0 +1,382 @@
+// The greeter (specs/login.md): the machine, the time, who is there, and the password. Colours and
+// measures are from the theme's tokens (THEME-003); it is always dark.
+
+import { Tokens } from "tokens.slint";
+import { Button } from "widgets.slint";
+import { AboutView, Licence } from "about.slint";
+
+export struct Someone {
+    name: string,
+    // The full name, else the name.
+    shown: string,
+    initial: string,
+}
+
+component Field inherits Rectangle {
+    in property <string> hint;
+    in property <bool> secret;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    public function take-focus() { input.focus(); }
+
+    height: Tokens.panel-height;
+    border-radius: Tokens.radius-1;
+    background: Tokens.surface-0;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Tokens.focus-ring : Tokens.surface-3;
+    Text {
+        x: Tokens.space-3;
+        height: 100%;
+        visible: input.text == "";
+        text: root.hint;
+        color: Tokens.text-secondary;
+        font-size: Tokens.font-2;
+        font-family: Tokens.font-family;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: Tokens.space-3;
+        width: parent.width - 2 * Tokens.space-3;
+        height: 100%;
+        enabled: root.enabled;
+        input-type: root.secret ? InputType.password : InputType.text;
+        single-line: true;
+        color: Tokens.text-primary;
+        selection-background-color: Tokens.accent;
+        selection-foreground-color: Tokens.accent-text;
+        font-size: Tokens.font-2;
+        font-family: Tokens.font-family;
+        vertical-alignment: center;
+        accessible-label: root.hint;
+        accepted => { root.accepted(); }
+    }
+}
+
+component PersonRow inherits Rectangle {
+    in property <Someone> person;
+    in property <bool> selected;
+    callback chosen();
+
+    height: Tokens.space-6 + Tokens.space-4;
+    border-radius: Tokens.radius-1;
+    background: root.selected ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2 : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Tokens.focus-ring;
+    animate background { duration: Tokens.motion-0; }
+    accessible-role: button;
+    accessible-label: root.person.shown;
+    accessible-action-default => { root.chosen(); }
+
+    Rectangle {
+        x: Tokens.space-2;
+        width: Tokens.space-6;
+        height: Tokens.space-6;
+        border-radius: self.width / 2;
+        background: Tokens.accent;
+        Text {
+            text: root.person.initial;
+            color: Tokens.accent-text;
+            font-size: Tokens.font-2;
+            font-family: Tokens.font-family;
+            font-weight: 600;
+        }
+    }
+    Text {
+        x: Tokens.space-6 + Tokens.space-5;
+        width: parent.width - self.x - Tokens.space-2;
+        height: 100%;
+        text: root.person.shown;
+        color: Tokens.text-primary;
+        font-size: Tokens.font-2;
+        font-family: Tokens.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.chosen();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+export component GreeterWindow inherits Window {
+    in property <string> host;
+    in property <string> clock;
+    in property <string> date;
+    in property <[Someone]> people;
+    in property <string> layout;
+    in property <string> version;
+    in property <[Licence]> licences;
+    // What went wrong, if something did.
+    in property <string> message;
+    in property <bool> busy;
+    // LOGIN-005: seconds until another try.
+    in property <int> wait;
+    // Who logs in; -1 for a name typed in.
+    in-out property <int> selected: -1;
+    in-out property <bool> about-open;
+    // "restart" or "shut-down" while the user is asked about it.
+    in-out property <string> confirm;
+    property <bool> ready: !root.busy && root.wait == 0;
+
+    callback login(string, string);
+    callback next-layout();
+    callback restart();
+    callback shut-down();
+
+    title: "Log in";
+    no-frame: true;
+    full-screen: true;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: @linear-gradient(160deg, Tokens.surface-0 0%, Tokens.accent.darker(1.6) 60%, Tokens.surface-0 100%);
+    default-font-family: Tokens.font-family;
+
+    init => { Tokens.dark = true; }
+
+    public function start() {
+        if root.selected >= 0 {
+            password.take-focus();
+        } else {
+            name.take-focus();
+        }
+    }
+    // The last password is gone and the field ready for another.
+    public function again() {
+        password.text = "";
+        password.take-focus();
+    }
+    function submit() {
+        if root.ready {
+            root.login(root.selected >= 0 ? root.people[root.selected].name : name.text, password.text);
+        }
+    }
+
+    VerticalLayout {
+        x: 0px;
+        y: root.height * 10%;
+        width: 100%;
+        height: self.preferred-height;
+        spacing: Tokens.space-1;
+        Text {
+            text: root.clock;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-4 * 2.6;
+            font-weight: 300;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.date;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-3;
+            horizontal-alignment: center;
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.width - 2 * Tokens.space-4, Tokens.panel-height * 9);
+        height: box.preferred-height;
+        y: max(root.height * 32%, (root.height - self.height) / 2);
+        background: Tokens.surface-1;
+        border-radius: Tokens.radius-2;
+        border-width: 1px;
+        border-color: Tokens.surface-3;
+        drop-shadow-offset-y: Tokens.shadow-offset-3;
+        drop-shadow-blur: Tokens.shadow-blur-3;
+        drop-shadow-color: Tokens.shadow-color-3;
+
+        box := VerticalLayout {
+            padding: Tokens.space-5;
+            spacing: Tokens.space-3;
+            Text {
+                text: root.host;
+                color: Tokens.text-secondary;
+                font-size: Tokens.font-2;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            if root.people.length > 0: Flickable {
+                height: min(self.content-height, 5 * (Tokens.space-6 + Tokens.space-4));
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    for person[i] in root.people: PersonRow {
+                        person: person;
+                        selected: root.selected == i;
+                        chosen => {
+                            root.selected = i;
+                            root.again();
+                        }
+                    }
+                    PersonRow {
+                        person: { name: "", shown: "Somebody else", initial: "?" };
+                        selected: root.selected < 0;
+                        chosen => {
+                            root.selected = -1;
+                            password.text = "";
+                            name.take-focus();
+                        }
+                    }
+                }
+            }
+            name := Field {
+                height: root.selected < 0 ? Tokens.panel-height : 0px;
+                visible: root.selected < 0;
+                hint: "User name";
+                enabled: !root.busy;
+                accepted => { password.take-focus(); }
+            }
+            password := Field {
+                hint: "Password";
+                secret: true;
+                enabled: !root.busy;
+                accepted => { root.submit(); }
+            }
+            Text {
+                height: Tokens.font-1 * 3;
+                text: root.wait > 0
+                    ? "Too many wrong passwords. Try again in " + (root.wait >= 60
+                        ? ceil(root.wait / 60) + " min." : root.wait + " s.")
+                    : root.message;
+                color: root.wait > 0 ? Tokens.warning : Tokens.error;
+                font-size: Tokens.font-1;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: text;
+            }
+            Button {
+                text: root.busy ? "Logging in…" : "Log in";
+                primary: true;
+                enabled: root.ready;
+                clicked => { root.submit(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: root.height - self.height;
+        width: 100%;
+        height: self.preferred-height;
+        padding: Tokens.space-4;
+        spacing: Tokens.space-2;
+        Button {
+            text: "Keyboard: " + root.layout;
+            clicked => {
+                root.next-layout();
+                root.start();
+            }
+        }
+        Button {
+            text: "About";
+            clicked => {
+                root.about-open = true;
+                overlay-keys.focus();
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: "Restart";
+            clicked => {
+                root.confirm = "restart";
+                overlay-keys.focus();
+            }
+        }
+        Button {
+            text: "Shut down";
+            clicked => {
+                root.confirm = "shut-down";
+                overlay-keys.focus();
+            }
+        }
+    }
+
+    function close-overlays() {
+        root.confirm = "";
+        root.about-open = false;
+        root.start();
+    }
+    overlay-keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close-overlays();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // LOGIN-010: asked about once more.
+    if root.confirm != "": Rectangle {
+        background: Tokens.surface-0.with-alpha(70%);
+        TouchArea { clicked => { root.close-overlays(); } }
+        Rectangle {
+            width: Tokens.panel-height * 9;
+            height: ask.preferred-height;
+            background: Tokens.surface-1;
+            border-radius: Tokens.radius-2;
+            border-width: 1px;
+            border-color: Tokens.surface-3;
+            TouchArea { }
+            ask := VerticalLayout {
+                padding: Tokens.space-5;
+                spacing: Tokens.space-4;
+                Text {
+                    text: root.confirm == "restart" ? "Restart this machine?" : "Shut this machine down?";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: Tokens.space-3;
+                    Button {
+                        text: "Cancel";
+                        clicked => { root.close-overlays(); }
+                    }
+                    Button {
+                        text: root.confirm == "restart" ? "Restart" : "Shut down";
+                        primary: true;
+                        clicked => {
+                            if root.confirm == "restart" {
+                                root.restart();
+                            } else {
+                                root.shut-down();
+                            }
+                            root.close-overlays();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Slint's attribution (ADR-0002).
+    if root.about-open: Rectangle {
+        background: Tokens.surface-0;
+        AboutView {
+            width: min(parent.width, Tokens.panel-height * 18);
+            height: parent.height - Tokens.panel-height * 2;
+            y: 0px;
+            version: root.version;
+            licences: root.licences;
+        }
+        Button {
+            y: parent.height - self.height - Tokens.space-4;
+            text: "Close";
+            clicked => { root.close-overlays(); }
+        }
+    }
+}

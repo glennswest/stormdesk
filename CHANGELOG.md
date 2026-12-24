@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### 2026-12-23 (first desktop, #81; not on an image yet)
+- **feat:** `stormdesk-terminal`: a shell in a window, with scrollback, colours, selection, copy and
+  paste (`specs/terminal.md`).
+- **feat:** `stormdesk-login` and `stormdesk-greeter`: from a started machine to a user's session and
+  back, with passwords checked in Rust against `/etc/shadow`, a wait after wrong ones, restart and
+  shut down, and a choice of keyboard layout (`specs/login.md`, ADR-0013).
+- **feat:** `stormdesk-session` starts and ends the desktop, with a message bus or without, its
+  services as systemd user units where the user has a manager (SESS-001 to SESS-003, #24), and Log out in the panel's menu asks windows to close first (SESS-004).
+- **feat:** windows can be fullscreen (COMP-023). Programs started from the panel take focus.
+- **feat:** the panel's menu starts the terminal.
+- **build:** RPM packages `stormdesk`, `stormdesk-greeter` and `stormdesk-terminal`
+  (`packaging/build-rpm.sh`; #80 publishes them).
+- **change:** the private protocol is version 3.
+- **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
+  display wherever nothing changed (COMP-021).
+- **fix:** programs started from the panel no longer write into a pipe nobody reads.
+
 ### 2026-12-23 (licence)
 - **fix:** after a window closed, a click did not reach the window under it until the pointer moved.
 - **fix:** only the first stormdesk client had a working keyboard: the compositor gives all clients

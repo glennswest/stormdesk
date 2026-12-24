@@ -117,6 +117,8 @@ impl ShellSupervisor {
         if self.start_at.is_some_and(|t| now >= t) {
             self.start_at = None;
             match Command::new(&self.program)
+                // Standard output is for whoever started the compositor, who reads one line of it.
+                .stdout(std::io::stderr())
                 .args(&self.args)
                 .envs(self.env.iter().map(|(k, v)| (k, v)))
                 .spawn()

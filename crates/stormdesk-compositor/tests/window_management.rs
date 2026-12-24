@@ -44,7 +44,7 @@ use stormdesk_compositor::policy::Rect;
 use stormdesk_compositor::state::codes::{
     BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTALT, KEY_LEFTMETA, KEY_P, KEY_UP,
 };
-use stormdesk_compositor::state::{State, WindowInfo};
+use stormdesk_compositor::state::{LOGOUT_GRACE, State, WindowInfo};
 use stormdesk_proto::ipc::{
     CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame, write_frame,
 };
@@ -69,6 +69,8 @@ enum Cmd {
     Maximize,
     Unmaximize,
     Minimize,
+    Fullscreen,
+    Unfullscreen,
     OnPress(OnPress),
     /// Ask to move with the serial of the last press it was sent.
     Move,
@@ -156,6 +158,8 @@ impl Client {
             Cmd::Maximize => self.window().set_maximized(),
             Cmd::Unmaximize => self.window().unset_maximized(),
             Cmd::Minimize => self.window().set_minimized(),
+            Cmd::Fullscreen => self.window().set_fullscreen(None),
+            Cmd::Unfullscreen => self.window().unset_fullscreen(),
             Cmd::OnPress(p) => self.on_press = p,
             Cmd::Move => {
                 if let (Some(seat), Some(serial)) = (&self.seat, self.last_press) {
@@ -1621,4 +1625,97 @@ fn panel_009_super_alt_p_gives_the_panel_the_keyboard() {
         "focus did not come back when the surface went"
     );
     a.finish();
+}
+
+/// COMP-023-a: a fullscreen window covers its output and the panel, and goes back.
+#[test]
+fn comp_023_a_fullscreen() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let panel = start(&mut comp, Role::Panel { height: 40 });
+    assert!(
+        comp.run_until(LIMIT, |s| !s.layers().is_empty()).unwrap(),
+        "the panel maps"
+    );
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 800, 600));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    settle(&mut comp);
+    let before = window(comp.state(), "org.stormdesk.A").unwrap().geometry;
+
+    a.request(&mut comp, Cmd::Fullscreen);
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
+    a.pressed_since();
+    click(&mut comp, (600.0, 1070.0));
+    a.wait(&mut comp, |r| matches!(r, Report::Pressed));
+    assert!(!panel.pressed_since(), "the panel is under it");
+    // Super+Down does not take it out of fullscreen's size.
+    super_key(&mut comp, KEY_DOWN);
+    assert!(geometry_is(
+        &mut comp,
+        "org.stormdesk.A",
+        Rect::new(0, 0, 1920, 1080)
+    ));
+
+    a.request(&mut comp, Cmd::Unfullscreen);
+    assert!(geometry_is(&mut comp, "org.stormdesk.A", before));
+    click(&mut comp, (600.0, 1070.0));
+    panel.wait(&mut comp, |r| matches!(r, Report::Pressed));
+    a.finish();
+    panel.finish();
+}
+
+/// COMP-005: a program started from the shell takes focus with the token the shell was given.
+#[test]
+fn comp_005_launch_token() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let (a, b) = two_windows(&mut comp);
+    let s = comp.state_mut();
+    assert!(s.shell_request(&ShellToCompositor::RequestLaunchToken));
+    let Some(CompositorToShell::LaunchToken { token }) = s.take_to_shell().pop() else {
+        panic!("no token");
+    };
+    b.request(&mut comp, Cmd::Activate(token.clone()));
+    assert_eq!(comp.state().focused(), Some(id(&comp, "org.stormdesk.B")));
+    // It is good once.
+    a.request(&mut comp, Cmd::Activate(token));
+    assert_eq!(comp.state().focused(), Some(id(&comp, "org.stormdesk.B")));
+    a.finish();
+    b.finish();
+}
+
+/// SESS-004-a, SESS-004-b: logging out waits for the windows, says which stay, and can be forced.
+#[test]
+fn sess_004_logging_out() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let (a, b) = two_windows(&mut comp);
+    let b_id = id(&comp, "org.stormdesk.B");
+    let log_out = |force| ShellToCompositor::LogOut { force };
+    let now = std::time::Instant::now();
+    comp.state_mut().shell_request(&log_out(false));
+    a.finish();
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    // B does not close by itself.
+    comp.state_mut().check_logout(now);
+    assert!(comp.state_mut().take_to_shell().is_empty());
+    let late = std::time::Instant::now() + LOGOUT_GRACE;
+    comp.state_mut().check_logout(late);
+    comp.state_mut().check_logout(late);
+    let told = comp.state_mut().take_to_shell();
+    assert!(
+        matches!(&told[..], [CompositorToShell::LogOutBlocked { windows }] if windows[..] == [WindowId(b_id)]),
+        "{told:?}"
+    );
+    assert!(!comp.state().logged_out());
+    // Staying, then closing the last window, does not log out.
+    comp.state_mut()
+        .shell_request(&ShellToCompositor::CancelLogOut);
+    b.finish();
+    assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
+    assert!(!comp.state().logged_out());
+    comp.state_mut().shell_request(&log_out(false));
+    comp.state_mut().check_logout(late);
+    assert!(comp.state().logged_out(), "nothing is open");
 }

@@ -256,9 +256,9 @@ impl Nested {
         Ok(!self.host.closed)
     }
 
-    /// Run until the host closes the windows.
+    /// Run until the host closes the windows or the user has logged out (SESS-004).
     pub fn run(&mut self) -> Result<(), NestedError> {
-        while self.dispatch(FRAME)? {}
+        while !self.comp.state_mut().logged_out() && self.dispatch(FRAME)? {}
         Ok(())
     }
 

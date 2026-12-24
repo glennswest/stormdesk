@@ -3,8 +3,9 @@
 //!
 //! A QEMU guest boots this machine's kernel with this machine's files, read-only, as its root,
 //! with changes kept in memory, and starts systemd. An ordinary user's login session on the first
-//! virtual terminal, given its devices by logind, runs the compositor, the shell and a test
-//! window (`examples/vm_client.rs`) on the guest's display. The test looks at the display itself
+//! virtual terminal, given its devices by logind, runs `stormdesk-session`: the services as units of the
+//! user's systemd, the compositor with the shell on the guest's display, and a test window
+//! (`examples/vm_client.rs`) as an autostart entry. At the end it logs out (#24). The test looks at the display itself
 //! (QEMU's screendump), moves and clicks the guest's pointer, types on its keyboard, goes to
 //! another virtual terminal and back, and plugs a second display device and its monitor in and
 //! out. It needs `/dev/kvm`, `qemu-system-x86_64`, busybox and cpio, and no privileges.
@@ -51,7 +52,7 @@ exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 6] = [
+const ETC: [(&str, &str); 12] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
@@ -60,6 +61,14 @@ const ETC: [(&str, &str); 6] = [
         "auth required pam_permit.so
 account required pam_permit.so
 session required pam_systemd.so class=user type=wayland
+",
+    ),
+    // The same for the user's own systemd: the guest cannot read this machine's password file.
+    (
+        "pam.d/systemd-user",
+        "auth required pam_permit.so
+account required pam_permit.so
+session required pam_systemd.so
 ",
     ),
     (
@@ -107,20 +116,55 @@ StandardError=journal+console
 ExecStart=/bin/bash @DIR@/commands.sh
 ",
     ),
+    // The session's units, with this build's programs (see `run`).
+    (
+        "systemd/user/stormdesk-settingsd.service",
+        include_str!("../../data/systemd/user/stormdesk-settingsd.service"),
+    ),
+    (
+        "systemd/user/stormdesk-notifyd.service",
+        include_str!("../../data/systemd/user/stormdesk-notifyd.service"),
+    ),
+    (
+        "systemd/user/stormdesk-session.target",
+        include_str!("../../data/systemd/user/stormdesk-session.target"),
+    ),
+    // SESS-002: started with the session.
+    (
+        "xdg/autostart/vm-client.desktop",
+        "[Desktop Entry]\nType=Application\nName=Test window\nOnlyShowIn=stormdesk;\n\
+         Exec=\"@BIN@/examples/vm_client\"\n",
+    ),
+    (
+        "xdg/autostart/not-here.desktop",
+        "[Desktop Entry]\nType=Application\nName=Of another desktop\nOnlyShowIn=other;\n\
+         Exec=/bin/bash -c \"echo wrongly started > /dev/console\"\n",
+    ),
 ];
 
-/// The user's session.
+/// The user's session, and what it did, for the log (SESS-002, SESS-003).
 const DESKTOP: &str = "export NO_COLOR=1 RUST_LOG=info XCURSOR_PATH='@ICONS@'
 export LIBSEAT_BACKEND=logind
-'@BIN@/stormdesk-compositor' --backend drm --socket wayland-drm \\
-    --shell '@BIN@/stormdesk-shell' &
-for i in $(seq 100); do [ -S $XDG_RUNTIME_DIR/wayland-drm ] && break; sleep 0.1; done
-WAYLAND_DISPLAY=wayland-drm '@BIN@/examples/vm_client' &
-wait
+units='stormdesk-settingsd.service stormdesk-notifyd.service graphical-session.target'
+(
+    until systemctl --user -q is-active stormdesk-session.target; do sleep 0.2; done
+    echo units: $(systemctl --user is-active $units)
+    echo environment: $(systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE)=' | sort)
+) &
+'@BIN@/stormdesk-session'
+echo session over: $? $(systemctl --user is-active $units)
+echo environment left: $(systemctl --user show-environment | grep -c '^WAYLAND_DISPLAY=')
 ";
 
 /// What the test has the guest do, as root.
 const COMMANDS: &str = "card=/sys/kernel/config/vkms/second
+(
+    # For the log: why units failed, if any did.
+    sleep 15
+    for unit in $(systemctl --failed --plain --no-legend | cut -d' ' -f1); do
+        systemctl status -n 20 --no-pager $unit
+    done
+) &
 while read -r command; do
     echo \"guest: $command\"
     case $command in
@@ -169,6 +213,10 @@ pub fn run(root: &Path) -> Result<()> {
             .replace("@ICONS@", &root.join("assets/icons").to_string_lossy())
             .replace("@DIR@", &dir.to_string_lossy())
             .replace("@USER@", &user)
+            .replace(
+                "ExecStart=/usr/bin/stormdesk-",
+                &format!("ExecStart={}/stormdesk-", bin.display()),
+            )
     };
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
@@ -221,11 +269,11 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
-    // The panel's menu leads to About (MENU-012): the menu's last entry is just above the panel.
+    // The panel's menu leads to About (MENU-012): the entry above the menu's last, Log out.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu", STEP, |s| s.at(150, h - 60) != EMPTY)?;
-    vm.point(60, h - 60, (w, h))?;
+    vm.point(60, h - 92, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
         // It is larger than the test's window and covers its left edge.
@@ -251,8 +299,10 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     })?;
     vm.keys(&["alt", "f1"])?;
     vm.wait_for_log("the seat is ours", 1)?;
+    // All of it, with nothing left of the other terminal, whose text is in the corner.
     vm.wait_for("the desktop again", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
+            && (0..s.height / 4).all(|y| (0..s.width / 4).all(|x| s.at(x, y) == EMPTY))
     })?;
     vm.click()?;
     vm.wait_for("a click after coming back", STEP, |s| {
@@ -273,6 +323,23 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.wait_for("a key after the second display went", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
     })?;
+    // SESS-002, SESS-003: the services are units, with the session's environment.
+    vm.wait_for_log("units: active active active", 1)?;
+    vm.wait_for_log("environment: WAYLAND_DISPLAY=wayland-", 1)?;
+    vm.wait_for_log("XDG_CURRENT_DESKTOP=stormdesk XDG_SESSION_TYPE=wayland", 1)?;
+    ensure!(
+        !vm.log().contains("wrongly started"),
+        "another desktop's autostart entry was started"
+    );
+    // SESS-004: Log out, the last entry of the panel's menu, ends the session and its units.
+    vm.point(40, h - 20, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the menu again", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.point(60, h - 60, (w, h))?;
+    vm.click()?;
+    vm.wait_for_log("session over: 0 inactive inactive inactive", 1)?;
+    vm.wait_for_log("environment left: 0", 1)?;
+    println!("    session: units, environment, autostart, logout: seen");
     println!("    window, panel, title bar, pointer, click and key: seen");
     println!("    another virtual terminal and back, a second display in and out: seen");
     Ok(())
@@ -559,6 +626,12 @@ fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Resul
         std::fs::write(file, fill(text))?;
     }
     output(Command::new("chmod").arg("755").arg(&init))?;
+    // The guest's user reads some of these, whatever this process's umask is.
+    output(
+        Command::new("chmod")
+            .args(["-R", "a+rX"])
+            .arg(tree.join("etc")),
+    )?;
 
     let mut order: Vec<String> = Vec::new();
     for module in EARLY_MODULES {
