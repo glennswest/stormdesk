@@ -3242,6 +3242,8 @@ impl XdgShellHandler for State {
             .cloned();
         if let Some(window) = window {
             self.space.unmap_elem(&window);
+            // The pointer is on what was under it now, without having to move first.
+            self.refocus_pointer();
         }
     }
 }
