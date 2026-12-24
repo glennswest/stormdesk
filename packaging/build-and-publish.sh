@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 mkdir -p tmp
 archive=$PWD/tmp/stormdesk-rpms.tar
 rm -f "$archive"
+commit=$(git rev-parse HEAD)
 SC_BUILD_LARGE=1 SC_BUILD_OUT=stormdesk-rpms.tar SC_BUILD_OUT_TO=$archive \
   sc-build --wait scripts/release.sh
+built=$(tar -xOf "$archive" commit)
+[[ $built == "$commit" ]] || { echo "built $built, not $commit; nothing published" >&2; exit 1; }
 packaging/publish.sh "$archive" "$1" "$2"
