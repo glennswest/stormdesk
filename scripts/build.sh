@@ -10,4 +10,6 @@ if ! cargo deny --version 2>/dev/null | grep -qx "cargo-deny $CARGO_DENY_VERSION
   # From $HOME, so this repo's toolchain file does not apply to the tool's own build.
   (cd "$HOME" && cargo install --quiet --locked "cargo-deny@$CARGO_DENY_VERSION")
 fi
+# The login test's session starts its own message bus (LOGIN-009-a).
+command -v dbus-daemon >/dev/null || sudo -n dnf -y -q install dbus-daemon
 exec cargo xtask ci

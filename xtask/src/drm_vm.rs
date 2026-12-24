@@ -389,7 +389,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         s.bare(w / 2 - 230, h / 2) && s.at_centre(-100, 60) == TYPED
     })?;
 
-    dark_and_light(vm, (w, h))?;
+    dark_and_light(vm, (w, h), |s| s.at_centre(-100, 60) == TYPED)?;
 
     // To another virtual terminal and back (COMP-021-b).
     vm.keys(&["ctrl", "alt", "f2"])?;
@@ -469,7 +469,11 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
 }
 
 /// SET-008-a: Settings, a favourite in the menu, turns the desktop dark and back.
-fn dark_and_light(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
+fn dark_and_light(
+    vm: &mut Vm,
+    (w, h): (usize, usize),
+    closed: impl Fn(&Screen) -> bool,
+) -> Result<()> {
     let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
     vm.keys(&["meta_l"])?;
     vm.wait_for("the menu for Settings", STEP, |s| !s.bare(150, h - 60))?;
@@ -518,7 +522,7 @@ fn dark_and_light(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     vm.point(left + 880, top + 16, (w, h))?;
     vm.click()?;
     vm.wait_for("Settings closed", STEP, |s| {
-        s.bare(page.0, page.1) && s.at_centre(-100, 60) == TYPED
+        s.bare(page.0, page.1) && closed(s)
     })?;
     vm.point(w / 2, h / 2 + 100, (w, h))
 }

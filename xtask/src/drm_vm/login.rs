@@ -49,6 +49,10 @@ exec /run/programs/stormdesk-login
 pub(super) fn install(bin: &Path, to: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
 
+    ensure!(
+        Path::new("/usr/bin/dbus-daemon").exists(),
+        "the login test needs dbus-daemon installed"
+    );
     let open = || std::fs::Permissions::from_mode(0o755);
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir_all(to)?;
@@ -102,6 +106,9 @@ pub(super) fn check(vm: &mut Vm) -> Result<()> {
     vm.type_line("exit")?;
     vm.wait_for("the terminal closed", STEP, |s| s.bare(w / 2, h / 2 + 100))?;
 
+    // The settings work, over the bus that the session starts itself (SESS-002).
+    dark_and_light(vm, (w, h), |s| s.bare(w / 2, h / 2))?;
+
     log_out(vm, (w, h))?;
     vm.wait_for_log("the session ended", 1)?;
     vm.wait_for("the greeter again", STEP, greeter)?;
@@ -109,7 +116,7 @@ pub(super) fn check(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log("runtime directory: gone", 1)?;
     std::thread::sleep(Duration::from_secs(1));
     log_in(vm, 2)?;
-    println!("    greeter, refusal, login, terminal, logout and login again: seen");
+    println!("    greeter, refusal, login, terminal, settings, logout and login again: seen");
     Ok(())
 }
 

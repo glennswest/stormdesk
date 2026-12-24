@@ -36,5 +36,5 @@ then the password it was made with is refused.
 and after 30 s it is accepted.
 **LOGIN-009-a** — Given a machine that starts `stormdesk-login`, with one account, then the greeter shows; a
 wrong password is refused; the right one leads to the desktop, where the terminal in the menu runs a command
-as that user; logging out leads back to the greeter, the runtime directory is gone, and the user can log in
+as that user and Settings switches light and dark; logging out leads back to the greeter, the runtime directory is gone, and the user can log in
 again. (`cargo xtask drm-test`)
