@@ -61,7 +61,9 @@ fn sess_002_a_order() {
             .position(|l| l.starts_with(what))
             .unwrap_or_else(|| panic!("no {what} in {log}"))
     };
-    assert!(at("start settingsd") < at("start compositor"), "{log}");
+    // settingsd and the compositor start one right after the other and write down when they first
+    // run, which may be the other way round; in which order they are started, SESS-002-b sees.
+    assert!(at("start settingsd") < at("start notifyd"), "{log}");
     assert!(at("start compositor") < at("start notifyd"), "{log}");
     assert!(at("start compositor") < at("start auto"), "{log}");
     assert!(log.contains("start notifyd wl-7 wayland"), "{log}");

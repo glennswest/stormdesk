@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use stormdesk_proto::settings::{INTERFACE, OBJECT_PATH};
-use stormdesk_shell::settings::{Edge, ShellSettings, follow};
+use stormdesk_shell::settings::{Edge, ShellSettings, follow, follow_starts};
 use zbus::object_server::SignalEmitter;
 
 /// Answers Get from a table, like settingsd with these values stored.
@@ -86,5 +86,50 @@ async fn reads_stored_settings_then_follows_changes() {
         .unwrap();
     let s = next(&mut rx).await;
     assert_eq!((s.panel_height, s.edge), (48, Edge::Top));
+    follower.abort();
+}
+
+/// A settingsd that is up only after the shell is read then, not left at the defaults.
+#[tokio::test]
+async fn a_late_settingsd_is_read_when_it_starts() {
+    let (a, b) = tokio::net::UnixStream::pair().unwrap();
+    let server = zbus::connection::Builder::unix_stream(a)
+        .server(zbus::Guid::generate())
+        .unwrap()
+        .p2p()
+        .build();
+    let client = zbus::connection::Builder::unix_stream(b).p2p().build();
+    let (server, client) = tokio::join!(server, client);
+    let (server, client) = (server.unwrap(), client.unwrap());
+    // Until something is served, a call would wait: there is nobody to refuse it.
+    server
+        .object_server()
+        .at("/elsewhere", Stored(HashMap::new()))
+        .await
+        .unwrap();
+
+    let (started, starting) = tokio::sync::mpsc::unbounded_channel::<bool>();
+    let starts = futures_util::stream::unfold(starting, |mut rx| async move {
+        rx.recv().await.map(|started| (started, rx))
+    });
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let follower = tokio::spawn(async move {
+        follow_starts(&client, ShellSettings::default(), starts, move |s| {
+            tx.send(s).is_ok()
+        })
+        .await
+    });
+    assert_eq!(next(&mut rx).await, ShellSettings::default());
+
+    let stored = Stored(HashMap::from([
+        ("appearance.color-scheme", "dark"),
+        ("panel.height", "32"),
+        ("panel.edge", "top"),
+        ("window-list.all-workspaces", "false"),
+    ]));
+    server.object_server().at(OBJECT_PATH, stored).await.unwrap();
+    started.send(true).unwrap();
+    let s = next(&mut rx).await;
+    assert_eq!((s.dark, s.panel_height, s.edge), (true, 32, Edge::Top));
     follower.abort();
 }
