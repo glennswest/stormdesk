@@ -37,7 +37,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-019 | MUST | M1 | Scales: every surface is told the output's scale, fractional ones included (fractional-scale-v1), and is shown at its logical size through a viewport; a client draws scale × logical pixels. Touch: the seat has a touch device, and a tap reaches the surface under it as a press and release. (#72) |
 | COMP-020 | MUST | M1 | Cursors and drag-and-drop: a client sets the pointer's cursor by name (cursor-shape-v1) or as an image surface. A drag (wl_data_device) carries text and file lists from one client's surface to another's, which may accept a copy, a move or a link; the source hears which. (#73) On a compositor without cursor-shape-v1, stormdesk's windows show named cursors from the user's cursor theme, or a plain arrow of their own where the theme has none. (#76) |
 | COMP-021 | MUST | M1 | On bare metal, Ctrl+Alt+F1 to F12 switch to that virtual terminal. While another is shown the compositor draws nothing and reads no input; its clients keep running. When it is shown again, its outputs are back as they were, with monitors plugged in or out meanwhile taken into account. (#6) |
-| COMP-022 | MUST | M1 | A window that asks to be fullscreen fills its output, without a title bar, above the panel, and takes no move or resize; only overlay surfaces show above it. When it no longer asks, it is back where it was, maximized if it was. While another window is on top of it, the panel shows. |
+| COMP-023 | MUST | M1 | A window that asks to be fullscreen fills its output, without a title bar, above the panel, and takes no move or resize; only overlay surfaces show above it. When it no longer asks, it is back where it was, maximized if it was. While another window is on top of it, the panel shows. |
 
 ## Client errors
 A client request that the protocol makes an error is answered with that error for that client;
@@ -55,7 +55,7 @@ shown where it is moved to; a click and a key reach the client, which takes focu
 display device is added, its monitor becomes an output without a restart, and the monitor and the
 device can be removed again while the rest keeps working.
 (`cargo xtask drm-test`)
-**COMP-022-a** — Given the panel and a window, when the window asks to be fullscreen, then it has the
+**COMP-023-a** — Given the panel and a window, when the window asks to be fullscreen, then it has the
 output's size at its corner and covers the panel, and a click at the bottom reaches it; when it stops,
 it is where it was.
 **COMP-021-a** — Given Ctrl and Alt held, when F2 is pressed, then the compositor asks the seat for

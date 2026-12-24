@@ -20,7 +20,7 @@ there, and `stormdesk-login` checks the answer and starts the session (#81, ADR-
 | LOGIN-004 | MUST | M1 | A refusal says the same thing whatever the reason, and an unknown name takes as long as a wrong password. |
 | LOGIN-005 | MUST | M1 | After 5 wrong passwords in a row for a name, that name is refused for 30 s, twice as long after each further one, up to 15 min. The greeter shows the time left. A right password starts the count again. |
 | LOGIN-006 | MUST | M1 | The greeter runs as a user of its own without rights. Only `stormdesk-login` reads `/etc/shadow`, and it answers only the greeter it started. |
-| LOGIN-007 | MUST | M1 | The session runs as the user, with the user's groups, in the home directory (`/` when it is missing), with only `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `LANG`, the `XDG_*` session variables and the seat's in its environment. |
+| LOGIN-007 | MUST | M1 | The session runs as the user, with the user's groups and those that own the display and input devices (`video`, `input`), in the home directory (`/` when it is missing), with only `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `LANG`, the `XDG_*` session variables and the seat's in its environment. |
 | LOGIN-008 | MUST | M1 | `XDG_RUNTIME_DIR` is `/run/user/<uid>`, the user's own and closed to others (0700). It is removed when the session ends. |
 | LOGIN-009 | MUST | M1 | When the session ends, whatever the reason, the greeter is back. A greeter or session that ends at once is started again with a growing delay, up to 10 s. |
 | LOGIN-010 | MUST | M1 | The greeter has buttons to restart and to shut down, each asked about once more. |

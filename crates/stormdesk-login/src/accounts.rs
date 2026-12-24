@@ -65,14 +65,20 @@ pub fn people(accounts: &[Account]) -> Vec<Person> {
     people
 }
 
-/// LOGIN-007: the groups of `account`, its own first, from a `group` file.
+/// The groups that own the display and input devices. Whoever is at the display gets them for the
+/// session, as nothing hands out the devices one by one (ADR-0012, ADR-0013).
+const DEVICES: [&str; 2] = ["video", "input"];
+
+/// LOGIN-007: the groups of `account`, its own first, from a `group` file, and the devices'.
 pub fn groups(group: &str, account: &Account) -> Vec<u32> {
     let mut ids = vec![account.gid];
     for line in group.lines() {
         let f: Vec<&str> = line.split(':').collect();
-        let [_, _, gid, members] = f[..] else { continue };
+        let [name, _, gid, members] = f[..] else {
+            continue;
+        };
         if let Ok(gid) = gid.parse()
-            && members.split(',').any(|m| m == account.name)
+            && (DEVICES.contains(&name) || members.split(',').any(|m| m == account.name))
             && !ids.contains(&gid)
         {
             ids.push(gid);
@@ -122,8 +128,8 @@ mod tests {
 
     #[test]
     fn login_007_groups() {
-        let group = "wheel:x:10:zoe,ann\nann:x:1000:ann\nvideo:x:39:joann\ninput:x:104:ann\n";
-        assert_eq!(groups(group, &accounts(PASSWD)[3]), [1000, 10, 104]);
+        let group = "wheel:x:10:zoe,ann\nann:x:1000:ann\naudio:x:63:joann\nvideo:x:39:\ninput:x:104:ann\n";
+        assert_eq!(groups(group, &accounts(PASSWD)[3]), [1000, 10, 39, 104]);
     }
 
     #[test]

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=A shell in a window
+Exec=stormdesk-terminal
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
+Keywords=shell;command;prompt;
+StartupWMClass=stormdesk-terminal

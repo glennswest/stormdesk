@@ -262,7 +262,7 @@ struct WmData {
     focus_on_map: bool,
     /// COMP-007: while maximized, the usable area it was last fitted to.
     fitted: Option<Rect>,
-    /// COMP-022: while fullscreen, the frame to restore.
+    /// COMP-023: while fullscreen, the frame to restore.
     fullscreen: Option<Rect>,
     /// The client asked to be fullscreen before it mapped.
     fullscreen_on_map: bool,
@@ -1217,7 +1217,7 @@ impl State {
         self.place_at(window, (usable.x, usable.y));
     }
 
-    /// COMP-022: fill the output (`on`, else the one the window is on), above the panel.
+    /// COMP-023: fill the output (`on`, else the one the window is on), above the panel.
     fn fullscreen(&mut self, window: &Window, on: Option<Output>) {
         let (Some(current), Some(toplevel)) = (self.window_rect(window), window.toplevel()) else {
             return;
@@ -1244,7 +1244,7 @@ impl State {
         self.place_at(window, (area.loc.x, area.loc.y));
     }
 
-    /// COMP-022: back to the frame it had, maximized if it was.
+    /// COMP-023: back to the frame it had, maximized if it was.
     fn unfullscreen(&mut self, window: &Window) {
         let Some(rect) = with_wm(window, |d| {
             d.fitted = None;
@@ -1277,7 +1277,7 @@ impl State {
         }
     }
 
-    /// COMP-022: a window that has not mapped yet is to be fullscreen, or not after all. It hears
+    /// COMP-023: a window that has not mapped yet is to be fullscreen, or not after all. It hears
     /// the output's size at once, so its first picture fits.
     fn fullscreen_when_mapped(&mut self, surface: &ToplevelSurface, full: bool) {
         if let Some(w) = self
@@ -1305,7 +1305,7 @@ impl State {
         }
     }
 
-    /// COMP-022: whether the top window on `output` is fullscreen, so that nothing but overlay
+    /// COMP-023: whether the top window on `output` is fullscreen, so that nothing but overlay
     /// layer surfaces shows above it.
     fn is_covered(&self, output: &Output) -> bool {
         let top = self.space.elements().rev().find(|w| {
@@ -1740,7 +1740,7 @@ impl State {
     }
 
     fn start_grab(&mut self, window: Window, button: u32, kind: GrabKind, forwarded: bool) {
-        // COMP-022: a fullscreen window stays where it is.
+        // COMP-023: a fullscreen window stays where it is.
         if with_wm(&window, |d| d.fullscreen.is_some()) {
             return;
         }

@@ -1627,9 +1627,9 @@ fn panel_009_super_alt_p_gives_the_panel_the_keyboard() {
     a.finish();
 }
 
-/// COMP-022-a: a fullscreen window covers its output and the panel, and goes back.
+/// COMP-023-a: a fullscreen window covers its output and the panel, and goes back.
 #[test]
-fn comp_022_a_fullscreen() {
+fn comp_023_a_fullscreen() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let panel = start(&mut comp, Role::Panel { height: 40 });
     assert!(

@@ -21,10 +21,17 @@ display or makes a user's runtime directory. (ADR-0012 is the hardware layer's, 
 - Becoming the user is done without `unsafe`: the daemon starts itself again in a mode that sets
   the groups, the group and the user through nix, checks that root cannot be had back, and then
   executes the session.
+- The session gets the groups `video` and `input` on top of the user's own, because the compositor
+  opens the devices with its own rights (ADR-0012). A user who is not at the display has neither.
+- The greeter's account need not exist: without one the greeter runs with an ID of a range nobody
+  hands out.
 - `stormdesk-session` supervises the user's part. It uses a message bus when there is one and goes
   without when there is none.
 
 ## Consequences
+- Any program of the user at the display can read the keyboard while the session lasts, also when
+  another terminal is shown. ADR-0012 accepts this for machines with one user, until there is a
+  device broker.
 - No fingerprint, smart card or network accounts yet.
 - The hash crates have had no audit of their own. The tests check them against hashes made by the
   system's `crypt`.

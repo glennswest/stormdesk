@@ -13,8 +13,11 @@ use stormdesk_proto::login::LOGIN_SOCKET_ENV;
 use tracing::{info, warn};
 
 const USAGE: &str = "stormdesk-login [--vt N]\n  --vt  the virtual terminal to show the desktop on (1)";
-/// The user the greeter runs as; its package makes it.
+/// The user the greeter runs as.
 const GREETER_USER: &str = "stormdesk-greeter";
+/// Its user and group ID where no account has that name: from a range nobody hands out, so that
+/// an image needs no account for it.
+const GREETER_ID: u32 = 60999;
 const RUNTIME_BASE: &str = "/run/user";
 const SOCKET_DIR: &str = "/run/stormdesk-login";
 /// A run shorter than this has failed.
@@ -79,7 +82,14 @@ fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<
         .accounts()
         .into_iter()
         .find(|a| a.name == GREETER_USER)
-        .with_context(|| format!("there is no user {GREETER_USER}"))?;
+        .unwrap_or_else(|| Account {
+            name: GREETER_USER.into(),
+            uid: GREETER_ID,
+            gid: GREETER_ID,
+            full_name: String::new(),
+            home: "/".into(),
+            shell: "/sbin/nologin".into(),
+        });
     let (listener, socket) = serve::listen(Path::new(SOCKET_DIR), greeter.uid, greeter.gid)
         .context("the greeter's socket")?;
     let runtime = run::make_runtime_dir(Path::new(RUNTIME_BASE), greeter.uid, greeter.gid)
