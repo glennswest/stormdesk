@@ -376,6 +376,18 @@ fn ci() -> Result<()> {
         "warnings",
     ])?;
     cargo(&["test", "--locked", "-p", "fontique", "--lib"])?;
+    // MENU-006 is about the speed of what we ship.
+    cargo(&[
+        "test",
+        "--locked",
+        "--release",
+        "-p",
+        "stormdesk-model",
+        "--lib",
+        "menu_006",
+        "--",
+        "--nocapture",
+    ])?;
     cargo_deny()
 }
 

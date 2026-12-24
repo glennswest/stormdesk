@@ -165,6 +165,7 @@ ExecStart=/bin/bash @DIR@/commands.sh
 
 /// The user's session, and what it did, for the log (SESS-002, SESS-003).
 const DESKTOP: &str = "export NO_COLOR=1 RUST_LOG=info XCURSOR_PATH='@ICONS@'
+export XDG_DATA_DIRS='@ICONS@/../../data:/usr/share'
 @SEAT@
 units='stormdesk-settingsd.service stormdesk-notifyd.service graphical-session.target'
 (
@@ -310,6 +311,9 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu", STEP, |s| !s.bare(150, h - 60))?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of the menu", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("menu.ppm"))?;
     vm.point(60, h - 64, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {

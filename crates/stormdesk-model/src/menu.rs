@@ -426,12 +426,11 @@ mod tests {
             )
         }));
         let t = std::time::Instant::now();
-        let _ = idx.search("ap1");
-        // Debug builds are slow; the release benchmark target is 16 ms.
-        assert!(
-            t.elapsed().as_millis() < 200,
-            "search took {:?}",
-            t.elapsed()
-        );
+        let found = idx.search("ap1").len();
+        let took = t.elapsed();
+        println!("MENU-006: {found} of 2,000 entries found in {took:?}");
+        // `cargo xtask ci` runs this optimized too, where the requirement holds.
+        let limit = if cfg!(debug_assertions) { 200 } else { 16 };
+        assert!(took.as_millis() < limit, "search took {took:?}");
     }
 }
