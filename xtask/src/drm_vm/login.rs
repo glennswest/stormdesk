@@ -167,7 +167,9 @@ fn check_tabs(vm: &mut Vm) -> Result<()> {
     vm.wait_for("another login", STEP, on(4))?;
     std::thread::sleep(Duration::from_secs(1));
     vm.type_line(PASSWORD)?;
-    vm.wait_for("the refusal of a second session", STEP, |s| on(4)(s) && error(s))?;
+    vm.wait_for("the refusal of a second session", STEP, |s| {
+        on(4)(s) && error(s)
+    })?;
     picture(vm, "second")?;
     vm.keys(&["ctrl", "alt", "f3"])?;
     let Rgb(r, g, b) = LIGHT.surface[1];

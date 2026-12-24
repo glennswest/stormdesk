@@ -54,14 +54,21 @@ pub struct Person {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GreeterRequest {
-    Hello { proto_version: u32 },
-    Login { name: String, password: String },
+    Hello {
+        proto_version: u32,
+    },
+    Login {
+        name: String,
+        password: String,
+    },
     Restart,
     ShutDown,
     /// How far the boot is.
     Stages,
     /// The log's lines from number `from` on.
-    Log { from: u64 },
+    Log {
+        from: u64,
+    },
 }
 
 // By hand, so that no log ever has a password in it.

@@ -97,11 +97,18 @@ mod tests {
     #[test]
     fn boot_005_a_when_the_login_starts() {
         let of = |network: &str| {
-            read(&(line("Hardware", "done") + &line("Network", network) + &line("Desktop", "waiting")))
+            read(
+                &(line("Hardware", "done")
+                    + &line("Network", network)
+                    + &line("Desktop", "waiting")),
+            )
         };
         assert!(settled(&of("done")) && settled(&of("failed")));
         assert!(!settled(&of("working")) && !settled(&of("waiting")));
-        assert!(settled(&read("")), "init that reports nothing holds nothing up");
+        assert!(
+            settled(&read("")),
+            "init that reports nothing holds nothing up"
+        );
     }
 
     #[test]

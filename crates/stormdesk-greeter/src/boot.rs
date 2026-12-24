@@ -200,7 +200,11 @@ pub fn show_log(login: Login, terminals: Terminals) -> Result<()> {
         login,
         move || GreeterRequest::Log { from: from.get() },
         move |reply| {
-            if let LoginReply::Log { lines: new, next: n } = reply {
+            if let LoginReply::Log {
+                lines: new,
+                next: n,
+            } = reply
+            {
                 next.set(n);
                 if !new.is_empty() {
                     lines.borrow_mut().add(new);
@@ -238,7 +242,10 @@ mod tests {
         assert_eq!(part(&[]), 0.0);
         assert!(failed(&stages) && !failed(&stages[..3]));
         let r = row(&stages[3]);
-        assert_eq!((r.progress, r.reason.as_str()), (3, "No DHCP answer on eth0"));
+        assert_eq!(
+            (r.progress, r.reason.as_str()),
+            (3, "No DHCP answer on eth0")
+        );
     }
 
     #[test]

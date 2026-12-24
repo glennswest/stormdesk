@@ -16,8 +16,7 @@ use stormdesk_login::stages;
 use stormdesk_proto::login::{BOOT_TAB, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, TABS_ENV};
 use tracing::{info, warn};
 
-const USAGE: &str =
-    "stormdesk-login [--vt N | --tabs]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6";
+const USAGE: &str = "stormdesk-login [--vt N | --tabs]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6";
 /// The user the greeter runs as.
 const GREETER_USER: &str = "stormdesk-greeter";
 /// Its user and group ID where no account has that name: from a range nobody hands out, so that

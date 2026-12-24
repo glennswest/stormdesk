@@ -1,10 +1,10 @@
 //! Answering the greeter.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,11 +170,7 @@ impl Login {
     }
 
     /// Talk with the greeter on `terminal` until somebody has logged in or it is gone.
-    pub fn converse(
-        &self,
-        stream: &mut UnixStream,
-        terminal: u8,
-    ) -> Result<Outcome, FrameError> {
+    pub fn converse(&self, stream: &mut UnixStream, terminal: u8) -> Result<Outcome, FrameError> {
         loop {
             let request = match read_frame(stream) {
                 Ok(r) => r,
@@ -189,12 +185,12 @@ impl Login {
                         boot.login_ready.store(true, Ordering::Relaxed);
                     }
                     LoginReply::Welcome {
-                    proto_version: PROTO_VERSION,
-                    host: nix::unistd::gethostname()
-                        .map(|h| h.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                    people: accounts::people(&self.files.accounts()),
-                }
+                        proto_version: PROTO_VERSION,
+                        host: nix::unistd::gethostname()
+                            .map(|h| h.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        people: accounts::people(&self.files.accounts()),
+                    }
                 }
                 GreeterRequest::Login { name, password } => {
                     match self
