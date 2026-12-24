@@ -137,6 +137,8 @@ impl Pty {
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
             .env_remove("COLUMNS")
+            // The terminal's own; it has been used.
+            .env_remove(stormdesk_platform::ACTIVATION_TOKEN_ENV)
             .env_remove("LINES")
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))

@@ -1,0 +1,45 @@
+[package]
+name = "stormdesk-greeter"
+description = "stormdesk's greeter: who is there, before the session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-greeter"
+path = "src/main.rs"
+
+[dependencies]
+stormdesk-platform.workspace = true
+stormdesk-proto.workspace = true
+stormdesk-theme.workspace = true
+slint.workspace = true
+wayland-client.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# The clock: the local time zone.
+chrono.workspace = true
+
+[dev-dependencies]
+stormdesk-compositor.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+stormdesk-theme.workspace = true
+
+# Slint's generated code carries #[allow(unsafe_code)]; see stormdesk-shell.
+[lints.rust]
+warnings = "deny"
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"

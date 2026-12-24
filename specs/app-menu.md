@@ -24,7 +24,7 @@ quick actions.
 | MENU-009 | MUST | M2 | Menu index updates within 2 s of desktop entries being added/removed (inotify). |
 | MENU-010 | SHOULD | M4 | Search providers from extensions (calculator, files, settings pages) appear as sections below apps. |
 | MENU-011 | MUST | M2 | Honours `NoDisplay`, `Hidden`, `OnlyShowIn`/`NotShowIn` with desktop name `stormdesk`, `TryExec`. |
-| MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. Until the full menu (#28), the button opens a list: Settings, About stormdesk (#84). |
+| MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. Until the full menu (#28), the button opens a list: Terminal, Settings, About stormdesk, Log out (#84). |
 
 Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.
 

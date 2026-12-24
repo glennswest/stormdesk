@@ -244,11 +244,12 @@ impl Drm {
         &mut self.comp
     }
 
-    /// Run until the process is killed.
+    /// Run until the user has logged out (SESS-004) or the process is killed.
     pub fn run(&mut self) -> Result<(), DrmBackendError> {
-        loop {
+        while !self.comp.state_mut().logged_out() {
             self.dispatch(Duration::from_secs(1))?;
         }
+        Ok(())
     }
 
     /// Handle what clients and devices sent, waiting up to `timeout`, and draw the outputs that

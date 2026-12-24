@@ -97,8 +97,13 @@ pub struct Compositor {
 impl Compositor {
     /// Send each linked shell the window list's feed, if it changed since that shell last had it.
     fn feed_shells(&mut self) {
+        self.state.check_logout(Instant::now());
+        let messages = self.state.take_to_shell();
         if self.links.is_empty() {
             return;
+        }
+        for m in &messages {
+            self.links.retain_mut(|l| l.send(m));
         }
         let feed = self.state.shell_windows();
         self.links.retain_mut(|l| l.send(&feed));
@@ -294,11 +299,12 @@ impl Headless {
         }
     }
 
-    /// Run until the process is killed.
+    /// Run until the user has logged out (SESS-004) or the process is killed.
     pub fn run(&mut self) -> Result<(), HeadlessError> {
-        loop {
+        while !self.comp.state.logged_out() {
             self.dispatch(Duration::from_secs(1))?;
         }
+        Ok(())
     }
 
     /// The text of the clipboard (or the primary selection) a client holds: asks it, serving it

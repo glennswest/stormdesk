@@ -221,11 +221,11 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
-    // The panel's menu leads to About (MENU-012): the menu's last entry is just above the panel.
+    // The panel's menu leads to About (MENU-012): the entry above the menu's last, Log out.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu", STEP, |s| s.at(150, h - 60) != EMPTY)?;
-    vm.point(60, h - 60, (w, h))?;
+    vm.point(60, h - 92, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
         // It is larger than the test's window and covers its left edge.

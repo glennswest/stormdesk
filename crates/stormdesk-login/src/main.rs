@@ -86,6 +86,7 @@ fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<
         .context("the greeter's runtime directory")?;
     let mut env = run::environment(&greeter, &runtime, terminal, "greeter", lang());
     env.push((LOGIN_SOCKET_ENV, socket.into()));
+    env.extend(layout());
     let program = [
         own("stormdesk-compositor"),
         "--backend".into(),
@@ -118,7 +119,8 @@ fn greet(login: &mut Login, files: &Files, terminal: Terminal) -> Result<Option<
 fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<()> {
     let runtime = run::make_runtime_dir(Path::new(RUNTIME_BASE), account.uid, account.gid)
         .context("the user's runtime directory")?;
-    let env = run::environment(account, &runtime, terminal, "user", lang());
+    let mut env = run::environment(account, &runtime, terminal, "user", lang());
+    env.extend(layout());
     let mut child = run::start(
         account,
         &files.groups(account),
@@ -143,6 +145,17 @@ fn finish(child: &mut std::process::Child, runtime: &Path, terminal: Terminal) {
     if let Err(e) = run::take_back(terminal) {
         warn!(%e, "taking the terminal back");
     }
+}
+
+/// LOGIN-011: the machine's keyboard layout, from `XKBLAYOUT` in `/etc/vconsole.conf`, by the name
+/// the keymap library reads it from.
+fn layout() -> Option<(&'static str, OsString)> {
+    let conf = std::fs::read_to_string("/etc/vconsole.conf").ok()?;
+    let line = conf
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("XKBLAYOUT="))?;
+    let layout = line.trim_matches('"');
+    (!layout.is_empty()).then(|| ("XKB_DEFAULT_LAYOUT", layout.into()))
 }
 
 /// The machine's language: `LANG` of this process, else `/etc/locale.conf`.

@@ -28,8 +28,11 @@ use slint::{
 };
 use stormdesk_model::apps::AppIndex;
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
+use stormdesk_platform::ACTIVATION_TOKEN_ENV;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
-use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, WindowId, WorkspaceId};
+use stormdesk_proto::ipc::{
+    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, WorkspaceId,
+};
 use stormdesk_proto::window_list::WindowListFile;
 use tracing::{debug, info, warn};
 
@@ -86,11 +89,27 @@ enum Choice {
     Close(Vec<WindowId>),
     /// One of stormdesk's own programs, with its arguments.
     Run(&'static str, &'static [&'static str]),
+    /// SESS-004: ask the windows to close and log out, or without waiting for them.
+    LogOut { force: bool },
+    /// SESS-004: stay after all.
+    Stay,
 }
+
+/// A program the user is starting, waiting for its activation token (COMP-005).
+#[derive(Debug)]
+struct Launch {
+    id: u64,
+    app: String,
+    command: Vec<String>,
+}
+
+/// How long a program waits for its token before it starts without.
+const TOKEN_WAIT: Duration = Duration::from_millis(500);
 
 /// MENU-012: the main menu's entries, each with the program it starts. The application list
 /// arrives with #28.
-const MAIN_MENU: [(&str, &str, &[&str]); 2] = [
+const MAIN_MENU: [(&str, &str, &[&str]); 3] = [
+    ("Terminal", "stormdesk-terminal", &[]),
     ("Settings", "stormdesk-settings", &[]),
     ("About stormdesk", "stormdesk-shell", &["--about"]),
 ];
@@ -104,13 +123,22 @@ fn own_program(program: &str) -> String {
         .map_or_else(|| program.to_owned(), |p| p.to_string_lossy().into_owned())
 }
 
-/// Start `program` for `app` on its own, without the shell's link to the compositor.
-fn spawn<S: AsRef<std::ffi::OsStr> + std::fmt::Debug>(app: &str, program: &str, args: &[S]) {
-    let child = Command::new(program)
+/// Start `command` for `app` on its own, without the shell's link to the compositor; `token` lets
+/// its first window take focus (COMP-005).
+fn spawn(app: &str, command: &[String], token: Option<&str>) {
+    let Some((program, args)) = command.split_first() else {
+        return;
+    };
+    let mut child = Command::new(program);
+    child
         .args(args)
         .env_remove(COMPOSITOR_SOCKET_ENV)
-        .stdin(Stdio::null())
-        .spawn();
+        .env_remove(ACTIVATION_TOKEN_ENV)
+        .stdin(Stdio::null());
+    if let Some(token) = token {
+        child.env(ACTIVATION_TOKEN_ENV, token);
+    }
+    let child = child.spawn();
     match child {
         Ok(mut child) => {
             info!(app, pid = child.id(), "launched");
@@ -134,6 +162,11 @@ pub struct Shared {
     choices: RefCell<Vec<Choice>>,
     /// A panel that gave the keyboard back (PANEL-009), for its host.
     released: Cell<Option<u32>>,
+    /// Programs waiting for their activation token, oldest first, and the next one's number.
+    launches: RefCell<Vec<Launch>>,
+    next_launch: Cell<u64>,
+    /// The panel and place of the main menu when it was last open, for the logout menu.
+    menu_place: Cell<Option<(u32, (f32, f32, f32, f32))>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -164,6 +197,9 @@ impl Shared {
             pending_menu: RefCell::new(None),
             choices: RefCell::new(Vec::new()),
             released: Cell::new(None),
+            launches: RefCell::new(Vec::new()),
+            next_launch: Cell::new(0),
+            menu_place: Cell::new(None),
         });
         shared.refresh();
         shared
@@ -182,22 +218,37 @@ impl Shared {
 
     /// Take a message from the compositor: the window feed replaces the list's windows.
     pub fn apply(&self, msg: CompositorToShell) {
-        if let CompositorToShell::Windows { windows, focused } = msg {
-            let windows = windows
-                .into_iter()
-                .map(|w| Window {
-                    id: w.id,
-                    app_id: w.app_id,
-                    title: w.title,
-                    // Workspaces arrive with #31; until then every window is on the first.
-                    workspace: WorkspaceId(0),
-                    minimized: w.minimized,
-                    urgent: w.urgent,
-                })
-                .collect();
-            self.list.borrow_mut().sync(windows, focused);
-            self.refresh();
+        match msg {
+            CompositorToShell::LaunchToken { token } => {
+                let first = {
+                    let mut launches = self.launches.borrow_mut();
+                    (!launches.is_empty()).then(|| launches.remove(0))
+                };
+                if let Some(l) = first {
+                    spawn(&l.app, &l.command, Some(&token));
+                }
+            }
+            CompositorToShell::LogOutBlocked { windows } => self.logout_blocked(&windows),
+            CompositorToShell::Windows { windows, focused } => self.show_windows(windows, focused),
+            _ => {}
         }
+    }
+
+    fn show_windows(&self, windows: Vec<ShellWindow>, focused: Option<WindowId>) {
+        let windows = windows
+            .into_iter()
+            .map(|w| Window {
+                id: w.id,
+                app_id: w.app_id,
+                title: w.title,
+                // Workspaces arrive with #31; until then every window is on the first.
+                workspace: WorkspaceId(0),
+                minimized: w.minimized,
+                urgent: w.urgent,
+            })
+            .collect();
+        self.list.borrow_mut().sync(windows, focused);
+        self.refresh();
     }
 
     fn refresh(&self) {
@@ -247,22 +298,77 @@ impl Shared {
     }
 
     /// WLIST-004: start a new instance of `app_id`.
-    fn launch(&self, app_id: &str) {
+    fn launch(self: &Rc<Self>, app_id: &str) {
         let Some(cmd) = self.command(app_id) else {
             warn!(app_id, "no desktop entry with a command for this app");
             return;
         };
-        if let Some((program, args)) = cmd.split_first() {
-            spawn(app_id, program, args);
+        self.start(app_id, cmd);
+    }
+
+    /// Start `command`, with an activation token if the compositor gives one in time.
+    fn start(self: &Rc<Self>, app: &str, command: Vec<String>) {
+        if !self.send(ShellToCompositor::RequestLaunchToken) {
+            spawn(app, &command, None);
+            return;
         }
+        let id = self.next_launch.get();
+        self.next_launch.set(id + 1);
+        self.launches.borrow_mut().push(Launch {
+            id,
+            app: app.to_owned(),
+            command,
+        });
+        let shared = Rc::downgrade(self);
+        Timer::single_shot(TOKEN_WAIT, move || {
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            let late = {
+                let mut launches = shared.launches.borrow_mut();
+                let at = launches.iter().position(|l| l.id == id);
+                at.map(|i| launches.remove(i))
+            };
+            if let Some(l) = late {
+                spawn(&l.app, &l.command, None);
+            }
+        });
+    }
+
+    /// SESS-004: say which windows are still open, and let the user end the session anyway.
+    fn logout_blocked(&self, windows: &[WindowId]) {
+        // Choosing one of them shows that window, to deal with it.
+        let (mut entries, mut choices): (Vec<String>, Vec<Choice>) = self
+            .list
+            .borrow()
+            .windows()
+            .iter()
+            .filter(|w| windows.contains(&w.id))
+            .map(|w| {
+                let name = self.title_or_name(&w.app_id, w.title.clone());
+                (format!("Still open: {name}"), Choice::Activate(w.id))
+            })
+            .unzip();
+        entries.push("Log out anyway".into());
+        choices.push(Choice::LogOut { force: true });
+        entries.push("Stay logged in".into());
+        choices.push(Choice::Stay);
+        let (panel, anchor) = self.menu_place.get().unwrap_or((1, (0.0, 0.0, 0.0, 0.0)));
+        self.open_menu(panel, anchor, entries, choices);
     }
 
     /// MENU-012: the menu of the panel's menu button.
     pub fn main_menu(&self, panel: u32, anchor: (f32, f32, f32, f32)) {
-        let (entries, choices) = MAIN_MENU
+        self.menu_place.set(Some((panel, anchor)));
+        let (mut entries, mut choices): (Vec<String>, Vec<Choice>) = MAIN_MENU
             .iter()
             .map(|(label, program, args)| ((*label).to_owned(), Choice::Run(program, args)))
             .unzip();
+        // SESS-004: only the compositor can end the session.
+        if self.wiring.requests.is_some() {
+            entries.push("Log out".into());
+            choices.push(Choice::LogOut { force: false });
+        }
         self.open_menu(panel, anchor, entries, choices);
     }
 
@@ -293,7 +399,7 @@ impl Shared {
     }
 
     /// WLIST-003: a click on `app_id`'s button, at `anchor` in panel `panel`.
-    pub fn click(&self, panel: u32, app_id: &str, anchor: (f32, f32, f32, f32)) {
+    pub fn click(self: &Rc<Self>, panel: u32, app_id: &str, anchor: (f32, f32, f32, f32)) {
         let action = self.with_group(app_id, |list, g| list.click(g));
         debug!(?action, "window list click");
         match action {
@@ -327,7 +433,7 @@ impl Shared {
     }
 
     /// WLIST-004: a middle click on `app_id`'s button.
-    pub fn middle_click(&self, app_id: &str) {
+    pub fn middle_click(self: &Rc<Self>, app_id: &str) {
         if let Some(ClickAction::Launch(app)) = self.with_group(app_id, |l, g| l.middle_click(g)) {
             self.launch(&app);
         }
@@ -390,7 +496,7 @@ impl Shared {
     }
 
     /// Entry `index` of the open menu was chosen.
-    pub fn choose(&self, index: usize) {
+    pub fn choose(self: &Rc<Self>, index: usize) {
         let choice = self.choices.borrow_mut().drain(..).nth(index);
         debug!(?choice, "menu entry chosen");
         match choice {
@@ -407,7 +513,18 @@ impl Shared {
                 self.save();
             }
             Some(Choice::Close(ids)) => self.close(&ids),
-            Some(Choice::Run(program, args)) => spawn(program, &own_program(program), args),
+            Some(Choice::Run(program, args)) => {
+                let command = std::iter::once(own_program(program))
+                    .chain(args.iter().map(|a| (*a).to_owned()))
+                    .collect();
+                self.start(program, command);
+            }
+            Some(Choice::LogOut { force }) => {
+                self.send(ShellToCompositor::LogOut { force });
+            }
+            Some(Choice::Stay) => {
+                self.send(ShellToCompositor::CancelLogOut);
+            }
             None => {}
         }
     }
@@ -756,9 +873,9 @@ mod tests {
         let shared = demo();
         shared.main_menu(1, (4.0, 4.0, 80.0, 32.0));
         let req = shared.take_menu().unwrap();
-        assert_eq!(req.entries, ["Settings", "About stormdesk"]);
+        assert_eq!(req.entries, ["Terminal", "Settings", "About stormdesk"]);
         assert_eq!(
-            shared.choices.borrow()[1],
+            shared.choices.borrow()[2],
             Choice::Run("stormdesk-shell", &["--about"])
         );
     }

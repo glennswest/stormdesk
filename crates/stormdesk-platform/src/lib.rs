@@ -63,6 +63,7 @@ use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::clie
     wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
     wp_fractional_scale_v1::{self, WpFractionalScaleV1},
 };
+use smithay_client_toolkit::reexports::protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
 };
@@ -141,6 +142,8 @@ pub(crate) struct Shared {
     /// The adapter the next window Slint asks for gets, instead of a toplevel (see
     /// [`Shared::make_offscreen`]).
     next_adapter: RefCell<Option<Rc<dyn WindowAdapter>>>,
+    /// The activation token this program was started with, until a window has used it.
+    pub(crate) activation: RefCell<Option<(XdgActivationV1, String)>>,
 }
 
 /// The pointer, the surface it is over since which enter, and the window whose frame it is on.
@@ -532,13 +535,29 @@ const FRAME: Duration = Duration::from_millis(16);
 
 /// Connect to the compositor named by the environment (`WAYLAND_DISPLAY`) and install the
 /// platform (see [`install`]). `app_id` is the windows' xdg-shell app id.
+///
+/// A program started with an activation token (`XDG_ACTIVATION_TOKEN`) uses it for its first
+/// window, which then takes focus (COMP-005).
 pub fn install_from_env(app_id: &str) -> Result<QuitHandle, Error> {
-    install(Connection::connect_to_env()?, app_id)
+    let token = std::env::var(ACTIVATION_TOKEN_ENV).ok();
+    install_activated(Connection::connect_to_env()?, app_id, token)
 }
+
+/// Where a program finds the activation token it was started with.
+pub const ACTIVATION_TOKEN_ENV: &str = "XDG_ACTIVATION_TOKEN";
 
 /// Install the platform, with windows on `conn`'s compositor. Once per process; the calling thread
 /// runs Slint.
 pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
+    install_activated(conn, app_id, None)
+}
+
+/// As [`install`], with an activation token for the first window.
+pub fn install_activated(
+    conn: Connection,
+    app_id: &str,
+    token: Option<String>,
+) -> Result<QuitHandle, Error> {
     let (globals, queue) = registry_queue_init::<App>(&conn).map_err(wayland)?;
     let qh = queue.handle();
     let compositor =
@@ -551,6 +570,7 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         .map(Arc::new);
     let fractional_scale = globals.bind(&qh, 1..=1, ()).ok();
     let viewporter = globals.bind(&qh, 1..=1, ()).ok();
+    let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, ()).ok();
     let pictures = SlotPool::new(64 * 64 * 4, &shm).ok();
     let cursor_surface = compositor.create_surface(&qh);
 
@@ -599,6 +619,7 @@ pub fn install(conn: Connection, app_id: &str) -> Result<QuitHandle, Error> {
         conn: conn.clone(),
         drags: RefCell::new(dnd::Drags::default()),
         next_adapter: RefCell::new(None),
+        activation: RefCell::new(activation.zip(token)),
     });
 
     let app = App {
@@ -975,6 +996,7 @@ impl Dispatch<WpFractionalScaleV1, u64> for App {
 
 wayland_client::delegate_noop!(App: WpFractionalScaleManagerV1);
 wayland_client::delegate_noop!(App: WpViewporter);
+wayland_client::delegate_noop!(App: XdgActivationV1);
 wayland_client::delegate_noop!(App: WpViewport);
 
 impl Dispatch<WlKeyboard, ()> for App {

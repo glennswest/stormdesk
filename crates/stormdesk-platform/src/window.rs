@@ -541,6 +541,9 @@ impl WlWindow {
             .xdg_shell
             .create_window(surface, decorations, &self.shared.qh);
         xdg.set_app_id(self.shared.app_id.clone());
+        if let Some((activation, token)) = self.shared.activation.borrow_mut().take() {
+            activation.activate(token, xdg.wl_surface());
+        }
         *self.requested.borrow_mut() = Requested::default();
         *self.xdg.borrow_mut() = Some(xdg);
         self.configured.set(false);

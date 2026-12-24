@@ -24,7 +24,7 @@ anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono.workspace = true
 # PANEL-001: the panel as a wlr-layer-shell surface.
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true

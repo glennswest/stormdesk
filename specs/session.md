@@ -5,10 +5,17 @@ Prefix: SESS · Phase: M1–M3
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| SESS-001 | MUST | M1 | A `stormdesk.desktop` Wayland session file starts `stormdesk-session`. |
-| SESS-002 | MUST | M1 | Session starts, in order: settingsd, compositor (which starts the shell), notifyd, XDG autostart entries; uses systemd user units when available, direct supervision otherwise. |
-| SESS-003 | MUST | M1 | Exports WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP=stormdesk, XDG_SESSION_TYPE=wayland to the activation environment. |
-| SESS-004 | MUST | M1 | Log out: ask clients to close (with a 10 s grace and a list of apps blocking), then stop services in reverse order. |
+| SESS-001 | MUST | M1 | A `stormdesk.desktop` Wayland session file, and `stormdesk-login` (LOGIN-007), start `stormdesk-session`. |
+| SESS-002 | MUST | M1 | Session starts, in order: settingsd, compositor (which starts the shell), notifyd, XDG autostart entries; it supervises them itself. It uses the message bus it was given, starts one when there is none and `dbus-daemon` is installed, and otherwise goes without the two services that need one. |
+| SESS-003 | MUST | M1 | Exports WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP=stormdesk, XDG_SESSION_TYPE=wayland to everything it starts, and to the message bus's activation environment when there is one. |
+| SESS-004 | MUST | M1 | Log out: ask clients to close (with a 10 s grace and a list of apps blocking, each leading to its window, with "Log out anyway" and "Stay logged in"), then stop services in reverse order. In the panel's menu. The session also ends when the compositor does. |
 | SESS-005 | MUST | M3 | Shut down / restart / suspend via logind; inhibitors respected and shown. |
 | SESS-006 | MUST | M3 | Screen lock via ext-session-lock; lock on suspend and after idle (setting). |
 | SESS-007 | MUST | M3 | Portal backend for screenshot, screencast, settings, file chooser (delegated to a GTK/Qt backend initially). |
+
+## Acceptance tests
+**SESS-002-a** — Given a session with stand-ins for its programs, then they start in order, the ones
+after the compositor with its `WAYLAND_DISPLAY`, and stop in reverse order when it ends.
+**SESS-004-a** — Given two windows, when the user logs out and both close, then the compositor ends.
+**SESS-004-b** — Given a window that does not close, then after 10 s the shell hears which it is; the
+session goes on until the user forces it.
