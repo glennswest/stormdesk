@@ -352,7 +352,8 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
         let mut vm = Vm::start(&dir, display, display, "drm-test", &kernel_release, &initrd)?;
         let checked = check(&mut vm, libraries, end);
-        told(&mut vm, checked).with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
+        told(&mut vm, checked)
+            .with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
     }
     // The daemon opens the devices with its own rights, as it ships (ADR-0012).
     if libraries == Libraries::Ours {

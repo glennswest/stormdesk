@@ -140,6 +140,9 @@ fn check(vm: &mut Vm) -> Result<()> {
     log_in(vm, 2)?;
     vm.tell("kept")?;
     vm.wait_for_log("runtime directory: other", 1)?;
+    // The last logout left the tablet where this one points. The kernel tells no move that changes
+    // nothing, and this session's compositor has not heard of the one before.
+    vm.point(w / 2, h / 2, (w, h))?;
     log_out(vm, (w, h))?;
     vm.wait_for_log("the session ended", 2)?;
     vm.wait_for("the greeter once more", STEP, greeter)?;
