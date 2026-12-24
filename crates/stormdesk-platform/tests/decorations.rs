@@ -178,6 +178,14 @@ fn the_compositor_draws_and_runs_the_title_bar() {
         Some(argb(LIGHT.surface[2]))
     );
 
+    // COMP-013: what comes and goes fades, until the shell says to reduce motion.
+    assert!(comp.state().motion());
+    let still = ShellToCompositor::SetReduceMotion { on: true };
+    assert!(comp.state_mut().shell_request(&still));
+    assert!(!comp.state().motion());
+    comp.state_mut().shell_ended();
+    assert!(comp.state().motion());
+
     // Dragging the title moves the window.
     let from = (f64::from(g.x) + 40.0, bar_y);
     let s = comp.state_mut();

@@ -1412,5 +1412,25 @@ mod tests {
                 rayon::current_num_threads()
             );
         }
+
+        // COMP-013: all of it fading, as a maximized window does, and then copied to a buffer.
+        let whole = area(0, 0, w, h);
+        let mut memory = vec![0; (w * h * 4) as usize];
+        let mut frame = |canvas: &mut Canvas, now| {
+            let there = HashMap::from([(Animated::Window(1), whole)]);
+            let start = Instant::now();
+            let areas = canvas.show(vec![at(1, &opaque, 0, 0, 1.0)], there, None, true, now);
+            canvas.copy(&areas, &mut memory, w as usize * 4);
+            start.elapsed()
+        };
+        let mut canvas = Canvas::new((w, h));
+        let began = Instant::now();
+        canvas.show(Vec::new(), HashMap::new(), None, true, began);
+        let first = frame(&mut canvas, began);
+        let mut times: Vec<_> = (1..=20)
+            .map(|i| frame(&mut canvas, began + FADE * i / 21))
+            .collect();
+        times.sort();
+        println!("4K, fading: first {first:?}, then {:?}", times[10]);
     }
 }

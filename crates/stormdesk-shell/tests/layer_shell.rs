@@ -173,7 +173,7 @@ fn settings_apply_live() {
             edge: Edge::Top,
             panel_height: 48,
             dark: true,
-            all_workspaces: false,
+            ..ShellSettings::default()
         })
         .unwrap();
     let (l, usable) = run.wait_for(|l| {

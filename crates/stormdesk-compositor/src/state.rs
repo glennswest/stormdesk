@@ -3201,7 +3201,7 @@ impl State {
 
     /// Whether what comes and goes fades (COMP-013). A window that is being moved does not: it may
     /// be coming to another output.
-    pub(crate) fn motion(&self) -> bool {
+    pub fn motion(&self) -> bool {
         !self.reduce_motion && self.grab.is_none()
     }
 

@@ -18,7 +18,7 @@ pub fn build(dark: bool) -> Result<AboutWindow, PlatformError> {
         })
         .collect();
     w.set_licences(ModelRc::new(VecModel::from(licences)));
-    w.on_close(|| {
+    w.on_dismiss(|| {
         // An error means the event loop has ended already.
         let _ = slint::quit_event_loop();
     });

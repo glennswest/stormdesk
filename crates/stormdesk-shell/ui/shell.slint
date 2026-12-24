@@ -351,7 +351,7 @@ export component AboutWindow inherits Window {
     preferred-width: 520px;
     preferred-height: 520px;
     background: Tokens.surface-0;
-    callback close();
+    callback dismiss();
     init => {
         Tokens.dark = root.dark;
         keys.focus();
@@ -360,7 +360,7 @@ export component AboutWindow inherits Window {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Escape {
-                root.close();
+                root.dismiss();
                 return accept;
             }
             reject
