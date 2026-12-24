@@ -34,6 +34,8 @@ struct Client {
     pool: SlotPool,
     window: Window,
     configured: bool,
+    /// It was asked to close. It does so when asked again, like a program with unsaved work.
+    asked: bool,
 }
 
 impl Client {
@@ -72,6 +74,7 @@ fn main() {
         shm,
         window,
         configured: false,
+        asked: false,
     };
     loop {
         queue.blocking_dispatch(&mut client).unwrap();
@@ -118,7 +121,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
 
 impl WindowHandler for Client {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        std::process::exit(0);
+        if self.asked {
+            std::process::exit(0);
+        }
+        self.asked = true;
     }
 
     fn configure(

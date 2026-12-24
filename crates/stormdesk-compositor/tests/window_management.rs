@@ -1709,6 +1709,11 @@ fn sess_004_logging_out() {
         "{told:?}"
     );
     assert!(!comp.state().logged_out());
+    // The shell ends, and its list with it: nothing is left waiting. Then once more.
+    comp.state_mut().shell_ended();
+    comp.state_mut().check_logout(late);
+    assert!(comp.state_mut().take_to_shell().is_empty());
+    comp.state_mut().shell_request(&log_out(false));
     // Staying, then closing the last window, does not log out.
     comp.state_mut()
         .shell_request(&ShellToCompositor::CancelLogOut);
@@ -1718,4 +1723,17 @@ fn sess_004_logging_out() {
     comp.state_mut().shell_request(&log_out(false));
     comp.state_mut().check_logout(late);
     assert!(comp.state().logged_out(), "nothing is open");
+}
+
+/// SESS-004-b: "Log out anyway" ends the session with a window open.
+#[test]
+fn sess_004_log_out_anyway() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let (a, b) = two_windows(&mut comp);
+    comp.state_mut()
+        .shell_request(&ShellToCompositor::LogOut { force: true });
+    assert!(comp.state().logged_out());
+    assert_eq!(comp.state().windows().len(), 2);
+    a.finish();
+    b.finish();
 }

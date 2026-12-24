@@ -458,6 +458,7 @@ impl Panels {
             .is_some_and(|m| !self.panels.iter().any(|p| p.canvas.id == m.panel))
         {
             self.close_menu();
+            self.shared.dismiss();
         }
     }
 
@@ -488,8 +489,9 @@ impl Panels {
             p.canvas.window.request_redraw();
         }
         self.settings = settings;
-        if moved {
+        if moved && self.menu.is_some() {
             self.close_menu();
+            self.shared.dismiss();
         }
     }
 

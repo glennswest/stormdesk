@@ -359,3 +359,26 @@ fn panel_009_keyboard_navigation() {
     shell.finish();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// SESS-004-c: the windows that block logging out are listed over the desktop, and Esc stays.
+#[test]
+fn sess_004_c_esc_stays_logged_in() {
+    let dir = scratch("wl-logout");
+    let mut shell = with_two_apps(&dir);
+    shell
+        .feed
+        .send(CompositorToShell::LogOutBlocked {
+            windows: vec![WindowId(2)],
+        })
+        .unwrap();
+    shell.until("the list", |s| {
+        s.has_layer(MENU_NAMESPACE)
+            && s.comp.state().keyboard_layer().as_deref() == Some(MENU_NAMESPACE)
+    });
+    shell.key(KEY_ESC);
+    assert_eq!(shell.request(), ShellToCompositor::CancelLogOut);
+    shell.until("the list closes", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

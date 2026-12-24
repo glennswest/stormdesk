@@ -6,7 +6,7 @@
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
 
-use futures_util::StreamExt as _;
+use futures_util::{Stream, StreamExt as _};
 use stormdesk_proto::settings::{self, Value, key};
 use tracing::{debug, warn};
 
@@ -98,45 +98,81 @@ impl ShellSettings {
 }
 
 /// Read the followed keys from settingsd on `conn` over `initial`, hand the result to
-/// `on_change`, then hand it every change settingsd announces. Returns when the connection closes
-/// or `on_change` returns false (nobody is listening any more).
+/// `on_change`, then hand it every change settingsd announces. A settingsd that starts later, or
+/// again, is read again. Returns when the connection closes or `on_change` returns false (nobody
+/// is listening any more).
 pub async fn follow(
     conn: &zbus::Connection,
     initial: ShellSettings,
+    on_change: impl FnMut(ShellSettings) -> bool,
+) -> zbus::Result<()> {
+    let proxy = proxy(conn).await?;
+    if conn.is_bus() {
+        let owners = proxy.receive_owner_changed().await?;
+        let starts = owners.map(|owner| owner.is_some());
+        follow_starts(conn, initial, starts, on_change).await
+    } else {
+        follow_starts(conn, initial, futures_util::stream::pending(), on_change).await
+    }
+}
+
+/// [`follow`], where `starts` says when settingsd has started (true) or ended.
+pub async fn follow_starts(
+    conn: &zbus::Connection,
+    initial: ShellSettings,
+    starts: impl Stream<Item = bool>,
     mut on_change: impl FnMut(ShellSettings) -> bool,
 ) -> zbus::Result<()> {
-    let proxy = zbus::Proxy::new(
+    let proxy = proxy(conn).await?;
+    let mut starts = std::pin::pin!(starts);
+    // Subscribe before reading, so a change between the two is not lost.
+    let mut changed = proxy.receive_signal("Changed").await?;
+    let mut current = initial;
+    read(&proxy, &mut current).await;
+    if !on_change(current) {
+        return Ok(());
+    }
+    loop {
+        let new = tokio::select! {
+            msg = changed.next() => {
+                let Some(msg) = msg else {
+                    return Ok(());
+                };
+                let (id, raw): (String, String) = msg.body().deserialize()?;
+                debug!(%id, %raw, "setting changed");
+                current.apply(&id, &raw)
+            }
+            Some(started) = starts.next() => started && read(&proxy, &mut current).await,
+        };
+        if new && !on_change(current) {
+            return Ok(());
+        }
+    }
+}
+
+async fn proxy(conn: &zbus::Connection) -> zbus::Result<zbus::Proxy<'static>> {
+    zbus::Proxy::new(
         conn,
         settings::BUS_NAME,
         settings::OBJECT_PATH,
         settings::INTERFACE,
     )
-    .await?;
-    // Subscribe before reading, so a change between the two is not lost.
-    let mut changed = proxy.receive_signal("Changed").await?;
-    let mut current = initial;
+    .await
+}
+
+/// Read every followed key into `current`. Whether anything is new.
+async fn read(proxy: &zbus::Proxy<'_>, current: &mut ShellSettings) -> bool {
+    let mut new = false;
     for id in KEYS {
         match proxy.call::<_, _, String>("Get", &(*id,)).await {
-            Ok(raw) => {
-                current.apply(id, &raw);
-            }
+            Ok(raw) => new |= current.apply(id, &raw),
             Err(e) => {
-                warn!(%e, "settingsd did not answer; the shell uses default settings");
+                warn!(%e, "settingsd did not answer; the shell keeps its settings until it does");
                 break;
             }
         }
     }
-    if !on_change(current) {
-        return Ok(());
-    }
-    while let Some(msg) = changed.next().await {
-        let (id, raw): (String, String) = msg.body().deserialize()?;
-        debug!(%id, %raw, "setting changed");
-        if current.apply(&id, &raw) && !on_change(current) {
-            break;
-        }
-    }
-    Ok(())
+    new
 }
 
 /// Follow settingsd on the session bus from a thread of its own, starting from `initial` and
