@@ -117,8 +117,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   tracking); GBM, EGL and OpenGL ES are removed in #83; a GPU path comes later from stormgpu.
 - Done (2026-12-23): #24 session (systemd user units, or its own supervision); on main
   with the terminal, greeter and login (ADR-0013) and the package recipe (#80 publishes them).
-- In progress: #25 (reopened: leaving the list of blocking windows left the logout pending; fixed,
-  to be built).
+- Done (2026-12-23): #25 logout, with the list of windows that block it (SESS-004).
 - In progress: #80, publishing the packages.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, now
