@@ -745,7 +745,6 @@ impl Perform for Screen {
                 self.cursor.col = 0;
                 self.cursor.pending_wrap = false;
             }
-            0x0e | 0x0f => self.cursor.drawing = byte == 0x0e && self.cursor.drawing,
             _ => {}
         }
     }

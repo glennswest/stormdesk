@@ -1,0 +1,47 @@
+[package]
+name = "stormdesk-terminal"
+description = "stormdesk's terminal app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-terminal"
+path = "src/main.rs"
+
+[dependencies]
+stormdesk-model.workspace = true
+stormdesk-platform.workspace = true
+stormdesk-theme.workspace = true
+slint.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# The system's monospace family: Slint takes families by name only. The vendored copy (#65).
+fontique = "0.12"
+# TERM-001: the pseudo-terminal, without unsafe code of ours.
+rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "termios"] }
+
+[dev-dependencies]
+stormdesk-compositor.workspace = true
+wayland-client.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+stormdesk-theme.workspace = true
+
+# Slint's generated code carries #[allow(unsafe_code)]; see stormdesk-shell.
+[lints.rust]
+warnings = "deny"
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
