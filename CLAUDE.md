@@ -106,5 +106,8 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   popups and cursors drawn. `cargo xtask drm-test` runs it on a display in a QEMU guest, in ci.
 - Done (2026-12-23): #84 Slint under its royalty-free licence (ADR-0002); About views in the shell
   (MENU-012) and settings (SET-007); `cargo xtask licences` after a dependency change.
-- Next: #81, the first usable desktop: greeter and login, session (#24), logout (#25), terminal,
-  packages (#80). The compositor's hardware layer is #83's, in its own lane: leave it alone here.
+- In progress, on `wip/desktop-81`: #81, the first usable desktop. Written: terminal, greeter and
+  login (ADR-0013), session (#24), logout (#25), packages (#80). Left: the `desktop` image for
+  StormCOS Lite, whose root has no C libraries, so it needs #83 merged first; then the proof on a
+  pve VM with screenshots. The compositor's hardware layer is #83's, in its own lane: leave it
+  alone here.
