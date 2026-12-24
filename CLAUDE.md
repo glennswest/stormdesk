@@ -128,10 +128,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-24): `drm-test` goes from the greeter into a session and back as #81's proof does
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
   The `desktop` image needs `dbus-daemon` for its settings.
-- In progress: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
+- Code complete, not proven on a pve VM: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
-- In progress: #80. Published (2026-12-24): the RPMs of 4df788f, the first static ones that ask for no C library
+- Code complete, install not proven (label `code-complete`): #80. Published (2026-12-24): the RPMs of 4df788f, the first static ones that ask for no C library
   (ADR-0016), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
   Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
   (stormcos-lite#50). That waits for stormdnf#24 (it refuses `xkeyboard-config`'s Lua script); #80 closes when it
@@ -146,6 +146,6 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   unwinder inside them (#102, #103, #104), where #102 needs one answer for all projects; a message bus in Rust in
   place of `dbus-daemon`, without which settings cannot be changed (#106); and, not shipped, the compositor's `c-*`
   features (#107).
-- In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
-  one colour scheme, the menu, shadows and fades are done); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
+- Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
+  devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
