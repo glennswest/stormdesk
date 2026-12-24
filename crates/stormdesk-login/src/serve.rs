@@ -248,7 +248,7 @@ fn end_machine(command: &str) -> LoginReply {
 
 /// LOGIN-006: a socket in `dir` that only the user `uid` can reach.
 pub fn listen(dir: &Path, uid: u32, gid: u32) -> io::Result<(UnixListener, PathBuf)> {
-    crate::run::remove_runtime_dir(dir)?;
+    crate::run::remove_private_dir(dir)?;
     fs::DirBuilder::new().mode(0o750).create(dir)?;
     chown(dir, None, Some(Gid::from_raw(gid)))?;
     let path = dir.join("login.sock");
