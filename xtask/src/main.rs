@@ -10,6 +10,7 @@ mod cursors;
 mod drm_vm;
 mod icons;
 mod licences;
+mod statics;
 
 /// The cargo-deny release the build installs and `ci` expects (scripts/build.sh).
 const CARGO_DENY_VERSION: &str = "0.22.3";
@@ -32,8 +33,9 @@ usage: cargo xtask <task>
   check-deny-slint     deny.toml's exceptions are Slint's royalty-free licence, for Slint only (ADR-0002)
   licences             write the licences of what stormdesk links, for its About views
   check-licences       the written licences match the dependencies
+  check-static <dir>   the programs in <dir> need no library and no loader (ADR-0016)
   drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b): with the
-                       C libraries, and in Rust as it ships (ADR-0012)
+                       C libraries, and in Rust as it ships (ADR-0012), static (ADR-0016)
   run-nested           run the panel with sample windows in a window of the current session
   help                 this text";
 
@@ -442,8 +444,11 @@ fn drm_test() -> Result<()> {
             "--examples",
         ];
         let feature = format!("stormdesk-compositor/{C_LIBRARIES}");
+        let shipped = statics::target();
         if libraries == drm_vm::Libraries::C {
             build.extend(["--features", &feature]);
+        } else {
+            build.extend(["--target", &shipped]);
         }
         cargo(&build)?;
         drm_vm::run(&root(), libraries)?;
@@ -466,6 +471,12 @@ fn main() -> Result<()> {
                 .nth(2)
                 .context("icon-sheet needs an output path")?;
             std::fs::write(&out, icons::sheet(&root())?).with_context(|| out.clone())
+        }
+        "check-static" => {
+            let dir = std::env::args()
+                .nth(2)
+                .context("check-static needs a directory")?;
+            statics::check(Path::new(&dir))
         }
         "drm-test" => drm_test(),
         "licences" => licences::write(&root()),

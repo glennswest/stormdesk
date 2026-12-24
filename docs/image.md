@@ -10,13 +10,12 @@ What stormcos-lite needs for it (#81, stormcos-lite#40). Nobody has composed or 
 [groups.desktop]
 name = "Desktop"
 description = "The stormdesk desktop: boot screen, login, session and terminal"
-packages = ["stormdesk", "stormdesk-greeter", "stormdesk-terminal", "dbus-daemon"]
+packages = ["stormdesk", "stormdesk-greeter", "stormdesk-terminal"]
 
 [elsewhere]
 stormdesk = "stormdesk#80"
 stormdesk-greeter = "stormdesk#80"
 stormdesk-terminal = "stormdesk#80"
-dbus-daemon = "fedora"
 ```
 
 `images/desktop.toml`:
@@ -26,13 +25,14 @@ dbus-daemon = "fedora"
 name = "desktop"
 config = "channels"
 repositories = ["baseos-dev", "appstream-dev", "stormdesk-dev", "forge-fedora", "forge-updates"]
-groups = ["core", "fedora-compat", "desktop"]
+groups = ["core", "desktop"]
 packages = []
 arch = "x86_64"
 ```
 
 - `stormdesk-dev` is stream `dev` of forge's `stormdesk` channel.
-- `dbus-daemon` is named because a `Recommends:` may be left out; without it settings cannot be changed.
+- The programs are static (ADR-0016), so they bring no C library.
+- There is no message bus in it: `dbus-daemon` is C. Settings cannot be changed until #106 has one in Rust.
 - The keymaps and fonts come as requirements, from Fedora. There is no Mesa.
 
 ## The machine
@@ -44,10 +44,14 @@ arch = "x86_64"
 - **Kernel, Linux for now:** a DRM driver with dumb buffers (`virtio-gpu` or `bochs` on a VM), `evdev`, and the
   keyboard's and mouse's drivers (`atkbd`, `psmouse`, `usbhid`, `virtio_input`), loaded before the login starts.
 - **Mounted:** `/dev`, `/dev/pts`, `/proc`, `/sys`, and a writable `/run` and `/tmp`.
+- **The devices' groups:** `/etc/group` has `video` and `input`, `/dev/dri/*` belongs to `video` and
+  `/dev/input/event*` to `input`, both readable and writable for the group, also for devices that come later. The
+  greeter and the session are not root and open them by these groups (LOGIN-007). On Fedora udev does this; an
+  image without udev needs something else that does.
 - **An account to log in with:** an ID from 1000 on, a shell, a home directory of its own and a password in
   `/etc/shadow` (yescrypt, SHA-512 or SHA-256).
 - **The boot screen from the initramfs on:** put its files into the initramfs's tree with
-  `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, its libraries and one
+  `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, and one
   font), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
   once `/dev`, `/sys` and `/run` are mounted, and does not end it at `switch_root`; `/run` goes along. The
   initramfs has the display's driver too, or the kernel has `simpledrm` or `efifb` built in. The kernel's

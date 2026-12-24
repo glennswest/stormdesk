@@ -13,9 +13,8 @@ Requires: filesystem
 Requires: xkeyboard-config
 Requires: default-fonts-core-sans
 Recommends: stormdesk-terminal
-# The session starts it where no service manager gives the user a message bus (SESS-002). Without
-# one the desktop runs, but its settings cannot be changed.
-Recommends: dbus-daemon
+# No message bus is asked for: dbus-daemon is C, which no image has (ADR-0016), and ours is still to be
+# written (#106). Where there is none the desktop runs, but its settings cannot be changed (SESS-002).
 
 %description
 A desktop for Wayland: windows with a panel, a settings app and a session.

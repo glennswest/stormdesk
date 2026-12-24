@@ -41,9 +41,9 @@ for what gets built), `docs/adr/` the decisions and `backlog/` the list the issu
 
 ## How it ships
 
-Three RPMs, made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
+Three RPMs of static programs (ADR-0016), made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
 `stormdesk` (compositor, shell, settings, settingsd, notifyd, session, the `stormdesk.desktop`
-session file, user units, icons; recommends `stormdesk-terminal` and `dbus-daemon`),
+session file, user units, icons; recommends `stormdesk-terminal`),
 `stormdesk-greeter` (`stormdesk-login`, the greeter, `stormdesk-early`, `stormdesk-login.service`,
 started with `graphical.target`) and `stormdesk-terminal`. `packaging/publish.sh` uploads them to
 stream `dev` of forge's `stormdesk` channel and `packaging/build-and-publish.sh` does both; they are

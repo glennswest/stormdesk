@@ -11,7 +11,7 @@ files away.
 ## Decision
 - **`stormdesk-early` draws the same window by itself**: the greeter's boot screen, with Slint's software
   renderer, into a dumb buffer per monitor, or into `/dev/fb0`. It has no input and no sockets to clients.
-- **It is in the greeter's package**, and `early-files` copies it with its libraries and one font into an
+- **It is in the greeter's package**, and `early-files` copies it with one font into an
   initramfs. It reads the font whole and opens `/run`, `/dev` and `/sys` at the start, so it outlives the root
   directory it came from.
 - **`stormdesk-login` asks for the display** on an abstract socket, which needs no path that both see; only
@@ -21,7 +21,7 @@ files away.
   takes the same monitor, CRTC and mode by the same code, and shows nothing until its first window is there.
 
 ## Consequences
-- The initramfs grows by the program (10 MiB before it is packed), the C library and one font.
+- The initramfs grows by the program (10 MiB before it is packed) and one font.
 - The program has a Slint UI but no menu and no input, so no way to its own About view. It shows a part of the
   greeter, which follows it on the same display and has one (ADR-0002).
 - A framebuffer with another order of colours than blue, green, red shows wrong colours until a driver comes.

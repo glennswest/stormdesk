@@ -21,6 +21,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use stormdesk_theme::{Background, DARK, LIGHT, Rgb, Variant};
 
+use crate::statics;
+
 mod login;
 
 /// Which build of the compositor is tested (ADR-0012).
@@ -315,7 +317,14 @@ pub fn available() -> bool {
 pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
-    let bin = target.join("debug");
+    // As it ships, it is static (ADR-0016); the C libraries are only there as shared ones.
+    let bin = match libraries {
+        Libraries::C => target.join("debug"),
+        Libraries::Ours => target.join(statics::target()).join("debug"),
+    };
+    if libraries == Libraries::Ours {
+        statics::check(&bin)?;
+    }
     let dir = target.join("drm-test");
     std::fs::create_dir_all(&dir)?;
     let kernel_release = output(Command::new("uname").arg("-r"))?.trim().to_owned();
@@ -903,19 +912,13 @@ fn output(command: &mut Command) -> Result<String> {
 }
 
 /// Have the package's own script put the early boot screen into `tree`, from a root directory made
-/// of this machine's libraries and fonts and this build's program.
+/// of this machine's fonts and this build's program.
 fn early_files(root: &Path, bin: &Path, dir: &Path, tree: &Path) -> Result<()> {
     let packages = dir.join("packages");
     let _ = std::fs::remove_dir_all(&packages);
     std::fs::create_dir_all(packages.join("usr/bin"))?;
     std::fs::create_dir_all(packages.join("usr/share"))?;
-    for (link, to) in [
-        ("lib64", "/usr/lib64"),
-        ("usr/lib64", "/usr/lib64"),
-        ("usr/share/fonts", "/usr/share/fonts"),
-    ] {
-        std::os::unix::fs::symlink(to, packages.join(link))?;
-    }
+    std::os::unix::fs::symlink("/usr/share/fonts", packages.join("usr/share/fonts"))?;
     // Without what is for debuggers: it all has to fit into the guest's memory.
     output(
         Command::new("strip")

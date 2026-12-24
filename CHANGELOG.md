@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-24 (no C library needed)
+- **change:** the packaged programs are static, for images without a C library (ADR-0016). `drm-test` runs them so, and
+  `cargo xtask check-static` refuses a program that needs a library or a loader.
+- **change:** `stormdesk` no longer recommends `dbus-daemon`, which is C. Without a message bus settings cannot be
+  changed; one in Rust is #106.
+
 ### 2026-12-24 (for the first screenshots, #81)
 - **fix:** every window, title and boot screen uses the theme's typeface, Noto Sans. The list of families it had was
   taken for one name, so the system's default showed (#98, THEME-001).

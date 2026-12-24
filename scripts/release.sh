@@ -10,10 +10,14 @@ cd "$(dirname "$0")/.."
 scripts/build.sh
 command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
 target=${CARGO_TARGET_DIR:-target}
-cargo build --locked --release --workspace --bins
+# Static, so that they bring no C library into an image (ADR-0016).
+shipped=$(uname -m)-unknown-linux-musl
+rustup target add "$shipped"
+cargo build --locked --release --workspace --exclude xtask --bins --target "$shipped"
+cargo xtask check-static "$target/$shipped/release"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-packaging/build-rpm.sh "$target/release" "$out"
+packaging/build-rpm.sh "$target/$shipped/release" "$out"
 git rev-parse HEAD >"$out/commit"
 (cd "$out" && sha256sum -- *.rpm >SHA256SUMS)
 tar -C "$out" -cf stormdesk-rpms.tar commit SHA256SUMS $(cd "$out" && ls -- *.rpm)
