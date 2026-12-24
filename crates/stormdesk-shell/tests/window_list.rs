@@ -502,10 +502,7 @@ fn comp_010_b_a_click_without_a_movement_reaches_the_menu() {
         shell.settle();
         for pressed in [true, false] {
             let t = shell.tick();
-            shell
-                .comp
-                .state_mut()
-                .pointer_button(BTN_LEFT, pressed, t);
+            shell.comp.state_mut().pointer_button(BTN_LEFT, pressed, t);
         }
         shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
         assert_eq!(shell.request(), ShellToCompositor::RequestLaunchToken);
