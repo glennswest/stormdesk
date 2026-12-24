@@ -430,7 +430,10 @@ impl<'a> Pixels<'a> {
     /// The colour at `u` of these rows: [`Pixels::between`] for a picture that is not turned.
     fn along(&self, u: i64, (above, below, down): Rows<'_>, (left, _, right, _): Edges) -> u32 {
         let x = u >> 32;
-        let (a, b) = (x.clamp(left, right) as usize, (x + 1).clamp(left, right) as usize);
+        let (a, b) = (
+            x.clamp(left, right) as usize,
+            (x + 1).clamp(left, right) as usize,
+        );
         let across = ((u >> 24) & 0xff) as u32;
         let at = |row: &[Texel], x: usize| row.get(x).map_or(0, |t| self.value(*t));
         mix(
@@ -1013,7 +1016,11 @@ mod tests {
                 })
                 .collect();
             times.sort();
-            println!("4K, {what}: {:?} ({} threads)", times[10], rayon::current_num_threads());
+            println!(
+                "4K, {what}: {:?} ({} threads)",
+                times[10],
+                rayon::current_num_threads()
+            );
         }
     }
 }

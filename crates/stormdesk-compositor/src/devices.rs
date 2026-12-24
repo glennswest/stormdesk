@@ -184,7 +184,7 @@ fn parse(message: &[u8]) -> Option<DeviceEvent> {
 /// them, each ended by a NUL.
 fn parse_udev(message: &[u8]) -> Option<DeviceEvent> {
     const MAGIC: u32 = 0xfeed_cafe;
-    let word = |at: usize| Some(message.get(at..at + 4)?.try_into().ok()?);
+    let word = |at: usize| message.get(at..at + 4)?.try_into().ok();
     if !message.starts_with(b"libudev\0") || u32::from_be_bytes(word(8)?) != MAGIC {
         return None;
     }
@@ -355,7 +355,11 @@ mod tests {
         };
         let good = message(40, fields.len());
         assert_eq!(parse_udev(&good), Some(DeviceEvent::Added(card(1))));
-        assert_eq!(parse_udev(&message(40, fields.len() + 1)), None, "cut short");
+        assert_eq!(
+            parse_udev(&message(40, fields.len() + 1)),
+            None,
+            "cut short"
+        );
         assert_eq!(parse_udev(&message(u32::MAX, usize::MAX)), None);
         assert_eq!(parse_udev(&good[..12]), None);
         assert_eq!(parse_udev(b"add@/devices/x\0"), None);

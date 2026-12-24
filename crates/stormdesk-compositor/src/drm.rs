@@ -649,10 +649,7 @@ impl Drm {
                     continue;
                 }
                 head.next = now + head.frame();
-                match head
-                    .screen
-                    .draw(&mut self.art, state, name)
-                {
+                match head.screen.draw(&mut self.art, state, name) {
                     Ok(queued) => {
                         head.stale = false;
                         head.failing = false;
@@ -802,11 +799,13 @@ impl Card {
         crtc: crtc::Handle,
     ) -> Result<Head, CardError> {
         let name = &found.monitor.connector;
-        let output = state.output_named(name).ok_or_else(|| CardError {
-            what: "arranging it",
-            why: "it has no output".into(),
-            denied: false,
-        })?;
+        if state.output_named(name).is_none() {
+            return Err(CardError {
+                what: "arranging it",
+                why: "it has no output".into(),
+                denied: false,
+            });
+        }
         let mode = state
             .outputs()
             .iter()

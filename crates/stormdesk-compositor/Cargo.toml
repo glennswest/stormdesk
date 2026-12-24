@@ -53,6 +53,9 @@ rayon = "1"
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
 # renderer. Under Slint's royalty-free licence, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
+# The menu's icons are SVG, for which `slint` has no feature; the version is the one `slint` pins, as
+# in stormdesk-platform.
+i-slint-core = { version = "=1.19.1", default-features = false, features = ["std", "image-decoders", "svg"] }
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
 # ADR-0012: device files, their ioctls and the kernel's messages about them.
 rustix = { version = "1", features = ["fs", "net", "process", "time"] }
