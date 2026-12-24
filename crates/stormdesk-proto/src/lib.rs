@@ -4,6 +4,7 @@
 
 pub mod displays;
 pub mod ipc;
+pub mod login;
 pub mod settings;
 pub mod window_list;
 

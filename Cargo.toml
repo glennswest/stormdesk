@@ -11,6 +11,7 @@ members = [
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
     "crates/stormdesk-ext-host",
+    "crates/stormdesk-login",
     "crates/stormdesk-terminal",
     "xtask",
 ]

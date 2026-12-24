@@ -1,0 +1,18 @@
+[package]
+name = "stormdesk-login"
+description = "stormdesk's login daemon: checks passwords and starts sessions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+stormdesk-proto.workspace = true
+# LOGIN-003 (ADR-0013). Checking only: neither needs its random number source.
+sha-crypt = "0.6"
+yescrypt = { version = "0.1", default-features = false, features = ["password-hash"] }
+
+[lints]
+workspace = true
