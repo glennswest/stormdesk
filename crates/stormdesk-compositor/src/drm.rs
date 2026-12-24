@@ -109,6 +109,9 @@ pub struct Drm {
     comp: Headless,
     #[cfg(not(feature = "c-input"))]
     inputs: crate::input::Inputs,
+    /// Where an absolute pointer was when it was opened, until there is an output to show it on.
+    #[cfg(not(feature = "c-input"))]
+    pointer_start: Option<InputEvent>,
     /// What watches each input device in use.
     #[cfg(not(feature = "c-input"))]
     watched: BTreeMap<u64, RegistrationToken>,
@@ -177,6 +180,8 @@ impl Drm {
             comp,
             #[cfg(not(feature = "c-input"))]
             inputs: crate::input::Inputs::default(),
+            #[cfg(not(feature = "c-input"))]
+            pointer_start: None,
             #[cfg(not(feature = "c-input"))]
             watched: BTreeMap::new(),
             #[cfg(feature = "c-input")]
@@ -270,6 +275,12 @@ impl Drm {
             for head in self.cards.iter_mut().flat_map(|c| &mut c.heads) {
                 head.stale = true;
             }
+        }
+        #[cfg(not(feature = "c-input"))]
+        if !self.comp.state().outputs().is_empty()
+            && let Some(at) = self.pointer_start.take()
+        {
+            self.input(at);
         }
         self.draw_due();
         self.comp.flush()?;
@@ -703,6 +714,9 @@ impl Drm {
         let Some(file) = self.inputs.open(device, &mut self.session, leds)? else {
             return Ok(());
         };
+        if let Some(at) = file.take_start() {
+            self.pointer_start = Some(at);
+        }
         match hardware::watch_input(&mut self.comp, &self.events, device.id, file.as_fd()) {
             Ok(token) => {
                 self.watched.insert(device.id, token);
@@ -760,6 +774,10 @@ impl Drm {
 
     /// Do what the user did.
     fn input(&mut self, event: InputEvent) {
+        #[cfg(not(feature = "c-input"))]
+        if matches!(event, InputEvent::Motion { .. } | InputEvent::Place { .. }) {
+            self.pointer_start = None;
+        }
         let state = self.comp.state_mut();
         match event {
             InputEvent::Key {

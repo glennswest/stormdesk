@@ -406,7 +406,8 @@ pub const RADII: [u32; 3] = [4, 6, 10];
 pub const TYPE_SCALE: [u32; 5] = [11, 13, 15, 20, 28];
 pub const MOTION_MS: [u32; 4] = [100, 150, 200, 250];
 pub const PANEL_HEIGHT: u32 = 40;
-pub const FONT_FAMILY: &str = "Inter, Noto Sans, sans-serif";
+/// One family, as Slint takes no list; without it the system's sans-serif shows.
+pub const FONT_FAMILY: &str = "Noto Sans";
 
 /// THEME-003: the widgets shell and settings use in place of a toolkit style, drawn only from
 /// [`slint_tokens`]. They import `tokens.slint` from the same directory.
@@ -756,6 +757,7 @@ mod tests {
     #[test]
     fn slint_tokens_has_no_gaps() {
         let s = slint_tokens();
+        assert!(!FONT_FAMILY.contains(','), "Slint takes one family");
         for name in [
             "surface-0",
             "surface-3",

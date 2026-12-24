@@ -30,12 +30,20 @@ pub enum Read {
     Failed(std::io::Error),
 }
 
+/// The place among `events`, unless it is the one that a pointer nobody has moved is at.
+fn start(events: Vec<InputEvent>) -> Option<InputEvent> {
+    events
+        .into_iter()
+        .find(|e| matches!(e, InputEvent::Place { at, .. } if *at != (0.0, 0.0)))
+}
+
 /// An open event device.
 #[derive(Debug)]
 pub struct EventFile {
     file: File,
     name: String,
     decoder: Decoder,
+    start: Option<InputEvent>,
 }
 
 impl EventFile {
@@ -58,15 +66,23 @@ impl EventFile {
             name: ask::name(&file).unwrap_or_default(),
             file,
             decoder,
+            start: None,
         };
         // Fingers may be on it already. What they did is not told, only where they are from now.
         let mut before = Vec::new();
         device.look(&mut before);
+        device.start = start(before);
         Ok(Ok(device))
     }
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Where an absolute pointer was when it was opened: the kernel tells no move to the place where
+    /// it is already.
+    pub fn take_start(&mut self) -> Option<InputEvent> {
+        self.start.take()
     }
 
     pub fn role(&self) -> Role {
@@ -258,6 +274,19 @@ fn event_bytes(kind: u16, code: u16, value: i32) -> [u8; EVENT] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// COMP-022-c: one that has been used says where it is.
+    #[test]
+    fn where_a_pointer_starts() {
+        let place = |at| InputEvent::Place {
+            at,
+            output: None,
+            time: 1,
+        };
+        assert_eq!(start(vec![place((0.5, 0.0))]), Some(place((0.5, 0.0))));
+        assert_eq!(start(vec![place((0.0, 0.0))]), None);
+        assert_eq!(start(vec![InputEvent::TouchCancel]), None);
+    }
 
     #[test]
     fn events_are_read_as_the_kernel_lays_them_out() {

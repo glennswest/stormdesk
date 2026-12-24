@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-24 (for the first screenshots, #81)
+- **fix:** every window, title and boot screen uses the theme's typeface, Noto Sans. The list of families it had was
+  taken for one name, so the system's default showed (#98, THEME-001).
+- **fix:** on a virtual machine the pointer shows where it is from the start, not in the corner until it moves (#100, COMP-022).
+
 ### 2026-12-24 (documentation refresh)
 - **docs:** README brought up to the code since 2026-12-16: the application menu, Appearance and Panel pages,
   `appearance.reduce-motion`, the terminal, login, greeter, early boot screen and session, the RPMs and

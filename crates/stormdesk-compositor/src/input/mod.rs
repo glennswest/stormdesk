@@ -106,7 +106,7 @@ impl Inputs {
         device: &Device,
         seat: &mut S,
         leds: LedState,
-    ) -> Result<Option<&EventFile>, OpenError> {
+    ) -> Result<Option<&mut EventFile>, OpenError> {
         let properties = Properties::of(device.id);
         if self.open.contains_key(&device.id) || !properties.on_first_seat() {
             return Ok(None);

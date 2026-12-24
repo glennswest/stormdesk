@@ -50,7 +50,7 @@ fn find(dir: &Path, depth: u8, files: &mut Vec<PathBuf>) {
 /// Lower is better.
 fn rank(path: &Path) -> (usize, PathBuf) {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let known = ["Inter[", "Inter-Regular", "NotoSans[", "NotoSans-Regular"];
+    let known = ["NotoSans[", "NotoSans-Regular"];
     let rank = known.iter().position(|k| name.starts_with(k));
     (rank.unwrap_or(known.len()), path.to_owned())
 }

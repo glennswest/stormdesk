@@ -18,7 +18,7 @@ libraries=$("$root$loader" --library-path "$root/usr/lib64" --list "$root$progra
   sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p')
 for library in $libraries; do put "${library#"$root"}"; done
 # One font: the theme's, else any other.
-for name in 'Inter[[]*' 'NotoSans[[]*' 'NotoSans-Regular*' '*.ttf' '*.otf'; do
+for name in 'NotoSans[[]*' 'NotoSans-Regular*' '*.ttf' '*.otf'; do
   font=$(find -L "$root/usr/share/fonts" -type f -name "$name" | sort | head -n 1)
   [ -z "$font" ] || break
 done
