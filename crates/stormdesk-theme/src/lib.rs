@@ -8,6 +8,9 @@
 use std::fmt::Write as _;
 use std::str::FromStr;
 
+mod background;
+pub use background::Background;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -386,6 +389,17 @@ pub const ELEVATION_DARK: [Shadow; 4] = [
         alpha: 0x8c,
     },
 ];
+
+impl Variant {
+    /// The variant's shadow at elevation `level` (0–3; the highest for more).
+    pub fn shadow(self, level: usize) -> Shadow {
+        let levels = match self {
+            Variant::Light => ELEVATION_LIGHT,
+            Variant::Dark => ELEVATION_DARK,
+        };
+        levels[level.min(levels.len() - 1)]
+    }
+}
 
 pub const SPACING: [u32; 7] = [2, 4, 8, 12, 16, 24, 32];
 pub const RADII: [u32; 3] = [4, 6, 10];

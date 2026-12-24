@@ -6,8 +6,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rayon::prelude::*;
 use smithay::input::pointer::CursorIcon;
 use smithay::utils::{Logical, Point};
+use stormdesk_theme::{Background, Variant};
 use tracing::{debug, warn};
 
 use crate::decoration::{Look, TITLE_BAR};
@@ -19,6 +21,8 @@ pub struct Artwork {
     /// Title bars by window and scale, with what they show.
     titles: HashMap<(u64, u64), (Look, Arc<Picture>)>,
     cursors: Cursors,
+    /// Backgrounds by output, light or dark.
+    backgrounds: HashMap<String, (bool, Arc<Picture>)>,
 }
 
 impl Default for Artwork {
@@ -33,13 +37,32 @@ impl Artwork {
         Self {
             titles: HashMap::new(),
             cursors: Cursors::from_env(),
+            backgrounds: HashMap::new(),
         }
     }
 
-    /// Forget the title bars of windows that are gone.
+    /// Forget the pictures of windows and outputs that are gone.
     pub(crate) fn forget_closed(&mut self, state: &State) {
         self.titles
             .retain(|(window, _), _| state.has_window(*window));
+        self.backgrounds
+            .retain(|name, _| state.output_named(name).is_some());
+    }
+
+    /// The background of the output called `name`, which has `size` pixels.
+    pub(crate) fn background(
+        &mut self,
+        name: &str,
+        dark: bool,
+        size: (i32, i32),
+    ) -> Option<Arc<Picture>> {
+        let fits = |(d, p): &(bool, Arc<Picture>)| *d == dark && p.pixels() == size;
+        if !self.backgrounds.get(name).is_some_and(fits) {
+            let argb = background(dark, size)?;
+            let picture = Arc::new(Picture::new(argb, size, size)?);
+            self.backgrounds.insert(name.to_owned(), (dark, picture));
+        }
+        self.backgrounds.get(name).map(|(_, p)| Arc::clone(p))
     }
 
     /// The title bar of `window`, looking like `look`, for an output at `scale`.
@@ -69,6 +92,23 @@ impl Artwork {
         let (picture, hotspot) = self.cursors.get(icon, scale);
         (Arc::clone(picture), *hotspot)
     }
+}
+
+/// The theme's background in `size` pixels, drawn by every processor.
+fn background(dark: bool, size: (i32, i32)) -> Option<Vec<[u8; 4]>> {
+    let (w, h) = (u32::try_from(size.0).ok()?, u32::try_from(size.1).ok()?);
+    let variant = if dark { Variant::Dark } else { Variant::Light };
+    let background = Background::new(variant, (w, h));
+    let mut argb = vec![[0; 4]; w as usize * h as usize];
+    argb.par_chunks_mut(w.max(1) as usize)
+        .zip(0u32..h)
+        .for_each(|(row, y)| {
+            for (to, x) in row.iter_mut().zip(0u32..) {
+                let c = background.pixel(x, y);
+                *to = [c.2, c.1, c.0, 0xff];
+            }
+        });
+    Some(argb)
 }
 
 /// A picture the compositor made or loaded.

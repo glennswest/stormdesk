@@ -32,7 +32,9 @@
   (`packaging/build-rpm.sh`). `scripts/release.sh` makes them after every check has passed, and
   `packaging/publish.sh` uploads them to `dev` of forge's `stormdesk` channel (#80).
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
-- **change:** the private protocol is version 3.
+- **change:** the private protocol is version 4.
+- **feat:** the desktop has a background of its own (THEME-008), windows have shadows and rounded title
+  bars, and title bars follow the light or dark setting (COMP-024, #81).
 - **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
   display wherever nothing changed (COMP-021).
 - **fix:** closing the list of windows that block a logout stays logged in; before, closing the last

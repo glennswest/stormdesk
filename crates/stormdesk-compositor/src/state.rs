@@ -107,6 +107,7 @@ use smithay::{
 };
 use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{CompositorToShell, ShellToCompositor, ShellWindow, WindowId};
+use stormdesk_theme::Variant;
 use tracing::{debug, warn};
 
 use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
@@ -612,6 +613,8 @@ pub struct State {
     last_title_click: Option<(u64, u32)>,
     /// Draws the title bars, made on first use; `None` inside once it could not be made.
     painter: RefCell<Option<Option<Painter>>>,
+    /// The colour scheme, as the shell said (COMP-024).
+    dark: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
     /// other token marks its window urgent instead (WLIST-006).
     good_tokens: HashSet<XdgActivationToken>,
@@ -739,6 +742,7 @@ impl State {
             title_press: None,
             last_title_click: None,
             painter: RefCell::new(None),
+            dark: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
             logout: Logout::No,
@@ -1030,6 +1034,7 @@ impl State {
                     warn!(%e, layout, "no such keyboard layout");
                 }
             }
+            &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
             _ => return false,
         }
         true
@@ -1071,7 +1076,9 @@ impl State {
     }
 
     /// The shell ended, and with it the list of windows that block logging out: the user stays.
+    /// The next one says anew when the colour scheme is dark.
     pub fn shell_ended(&mut self) {
+        self.dark = false;
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3105,11 +3112,22 @@ impl State {
                 content,
             );
             if let Some((look, frame)) = self.title_look(w, focused.as_ref()) {
-                items.push(SceneItem::Title {
-                    window: with_wm(w, |d| d.id),
-                    look,
-                    at: Point::from((frame.x, frame.y)) - area.loc,
+                let window = with_wm(w, |d| d.id);
+                let at = Point::from((frame.x, frame.y)) - area.loc;
+                let shadow = (!look.maximized).then(|| {
+                    let variant = if look.dark {
+                        Variant::Dark
+                    } else {
+                        Variant::Light
+                    };
+                    SceneItem::Shadow {
+                        window,
+                        frame: Rect::new(at.x, at.y, frame.w, frame.h),
+                        shadow: variant.shadow(if look.active { 3 } else { 2 }),
+                    }
                 });
+                items.push(SceneItem::Title { window, look, at });
+                items.extend(shadow);
             }
         }
         if covered {
@@ -3117,6 +3135,7 @@ impl State {
         }
         layers(&mut items, Layer::Bottom);
         layers(&mut items, Layer::Background);
+        items.push(SceneItem::Background { dark: self.dark });
         items
     }
 
@@ -3189,6 +3208,7 @@ impl State {
             active: focused == Some(w),
             maximized: with_wm(w, |d| d.restore.is_some()),
             hovered: with_wm(w, |d| d.hovered),
+            dark: self.dark,
         };
         Some((look, frame))
     }

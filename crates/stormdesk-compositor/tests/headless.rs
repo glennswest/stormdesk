@@ -391,13 +391,15 @@ fn comp_001_the_scene_is_front_to_back() {
         .map(|i| match i {
             SceneItem::Cursor { at, .. } => (at.x as i32, at.y as i32),
             SceneItem::Surface { at, .. } | SceneItem::Title { at, .. } => (at.x, at.y),
+            SceneItem::Shadow { frame, .. } => (frame.x, frame.y),
+            SceneItem::Background { .. } => (0, 0),
         })
         .collect();
     assert!(matches!(scene[0], SceneItem::Cursor { .. }), "{scene:?}");
     assert_eq!(
         kinds,
-        [(30, 20), (0, 680), (geometry.x, geometry.y)],
-        "the cursor, the bar above the windows, the window"
+        [(30, 20), (0, 680), (geometry.x, geometry.y), (0, 0)],
+        "the cursor, the bar above the windows, the window, the background"
     );
     assert!(comp.state().scene("no such output").is_empty());
     window.finish();

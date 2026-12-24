@@ -1,7 +1,8 @@
 //! COMP-003 (#8): a window on stormdesk-platform leaves its frame to the compositor, which draws
 //! the title bar from the theme's tokens: the title, then minimize, maximize and close. Dragging
 //! the title moves the window, a double-click on it maximizes and restores it, and the buttons
-//! minimize, maximize or restore, and close it. A window with no frame gets none. A process of
+//! minimize, maximize or restore, and close it. A window with no frame gets none. It has a shadow
+//! unless it is maximized, and follows the colour scheme (COMP-024). A process of
 //! its own: Slint takes one platform per process.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -12,9 +13,11 @@ use slint::ComponentHandle;
 use stormdesk_compositor::decoration::{BUTTON, TITLE_BAR};
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
+use stormdesk_compositor::scene::SceneItem;
 use stormdesk_compositor::state::codes::BTN_LEFT;
 use stormdesk_compositor::state::{State, WindowInfo};
-use stormdesk_theme::{LIGHT, Rgb};
+use stormdesk_proto::ipc::ShellToCompositor;
+use stormdesk_theme::{DARK, LIGHT, Rgb, Shadow, Variant};
 use wayland_client::Connection;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -39,6 +42,32 @@ fn window(s: &State, title: &str) -> Option<WindowInfo> {
     s.windows()
         .into_iter()
         .find(|w| w.title.as_deref() == Some(title))
+}
+
+/// The shadows on the output, after checking that each is directly below its title bar and that the
+/// background is last (COMP-024-a).
+fn shadows(s: &State) -> Vec<(Rect, Shadow)> {
+    let scene = s.scene("headless-1");
+    assert!(
+        matches!(scene.last(), Some(SceneItem::Background { .. })),
+        "{scene:?}"
+    );
+    let mut found = Vec::new();
+    for (i, item) in scene.iter().enumerate() {
+        if let SceneItem::Shadow {
+            window,
+            frame,
+            shadow,
+        } = item
+        {
+            assert!(
+                matches!(&scene[i - 1], SceneItem::Title { window: w, .. } if w == window),
+                "{scene:?}"
+            );
+            found.push((*frame, *shadow));
+        }
+    }
+    found
 }
 
 fn argb(c: Rgb) -> u32 {
@@ -112,6 +141,11 @@ fn the_compositor_draws_and_runs_the_title_bar() {
         "the title is drawn"
     );
 
+    // Its shadow; the frameless window has none.
+    assert_eq!(shadows(comp.state()), [(g, Variant::Light.shadow(2))]);
+    // Its corner is round, so what is behind shows.
+    assert_ne!(shot.argb(g.x, g.y), Some(argb(LIGHT.surface[1])));
+
     // A click on the title focuses it: an active bar is surface-2.
     click(&mut comp, (f64::from(g.x) + 40.0, bar_y));
     assert!(
@@ -123,6 +157,25 @@ fn the_compositor_draws_and_runs_the_title_bar() {
         comp.state().screenshot().argb(gap.0, gap.1),
         Some(argb(LIGHT.surface[2])),
         "an active title bar is surface-2"
+    );
+    assert_eq!(shadows(comp.state()), [(g, Variant::Light.shadow(3))]);
+
+    // COMP-024-b: dark when the shell says so, and light again without a shell.
+    let dark = ShellToCompositor::SetColorScheme { dark: true };
+    assert!(comp.state_mut().shell_request(&dark));
+    assert_eq!(
+        comp.state().screenshot().argb(gap.0, gap.1),
+        Some(argb(DARK.surface[2]))
+    );
+    assert_eq!(shadows(comp.state()), [(g, Variant::Dark.shadow(3))]);
+    assert_eq!(
+        comp.state().scene("headless-1").last(),
+        Some(&SceneItem::Background { dark: true })
+    );
+    comp.state_mut().shell_ended();
+    assert_eq!(
+        comp.state().screenshot().argb(gap.0, gap.1),
+        Some(argb(LIGHT.surface[2]))
     );
 
     // Dragging the title moves the window.
@@ -165,6 +218,8 @@ fn the_compositor_draws_and_runs_the_title_bar() {
         comp.state().windows()
     );
 
+    assert!(shadows(comp.state()).is_empty());
+
     // Its maximize button, now restore, puts it back.
     let restore = (1920.0 - f64::from(BUTTON) * 1.5, 10.0);
     click(&mut comp, restore);
@@ -184,7 +239,7 @@ fn the_compositor_draws_and_runs_the_title_bar() {
     assert_eq!(
         comp.state()
             .screenshot()
-            .argb(moved.x + moved.w - 3, moved.y + 2),
+            .argb(moved.x + moved.w - 12, moved.y + 4),
         Some(argb(LIGHT.error)),
         "a hovered close button"
     );

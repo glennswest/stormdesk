@@ -160,6 +160,8 @@ fn spawn(app: &str, command: &[String], token: Option<&str>) {
 pub struct Shared {
     list: RefCell<WindowList>,
     all_workspaces: Cell<bool>,
+    /// The colour scheme the compositor was told.
+    dark: Cell<bool>,
     items: Rc<VecModel<GroupItem>>,
     wiring: Wiring,
     /// The menu waiting for its host, and what the entries of the open menu do.
@@ -197,6 +199,7 @@ impl Shared {
         let shared = Rc::new(Self {
             list: RefCell::new(list),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
+            dark: Cell::new(false),
             items: Rc::new(VecModel::default()),
             wiring,
             pending_menu: RefCell::new(None),
@@ -213,6 +216,13 @@ impl Shared {
     /// The buttons, as the panels show them.
     pub fn items(&self) -> Vec<GroupItem> {
         self.items.iter().collect()
+    }
+
+    /// Tell the compositor the colour scheme (COMP-024), which it takes to be light at first.
+    fn set_dark(&self, dark: bool) {
+        if self.dark.replace(dark) != dark {
+            self.send(ShellToCompositor::SetColorScheme { dark });
+        }
     }
 
     fn set_all_workspaces(&self, all: bool) {
@@ -737,6 +747,7 @@ const POLL: Duration = Duration::from_millis(100);
 
 fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
+    shared.set_dark(settings.dark);
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
     shared.set_all_workspaces(settings.all_workspaces);
@@ -990,6 +1001,29 @@ mod tests {
             asked(&|s| s.choose(0)),
             [stay, ShellToCompositor::ActivateWindow { window }]
         );
+    }
+
+    /// COMP-024-b: the compositor hears of the colour scheme when it changes, and only then.
+    #[test]
+    fn comp_024_b_the_compositor_hears_the_colour_scheme() {
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let shared = Shared::new(
+            PanelOptions::default(),
+            Wiring {
+                requests: Some(Requests::from_stream(ours)),
+                ..Wiring::default()
+            },
+        );
+        for dark in [false, true, true, false] {
+            shared.set_dark(dark);
+        }
+        drop(shared);
+        let mut told = Vec::new();
+        while let Ok(m) = stormdesk_proto::ipc::read_frame::<_, ShellToCompositor>(&mut theirs) {
+            told.push(m);
+        }
+        let scheme = |dark| ShellToCompositor::SetColorScheme { dark };
+        assert_eq!(told, [scheme(true), scheme(false)]);
     }
 
     /// The compositor's feed replaces the list's windows (#21).

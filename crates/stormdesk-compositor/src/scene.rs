@@ -6,6 +6,8 @@ use smithay::input::pointer::CursorIcon;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
+use stormdesk_theme::Shadow;
+
 use crate::decoration::Look;
 use crate::policy::Rect;
 
@@ -26,6 +28,17 @@ pub enum SceneItem {
         look: Look,
         at: Point<i32, Logical>,
     },
+    /// The shadow of a window the compositor frames (COMP-024). Nothing of it is behind the
+    /// window's content.
+    Shadow {
+        /// The window's id.
+        window: u64,
+        /// The window's frame, title bar included, from the output's top left.
+        frame: Rect,
+        shadow: Shadow,
+    },
+    /// The theme's background (THEME-008), over the whole output.
+    Background { dark: bool },
     /// A named cursor, with the point it points at.
     Cursor {
         icon: CursorIcon,

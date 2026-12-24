@@ -23,6 +23,9 @@ pub const TITLE_BAR: i32 = 32;
 /// Each button's width; the buttons are as tall as the bar.
 pub const BUTTON: i32 = 40;
 
+/// The radius of the bar's top corners, in logical pixels.
+const RADIUS: u32 = stormdesk_theme::RADII[2];
+
 /// A part of the title bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -74,6 +77,8 @@ pub struct Look {
     pub width: i32,
     pub active: bool,
     pub maximized: bool,
+    /// The colour scheme (COMP-024).
+    pub dark: bool,
     pub hovered: Option<Part>,
 }
 
@@ -123,6 +128,7 @@ impl Painter {
             });
         }
         self.bar.set_label(look.title.clone().into());
+        self.bar.global::<ui::Tokens>().set_dark(look.dark);
         self.bar.set_active(look.active);
         self.bar.set_restorable(look.maximized);
         self.bar.set_hovered(Part::code(look.hovered));
@@ -134,7 +140,7 @@ impl Painter {
         self.window.draw_if_needed(|renderer| {
             let _ = renderer.render(pixels.as_mut_slice(), w as usize);
         });
-        let argb = self
+        let mut argb: Vec<u32> = self
             .pixels
             .iter()
             .map(|p| {
@@ -144,13 +150,46 @@ impl Painter {
                     | u32::from(p.blue)
             })
             .collect();
+        if !look.maximized {
+            round_top(&mut argb, w as usize, f64::from(RADIUS) * scale);
+        }
         (argb, size)
+    }
+}
+
+/// Round the top corners of a picture of premultiplied pixels, `width` to a row, by `radius`.
+fn round_top(argb: &mut [u32], width: usize, radius: f64) {
+    let reach = (radius.ceil() as usize).min(width / 2);
+    for (y, row) in argb.chunks_exact_mut(width.max(1)).take(reach).enumerate() {
+        for x in 0..reach {
+            // How much of the pixel is within the circle, by how far its middle is.
+            let (dx, dy) = (radius - x as f64 - 0.5, radius - y as f64 - 0.5);
+            let part = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            let part = (part * 256.0) as u32;
+            for x in [x, width - 1 - x] {
+                let fade = |v: u32| (v & 0x00ff_00ff) * part;
+                row[x] = ((fade(row[x]) >> 8) & 0x00ff_00ff) | (fade(row[x] >> 8) & 0xff00_ff00);
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_top_corners_are_round() {
+        const FULL: u32 = 0xff80_4020;
+        let mut p = vec![FULL; 40 * 20];
+        round_top(&mut p, 40, 10.0);
+        let at = |x: usize, y: usize| p[y * 40 + x];
+        assert_eq!((at(0, 0), at(39, 0)), (0, 0));
+        assert_eq!((at(10, 0), at(0, 10), at(5, 5)), (FULL, FULL, FULL));
+        assert!((0..20).all(|x| (0..20).all(|y| at(x, y) == at(39 - x, y))));
+        let edge = at(3, 2);
+        assert!(edge >> 24 > 0 && edge >> 24 < 0xff, "{edge:08x}");
+    }
 
     #[test]
     fn the_bar_is_title_then_buttons_at_the_right() {

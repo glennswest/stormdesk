@@ -73,6 +73,10 @@ pub enum ShellToCompositor {
     SetKeyboardLayout {
         layout: String,
     },
+    /// COMP-024: draw title bars and background dark, or light.
+    SetColorScheme {
+        dark: bool,
+    },
 }
 
 /// A toplevel as the shell's window list sees it.

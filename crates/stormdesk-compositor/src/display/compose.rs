@@ -16,8 +16,11 @@ use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
 use smithay::wayland::compositor::{SurfaceData, TraversalAction, with_surface_tree_downward};
+use stormdesk_theme::Shadow;
 
 use crate::backend::shm;
+use crate::decoration::TITLE_BAR;
+use crate::policy::Rect;
 use crate::render::{Artwork, Picture};
 use crate::scene::SceneItem;
 use crate::state::State;
@@ -76,6 +79,8 @@ pub struct Canvas {
 enum Id {
     Surface(ObjectId),
     Title(u64),
+    Shadow(u64),
+    Background,
     Cursor,
     #[cfg(test)]
     Test(u8),
@@ -86,6 +91,7 @@ enum Id {
 enum Content {
     Commit(CommitCounter),
     Picture(u64),
+    Shadow(Shadow),
 }
 
 /// An item as it was drawn.
@@ -123,6 +129,19 @@ struct Item {
 enum Source {
     Client(Buffer),
     Picture(Arc<Picture>),
+    Shadow(Shade),
+}
+
+/// The shadow of a window. A blurred rectangle's darkness is that of its column times that of its
+/// row.
+#[derive(Debug)]
+struct Shade {
+    /// 65535 where the column has all of it.
+    across: Vec<u16>,
+    /// 256 for each step of alpha.
+    down: Vec<u16>,
+    /// The window's content, behind which there is none.
+    hole: Area,
 }
 
 /// The pixels an item is drawn from.
@@ -232,6 +251,18 @@ impl Canvas {
                         items.push(picture(Id::Title(window), bar, at.to_f64(), scale));
                     }
                 }
+                SceneItem::Shadow {
+                    window,
+                    frame,
+                    shadow,
+                } => items.push(shade(window, frame, shadow, scale)),
+                SceneItem::Background { dark } => {
+                    if let Some(b) = art.background(&output.name(), dark, self.size) {
+                        let mut item = picture(Id::Background, b, Point::default(), 1.0);
+                        item.opaque.push(item.mark.area);
+                        items.push(item);
+                    }
+                }
                 SceneItem::Cursor { icon, at } => {
                     let (cursor, hotspot) = art.cursor(icon, scale);
                     items.push(picture(Id::Cursor, cursor, at - hotspot, scale));
@@ -330,6 +361,7 @@ impl Band<'_> {
             return;
         };
         match &item.source {
+            Source::Shadow(s) => self.shade(s, item.mark.area, area),
             Source::Picture(p) => {
                 let (w, h) = p.pixels();
                 let pixels = Pixels {
@@ -359,6 +391,29 @@ impl Band<'_> {
                     };
                     self.sample(&item.mark, pixels, area);
                 });
+            }
+        }
+    }
+
+    /// Draw `area` of the shadow `s`, which is at `at`.
+    fn shade(&mut self, s: &Shade, at: Area, area: Area) {
+        let (left, right) = (area.loc.x, area.loc.x + area.size.w);
+        let hole = s.hole;
+        for y in area.loc.y..area.loc.y + area.size.h {
+            let down = s.down[(y - at.loc.y) as usize];
+            let beside = (hole.loc.y..hole.loc.y + hole.size.h).contains(&y);
+            let parts = if beside {
+                let (from, to) = (hole.loc.x, hole.loc.x + hole.size.w);
+                [(left, right.min(from)), (left.max(to), right)]
+            } else {
+                [(left, right), (right, right)]
+            };
+            for (from, to) in parts {
+                if from < to {
+                    let part = Rectangle::new((from, y).into(), (to - from, 1).into());
+                    let across = &s.across[(from - at.loc.x) as usize..];
+                    shade_row(self.row(part, y), across, down);
+                }
             }
         }
     }
@@ -474,6 +529,50 @@ fn copy_solid(to: &mut [Texel], from: &[Texel]) {
     }
 }
 
+/// Darken a row by a shadow (see [`Shade`]).
+fn shade_row(to: &mut [Texel], across: &[u16], down: u16) {
+    for (to, across) in to.iter_mut().zip(across) {
+        // At most 65535 × 65280 and the half that rounds it, which is less than 2³².
+        let alpha = ((u32::from(*across) * u32::from(down) + (1 << 23)) >> 24) as u16;
+        let through = 255 - alpha;
+        let fade = |v: u8| {
+            // Divided by 255, rounded.
+            let v = u16::from(v) * through + 128;
+            ((v + (v >> 8)) >> 8) as u8
+        };
+        let [b, g, r, a] = *to;
+        *to = [fade(b), fade(g), fade(r), fade(a).wrapping_add(alpha as u8)];
+    }
+}
+
+/// How dark each pixel of a line is that starts `reach` before an edge `length` long and ends as far
+/// after it, blurred with deviation `sigma`: 0 to 1.
+fn blurred(length: i32, reach: i32, sigma: f64) -> impl Iterator<Item = f64> {
+    (-reach..length + reach).map(move |i| {
+        let (before, after) = (f64::from(i) + 0.5, f64::from(length - i) - 0.5);
+        if before.min(after) > f64::from(reach) {
+            return 1.0;
+        }
+        (normal(before / sigma) + normal(after / sigma) - 1.0).clamp(0.0, 1.0)
+    })
+}
+
+/// The part of a normal distribution below `z` (Abramowitz and Stegun, 26.2.17).
+fn normal(z: f64) -> f64 {
+    let t = 1.0 / (1.0 + 0.231_641_9 * z.abs());
+    let sum = [
+        1.330_274_429,
+        -1.821_255_978,
+        1.781_477_937,
+        -0.356_563_782,
+        0.319_381_530,
+    ]
+    .iter()
+    .fold(0.0, |sum, c| (sum + c) * t);
+    let above = (-z * z / 2.0).exp() / std::f64::consts::TAU.sqrt() * sum;
+    if z < 0.0 { above } else { 1.0 - above }
+}
+
 /// Put a row of premultiplied pixels over `to`.
 fn over_row(to: &mut [Texel], from: &[Texel]) {
     /// Whole blocks of a window are mostly opaque, or nothing.
@@ -525,6 +624,14 @@ fn over(to: &mut Texel, from: u32) {
 }
 
 impl Map {
+    /// Of an item that comes from no picture.
+    const NONE: Self = Self {
+        origin: (0.0, 0.0),
+        right: (0.0, 0.0),
+        down: (0.0, 0.0),
+        within: (0.0, 0.0, 0.0, 0.0),
+    };
+
     /// From an item `area` large to the part `src` of a surface, given in the surface's own
     /// coordinates, whose buffer is `scale` as large and turned by `transform`. `surface` is the
     /// size of the whole surface.
@@ -619,6 +726,41 @@ impl Map {
     }
 }
 
+/// An item for the shadow of a window whose frame is `frame`.
+fn shade(window: u64, frame: Rect, shadow: Shadow, scale: f64) -> Item {
+    let px = |logical: i32| (f64::from(logical) * scale).round() as i32;
+    let edges = |from: i32, size: i32| (px(from), px(from + size));
+    let ((left, right), (top, bottom)) = (edges(frame.x, frame.w), edges(frame.y, frame.h));
+    // A shadow's blur is twice its deviation; past three deviations nothing shows.
+    let sigma = (f64::from(shadow.blur) / 2.0 * scale).max(0.1);
+    let reach = (3.0 * sigma).ceil() as i32;
+    let lower = (f64::from(shadow.offset_y) * scale).round() as i32;
+    let (w, h) = ((right - left).max(0), (bottom - top).max(0));
+    let bar = px(frame.y + TITLE_BAR).min(bottom);
+    Item {
+        mark: Mark {
+            id: Id::Shadow(window),
+            area: Rectangle::new(
+                (left - reach, top + lower - reach).into(),
+                (w + 2 * reach, h + 2 * reach).into(),
+            ),
+            map: Map::NONE,
+            content: Content::Shadow(shadow),
+        },
+        source: Source::Shadow(Shade {
+            across: blurred(w, reach, sigma)
+                .map(|v| (v * 65535.0).round() as u16)
+                .collect(),
+            down: blurred(h, reach, sigma)
+                .map(|v| (v * f64::from(shadow.alpha) * 256.0).round() as u16)
+                .collect(),
+            hole: Rectangle::new((left, bar).into(), (w, bottom - bar).into()),
+        }),
+        opaque: Vec::new(),
+        damage: Vec::new(),
+    }
+}
+
 /// An item for one of the compositor's pictures with its top left at `at`.
 fn picture(id: Id, picture: Arc<Picture>, at: Point<f64, Logical>, scale: f64) -> Item {
     let size: smithay::utils::Size<i32, Logical> = picture.size().into();
@@ -701,7 +843,7 @@ fn client(
     let id = Id::Surface(surface.id());
     let seen = before.get(&id).and_then(|m| match m.content {
         Content::Commit(c) => Some(c),
-        Content::Picture(_) => None,
+        Content::Picture(_) | Content::Shadow(_) => None,
     });
     let damage = data
         .damage_since(seen)
@@ -768,7 +910,7 @@ fn differences(before: &[Mark], after: &[Item]) -> Vec<Area> {
             Some(was) if !same_order || was.map != mark.map => areas.push(mark.area),
             Some(was) if was.content != mark.content => match mark.content {
                 Content::Commit(_) => areas.extend(&item.damage),
-                Content::Picture(_) => areas.push(mark.area),
+                Content::Picture(_) | Content::Shadow(_) => areas.push(mark.area),
             },
             Some(_) => {}
         }
@@ -784,6 +926,43 @@ mod tests {
 
     const RED: u32 = 0xffff_0000;
     const BLUE: u32 = 0xff00_00ff;
+
+    const SOFT: Shadow = Shadow {
+        offset_y: 8,
+        blur: 24,
+        alpha: 0x80,
+    };
+
+    /// COMP-024: around the window, darkest below it, and not behind its content.
+    #[test]
+    fn a_shadow_is_soft_and_around_the_window() {
+        let mut canvas = Canvas::new((400, 400));
+        let white = art(1, &[0xffff_ffff]);
+        let scene = |shadow| {
+            vec![
+                shade(1, Rect::new(100, 100, 200, 200), shadow, 1.0),
+                at(1, &white, 0, 0, 400.0),
+            ]
+        };
+        canvas.paint(scene(SOFT));
+        let grey = |c: &Canvas, x, y| c.pixel(x, y).unwrap() & 0xff;
+        assert_eq!(grey(&canvas, 200, 200), 0xff, "behind the content");
+        assert_eq!(grey(&canvas, 200, 299), 0xff);
+        assert_eq!(grey(&canvas, 10, 200), 0xff, "far away");
+        assert!(grey(&canvas, 200, 125) < 0xa0, "behind the title bar");
+        let below: Vec<u32> = (300..350).map(|y| grey(&canvas, 200, y)).collect();
+        assert!(below.is_sorted(), "{below:?}");
+        assert!(below[0] < 0xb0 && below[49] == 0xff, "{below:?}");
+        assert!(grey(&canvas, 200, 305) < grey(&canvas, 200, 94), "offset");
+        assert_eq!(grey(&canvas, 95, 200), grey(&canvas, 304, 200));
+        assert_eq!(canvas.pixel(200, 320).unwrap() >> 24, 0xff, "still opaque");
+
+        // Another shadow is drawn on the desktop again, not on the last one.
+        assert!(canvas.paint(scene(SOFT)).is_empty());
+        let flat = Shadow { alpha: 0, ..SOFT };
+        assert_eq!(canvas.paint(scene(flat)).len(), 1);
+        assert_eq!(grey(&canvas, 200, 310), 0xff);
+    }
 
     fn area(x: i32, y: i32, w: i32, h: i32) -> Area {
         Rectangle::new((x, y).into(), (w, h).into())
@@ -972,6 +1151,7 @@ mod tests {
             vec![
                 at(1, &glass, 0, 0, 300.0),
                 at(2, &art(2, &[RED, BLUE, BLUE, RED]), 1, 1, 171.5),
+                shade(1, Rect::new(30, 20, 500, 400), SOFT, 1.0),
             ]
         };
         let mut together = Canvas::new((640, 480));

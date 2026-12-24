@@ -39,6 +39,7 @@ tracing-subscriber.workspace = true
 png = "0.18"
 # The headless compositor is the test harness: real Wayland, real windows (COMP-001).
 stormdesk-compositor.workspace = true
+stormdesk-proto.workspace = true
 
 # The tests' Slint code carries #[allow(unsafe_code)], which `forbid` rejects; the library forbids
 # unsafe itself.

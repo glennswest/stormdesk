@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+use stormdesk_theme::{Background, Rgb, Variant};
 
 /// Which build of the compositor is tested (ADR-0012).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,11 +44,10 @@ const DISPLAYS: [(&str, End); 2] = [
     ("virtio-gpu-pci", End::Asked),
 ];
 
-/// The colours of `vm_client.rs`, and of an empty desktop.
+/// The colours of `vm_client.rs`.
 const SHOWN: [u8; 3] = [0x20, 0x40, 0x60];
 const CLICKED: [u8; 3] = [0x20, 0x80, 0x40];
 const TYPED: [u8; 3] = [0x80, 0x40, 0x20];
-const EMPTY: [u8; 3] = [0x20, 0x20, 0x20];
 
 const BOOT: Duration = Duration::from_secs(120);
 const STEP: Duration = Duration::from_secs(20);
@@ -283,22 +283,22 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     let (w, h) = (first.width, first.height);
     println!("    the window is on the {w}x{h} display");
     vm.wait_for("the panel", STEP, |s| {
-        (0..s.width).any(|x| s.at(x, s.height - 5) != EMPTY)
+        (0..s.width).any(|x| !s.bare(x, s.height - 5))
     })?;
     vm.wait_for("the title bar", STEP, |s| {
         // Up from the middle to the window's top edge: the bar is above it.
         let x = s.width / 2 - 100;
         let top = (0..s.height / 2).rev().find(|y| s.at(x, *y) != SHOWN);
-        top.is_some_and(|y| y > 32 && s.at(x, y - 8) != EMPTY && s.at(x, y - 40) == EMPTY)
+        top.is_some_and(|y| y > 80 && !s.bare(x, y - 8) && s.bare(x, y - 80))
     })?;
 
     vm.point(100, 100, (w, h))?;
     vm.wait_for("the pointer", STEP, |s| {
-        (96..124).any(|x| (96..124).any(|y| s.at(x, y) != EMPTY))
+        (96..124).any(|x| (96..124).any(|y| !s.bare(x, y)))
     })?;
     vm.point(w / 2, h / 2 + 100, (w, h))?;
     vm.wait_for("the pointer to leave", STEP, |s| {
-        (96..124).all(|x| (96..124).all(|y| s.at(x, y) == EMPTY))
+        (96..124).all(|x| (96..124).all(|y| s.bare(x, y)))
     })?;
     vm.click()?;
     vm.wait_for("the click", STEP, |s| s.at_centre(-100, 60) == CLICKED)?;
@@ -309,13 +309,13 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     // The panel's menu leads to About (MENU-012): the entry above the menu's last, Log out.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
-    vm.wait_for("the menu", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.wait_for("the menu", STEP, |s| !s.bare(150, h - 60))?;
     vm.point(60, h - 92, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
         // It is larger than the test's window and covers its left edge.
         let (x, y) = (w / 2 - 230, h / 2);
-        s.at(x, y) != EMPTY && s.at(x, y) != TYPED
+        !s.bare(x, y) && s.at(x, y) != TYPED
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of it", STEP, |_| true)?;
@@ -325,21 +325,21 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.click()?;
     vm.keys(&["esc"])?;
     vm.wait_for("the About window closed", STEP, |s| {
-        s.at(w / 2 - 230, h / 2) == EMPTY && s.at_centre(-100, 60) == TYPED
+        s.bare(w / 2 - 230, h / 2) && s.at_centre(-100, 60) == TYPED
     })?;
 
     // To another virtual terminal and back (COMP-021-b).
     vm.keys(&["ctrl", "alt", "f2"])?;
     vm.wait_for_log("the seat went to another session", 1)?;
     vm.wait_for("the other terminal", STEP, |s| {
-        s.at_centre(-100, 60) != TYPED && s.at_centre(-100, 60) != EMPTY
+        s.at_centre(-100, 60) != TYPED && !s.bare(s.width / 2 - 100, s.height / 2 + 60)
     })?;
     vm.keys(&["alt", "f1"])?;
     vm.wait_for_log("the seat is ours", 1)?;
     // All of it, with nothing left of the other terminal, whose text is in the corner.
     vm.wait_for("the desktop again", STEP, |s| {
         s.at_centre(-100, 60) == TYPED
-            && (0..s.height / 4).all(|y| (0..s.width / 4).all(|x| s.at(x, y) == EMPTY))
+            && (0..s.height / 4).all(|y| (0..s.width / 4).all(|x| s.bare(x, y)))
     })?;
     vm.click()?;
     vm.wait_for("a click after coming back", STEP, |s| {
@@ -372,16 +372,16 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         // SESS-004: Log out, the last entry of the panel's menu. The window does not close the first
         // time it is asked, so after 10 s it is listed; Esc stays logged in.
         log_out(vm, (w, h))?;
-        vm.wait_for("the menu closed", STEP, |s| s.at(150, h - 60) == EMPTY)?;
+        vm.wait_for("the menu closed", STEP, |s| s.bare(150, h - 60))?;
         vm.wait_for("the list of open windows", STEP, |s| {
-            s.at(150, h - 60) != EMPTY
+            !s.bare(150, h - 60)
         })?;
         // Past its first frame.
         std::thread::sleep(Duration::from_secs(1));
         vm.wait_for("a picture of the list", STEP, |_| true)?;
         std::fs::copy(&vm.picture, vm.picture.with_extension("blocked.ppm"))?;
         vm.keys(&["esc"])?;
-        vm.wait_for("the list closed", STEP, |s| s.at(150, h - 60) == EMPTY)?;
+        vm.wait_for("the list closed", STEP, |s| s.bare(150, h - 60))?;
         ensure!(!vm.log().contains("session over"), "Esc logged out");
         // The second time it closes, which ends the session and its units.
         log_out(vm, (w, h))?;
@@ -395,7 +395,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         // The terminal is given back (COMP-021-c): text is on it, and the kernel hears its keys,
         // which it did not while the compositor had them.
         vm.wait_for("the terminal's text", STEP, |s| {
-            s.at_centre(-100, 60) != TYPED && s.at_centre(-100, 60) != EMPTY
+            s.at_centre(-100, 60) != TYPED && !s.bare(s.width / 2 - 100, s.height / 2 + 60)
         })?;
         vm.keys(&["alt", "f2"])?;
         vm.tell("see-tty2")?;
@@ -411,7 +411,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
 fn log_out(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
-    vm.wait_for("the menu again", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.wait_for("the menu again", STEP, |s| !s.bare(150, h - 60))?;
     vm.point(60, h - 60, (w, h))?;
     vm.click()
 }
@@ -421,6 +421,8 @@ struct Screen {
     width: usize,
     height: usize,
     rgb: Vec<u8>,
+    /// What an empty desktop of its size shows (THEME-008).
+    background: Background,
 }
 
 impl Screen {
@@ -442,7 +444,13 @@ impl Screen {
         ensure!(word()? == "255", "not 8 bits a colour");
         let rgb = ppm[at.min(ppm.len())..].to_vec();
         ensure!(rgb.len() >= width * height * 3, "cut short");
-        Ok(Self { width, height, rgb })
+        let size = (u32::try_from(width)?, u32::try_from(height)?);
+        Ok(Self {
+            width,
+            height,
+            rgb,
+            background: Background::new(Variant::Light, size),
+        })
     }
 
     fn at(&self, x: usize, y: usize) -> [u8; 3] {
@@ -451,6 +459,13 @@ impl Screen {
             Some(p) if x < self.width => [p[0], p[1], p[2]],
             _ => [0; 3],
         }
+    }
+
+    /// Whether the desktop's background shows at this pixel.
+    fn bare(&self, x: usize, y: usize) -> bool {
+        let Rgb(r, g, b) = self.background.pixel(x as u32, y as u32);
+        let near = |(a, b): (u8, u8)| a.abs_diff(b) <= 1;
+        self.at(x, y).into_iter().zip([r, g, b]).all(near)
     }
 
     /// The pixel this far from the middle.

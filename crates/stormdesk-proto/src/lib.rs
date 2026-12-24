@@ -10,7 +10,8 @@ pub mod window_list;
 
 /// Bumped on any breaking change to [`ipc`] types. 2: the window list's feed and requests
 /// (WLIST, #21). 3: launch tokens, logging out and the greeter's messages (#81).
-pub const PROTO_VERSION: u32 = 3;
+/// 4: the colour scheme (COMP-024).
+pub const PROTO_VERSION: u32 = 4;
 
 /// The layer-shell namespace of the shell's panel surfaces; the compositor gives the panel the
 /// keyboard by it (PANEL-009).

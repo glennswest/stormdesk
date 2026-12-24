@@ -39,6 +39,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-021 | MUST | M1 | On bare metal, Ctrl+Alt+F1 to F12 switch to that virtual terminal. While another is shown the compositor draws nothing and reads no input; its clients keep running. When it is shown again, its outputs are back as they were, with monitors plugged in or out meanwhile taken into account. (#6) The compositor holds the virtual terminal it was started on, or the one `XDG_VTNR` names; a machine without virtual terminals is always its own. Asked to end (SIGTERM, SIGINT, SIGHUP), it gives the terminal back as text. (#83) |
 | COMP-022 | MUST | M1 | Input on bare metal comes from the kernel's event devices, plugged in and out while it runs: keyboards with their lights, mice, touchpads, touch screens and absolute pointers; drawing tablets and game controllers are left to applications. A mouse moves the pointer count for pixel at a careful pace and up to 2.5 times as far when swept; a wheel notch scrolls 15 logical px. On a touchpad one finger points; two scroll, only along the axes they move on, and the client hears when they lift; pressing the pad is the left button with one finger, the right with two, the middle with three; another finger can drag while one presses; fingers that land within 300 ms of typing do nothing until they lift. What is held on a device is let go when the device goes or another terminal is shown, and what the kernel says it lost is made up for from the device's present state. (#83) |
 | COMP-023 | MUST | M1 | A window that asks to be fullscreen fills its output, without a title bar, above the panel, and takes no move or resize; only overlay surfaces show above it. When it no longer asks, it is back where it was, maximized if it was. While another window is on top of it, the panel shows. |
+| COMP-024 | MUST | M1 | Depth: a window the compositor frames casts the theme's shadow (THEME-001) on what is below, elevation 3 while it is active and 2 otherwise, and the top corners of its title bar are rounded by the theme's largest radius. A maximized or fullscreen window has neither. Behind everything is the theme's background (THEME-008). Title bars and background are light or dark as the shell tells the compositor (`appearance.color-scheme`); without a shell they are light. (#81) |
 
 ## Client errors
 A client request that the protocol makes an error is answered with that error for that client;
@@ -56,6 +57,10 @@ shown where it is moved to; a click and a key reach the client, which takes focu
 display device is added, its monitor becomes an output without a restart, and the monitor and the
 device can be removed again while the rest keeps working.
 (`cargo xtask drm-test`)
+**COMP-024-a** — Given a window the compositor frames, then what an output shows has its shadow
+directly below its title bar and the background last; when it is maximized the shadow is gone.
+**COMP-024-b** — Given a running session, when the shell says the colour scheme is dark, then title bars
+and background are dark; when the shell ends, they are light until it says so again.
 **COMP-023-a** — Given the panel and a window, when the window asks to be fullscreen, then it has the
 output's size at its corner and covers the panel, and a click at the bottom reaches it; when it stops,
 it is where it was.
