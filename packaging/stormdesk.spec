@@ -11,7 +11,11 @@ VCS: git:https://github.com/glennswest/stormdesk#%{COMMIT}
 Requires: filesystem
 # Keymaps and fonts are data files that the programs read.
 Requires: xkeyboard-config
-Requires: google-noto-sans-fonts
+Requires: default-fonts-core-sans
+# The compositor loads these while it runs, so rpmbuild does not see them. The other C libraries
+# it finds itself. All of them go with #83.
+Requires: libEGL.so.1()(64bit)
+Requires: libGLESv2.so.2()(64bit)
 Recommends: stormdesk-terminal
 
 %description
@@ -28,8 +32,8 @@ Built from commit %{COMMIT}.
 
 %package terminal
 Summary: stormdesk's terminal
-Requires: google-noto-sans-fonts
-Requires: google-noto-sans-mono-fonts
+Requires: default-fonts-core-sans
+Requires: default-fonts-core-mono
 
 %description terminal
 A terminal for Wayland desktops.

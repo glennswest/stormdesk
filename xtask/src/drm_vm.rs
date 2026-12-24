@@ -52,7 +52,7 @@ exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 11] = [
+const ETC: [(&str, &str); 12] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
@@ -61,6 +61,14 @@ const ETC: [(&str, &str); 11] = [
         "auth required pam_permit.so
 account required pam_permit.so
 session required pam_systemd.so class=user type=wayland
+",
+    ),
+    // The same for the user's own systemd: the guest cannot read this machine's password file.
+    (
+        "pam.d/systemd-user",
+        "auth required pam_permit.so
+account required pam_permit.so
+session required pam_systemd.so
 ",
     ),
     (
@@ -150,6 +158,13 @@ echo environment left: $(systemctl --user show-environment | grep -c '^WAYLAND_D
 
 /// What the test has the guest do, as root.
 const COMMANDS: &str = "card=/sys/kernel/config/vkms/second
+(
+    # For the log: why units failed, if any did.
+    sleep 15
+    for unit in $(systemctl --failed --plain --no-legend | cut -d' ' -f1); do
+        systemctl status -n 20 --no-pager $unit
+    done
+) &
 while read -r command; do
     echo \"guest: $command\"
     case $command in
@@ -609,6 +624,12 @@ fn initramfs(dir: &Path, release: &str, fill: &impl Fn(&str) -> String) -> Resul
         std::fs::write(file, fill(text))?;
     }
     output(Command::new("chmod").arg("755").arg(&init))?;
+    // The guest's user reads some of these, whatever this process's umask is.
+    output(
+        Command::new("chmod")
+            .args(["-R", "a+rX"])
+            .arg(tree.join("etc")),
+    )?;
 
     let mut order: Vec<String> = Vec::new();
     for module in EARLY_MODULES {

@@ -142,7 +142,8 @@ mod tests {
 
     #[test]
     fn login_007_groups() {
-        let group = "wheel:x:10:zoe,ann\nann:x:1000:ann\naudio:x:63:joann\nvideo:x:39:\ninput:x:104:ann\n";
+        let group =
+            "wheel:x:10:zoe,ann\nann:x:1000:ann\naudio:x:63:joann\nvideo:x:39:\ninput:x:104:ann\n";
         assert_eq!(groups(group, &accounts(PASSWD)[3]), [1000, 10, 39, 104]);
     }
 

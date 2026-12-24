@@ -122,6 +122,19 @@ fn runs(line: &Line, cursor: Option<usize>, selected: impl Fn(usize) -> bool) ->
     {
         out.pop();
     }
+    if let Some(last) = out.last_mut()
+        && !last.filled
+        && !last.underline
+        && !last.strike
+    {
+        // Only runs of ASCII have blanks at the end, one cell each.
+        let text = last.text.trim_end_matches(' ');
+        let blanks = last.text.len() - text.len();
+        if blanks > 0 {
+            last.text = SharedString::from(text);
+            last.cells -= int(blanks);
+        }
+    }
     out
 }
 
@@ -170,9 +183,7 @@ fn special(text: &str) -> Option<Key> {
         (SlintKey::F11, Key::Function(11)),
         (SlintKey::F12, Key::Function(12)),
     ];
-    keys.into_iter()
-        .find(|(k, _)| is(*k))
-        .map(|(_, k)| k)
+    keys.into_iter().find(|(k, _)| is(*k)).map(|(_, k)| k)
 }
 
 /// Whether a key event is a modifier or another key that types nothing: Slint's own codes.

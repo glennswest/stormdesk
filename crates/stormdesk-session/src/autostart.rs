@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use tracing::warn;
+
 const DESKTOP: &str = "stormdesk";
 
 /// The commands of the entries in `dirs`, most important directory first: of files with the same
@@ -26,7 +28,13 @@ pub fn commands(dirs: &[PathBuf]) -> Vec<Vec<String>> {
     entries.sort();
     entries
         .iter()
-        .filter_map(|(_, path)| command(&fs::read_to_string(path).ok()?))
+        .filter_map(|(_, path)| match fs::read_to_string(path) {
+            Ok(entry) => command(&entry),
+            Err(e) => {
+                warn!(entry = %path.display(), %e, "autostart");
+                None
+            }
+        })
         .collect()
 }
 

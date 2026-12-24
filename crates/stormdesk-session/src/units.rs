@@ -36,7 +36,9 @@ impl Units {
         if status.success() {
             Ok(())
         } else {
-            Err(io::Error::other(format!("systemctl --user {verb}: {status}")))
+            Err(io::Error::other(format!(
+                "systemctl --user {verb}: {status}"
+            )))
         }
     }
 

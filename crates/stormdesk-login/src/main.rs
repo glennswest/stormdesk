@@ -12,7 +12,8 @@ use stormdesk_login::serve::{self, Files, Login, Outcome};
 use stormdesk_proto::login::LOGIN_SOCKET_ENV;
 use tracing::{info, warn};
 
-const USAGE: &str = "stormdesk-login [--vt N]\n  --vt  the virtual terminal to show the desktop on (1)";
+const USAGE: &str =
+    "stormdesk-login [--vt N]\n  --vt  the virtual terminal to show the desktop on (1)";
 /// The user the greeter runs as.
 const GREETER_USER: &str = "stormdesk-greeter";
 /// Its user and group ID where no account has that name: from a range nobody hands out, so that

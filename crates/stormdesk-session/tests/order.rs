@@ -103,7 +103,10 @@ fn sess_002_b_units() {
     let systemctl = dir.join("systemctl");
     fs::write(
         &systemctl,
-        format!("#!/bin/sh\necho \"$2 $3 $WAYLAND_DISPLAY\" >> {}\n", dir.join("log").display()),
+        format!(
+            "#!/bin/sh\necho \"$2 $3 $WAYLAND_DISPLAY\" >> {}\n",
+            dir.join("log").display()
+        ),
     )
     .unwrap();
     fs::set_permissions(&systemctl, fs::Permissions::from_mode(0o755)).unwrap();
@@ -151,13 +154,20 @@ fn sess_002_c_supervision() {
         bus: None,
         systemctl: None,
         settingsd: stand_in(&dir, "settingsd", WAIT),
-        compositor: stand_in(&dir, "compositor", &format!("echo WAYLAND_DISPLAY=wl-6\n{WAIT}")),
+        compositor: stand_in(
+            &dir,
+            "compositor",
+            &format!("echo WAYLAND_DISPLAY=wl-6\n{WAIT}"),
+        ),
         shell: "shell".into(),
         // It fails the first time only.
         notifyd: stand_in(
             &dir,
             "notifyd",
-            &format!("[ -e {0} ] || {{ touch {0}; exit 1; }}\n{WAIT}", dir.join("once").display()),
+            &format!(
+                "[ -e {0} ] || {{ touch {0}; exit 1; }}\n{WAIT}",
+                dir.join("once").display()
+            ),
         ),
         backend: "headless".into(),
     };
@@ -178,6 +188,9 @@ fn sess_002_c_supervision() {
     asker.join().unwrap();
     let log = log(&dir);
     assert_eq!(log.matches("start settingsd").count(), 1, "{log}");
-    assert!(log.contains("stop compositor") && log.contains("stop settingsd"), "{log}");
+    assert!(
+        log.contains("stop compositor") && log.contains("stop settingsd"),
+        "{log}"
+    );
     fs::remove_dir_all(dir).unwrap();
 }

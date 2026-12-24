@@ -277,6 +277,8 @@ fn wlist_003_004_click_and_middle_click() {
         }
     );
     shell.button((button_x(0), BUTTON_Y), BTN_MIDDLE);
+    // It asks for an activation token first, and starts the app without one when none comes.
+    assert_eq!(shell.request(), ShellToCompositor::RequestLaunchToken);
     let launched = dir.join("launched");
     shell.until("the app starts", |_| launched.exists());
     shell.no_request();
