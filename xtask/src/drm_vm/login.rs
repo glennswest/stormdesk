@@ -8,18 +8,29 @@ const UID: u32 = 2000;
 const HASH: &str = "$6$stormdesktest$GkeTNCTvYkrWIOFE6pAJ3CIm0cGwgJjsxIopXzbuM0VyRyYfCqE1h4a2obco4KKBx81PYgbenPO6.kMFoyLm/.";
 const PASSWORD: &str = "storm";
 
+const PROGRAMS: [&str; 9] = [
+    "stormdesk-compositor",
+    "stormdesk-greeter",
+    "stormdesk-login",
+    "stormdesk-notifyd",
+    "stormdesk-session",
+    "stormdesk-settings",
+    "stormdesk-settingsd",
+    "stormdesk-shell",
+    "stormdesk-terminal",
+];
+
 /// The terminal's background.
 const TERMINAL: [u8; 3] = [0x16, 0x1a, 0x20];
 
-/// The programs and files are where the packages put them. Their directories here may be closed to
-/// other users, so they are mounted elsewhere.
+/// The programs and files are where the packages put them. The programs' directories here may be
+/// closed to other users, so they are mounted elsewhere.
 pub(super) const LOGIN: &str = "set -e
 export NO_COLOR=1 RUST_LOG=info
 mkdir -p /run/programs /home/ann
-mount --bind '@BIN@' /run/programs
-for p in /run/programs/stormdesk-*; do
-    [ -f $p ] && [ -x $p ] && ln -sf $p /usr/bin/ || true
-done
+ls -l '@DIR@/programs'
+mount --bind '@DIR@/programs' /run/programs
+ln -sf /run/programs/* /usr/bin/
 cp -r '@ICONS@/stormdesk' /usr/share/icons/
 cp '@ICONS@'/../../data/applications/*.desktop /usr/share/applications/
 chmod -R a+rX /usr/share/icons/stormdesk /usr/share/applications
@@ -32,6 +43,23 @@ mv -f /etc/shadow.new /etc/shadow
 chown 2000:2000 /home/ann
 exec /run/programs/stormdesk-login
 ";
+
+/// Copy the programs in `bin` to `to`, for every user to run, as packages install them: the build
+/// directory's own may be for its user only.
+pub(super) fn install(bin: &Path, to: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let open = || std::fs::Permissions::from_mode(0o755);
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to)?;
+    std::fs::set_permissions(to, open())?;
+    for name in PROGRAMS {
+        let program = to.join(name);
+        std::fs::copy(bin.join(name), &program).with_context(|| format!("copying {name}"))?;
+        std::fs::set_permissions(&program, open())?;
+    }
+    Ok(())
+}
 
 pub(super) fn script() -> String {
     LOGIN.replace("@HASH@", HASH)

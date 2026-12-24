@@ -298,6 +298,8 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     // The daemon opens the devices with its own rights, as it ships (ADR-0012).
     if libraries == Libraries::Ours {
         println!("==> drm-test, logging in");
+        let programs = dir.join("programs");
+        login::install(&bin, &programs)?;
         let mut vm = Vm::start(
             &dir,
             "login",
@@ -307,6 +309,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
             &initrd,
         )?;
         let checked = login::check(&mut vm);
+        std::fs::remove_dir_all(&programs)?;
         told(&vm, checked).context("logging in")?;
     }
     Ok(())

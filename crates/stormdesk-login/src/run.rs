@@ -172,7 +172,11 @@ fn steps(args: Vec<OsString>) -> io::Result<std::convert::Infallible> {
     if std::env::set_current_dir(home).is_err() {
         std::env::set_current_dir("/")?;
     }
-    Err(Command::new(program).args(rest).exec())
+    let e = Command::new(program).args(rest).exec();
+    Err(io::Error::new(
+        e.kind(),
+        format!("{}: {e}", program.to_string_lossy()),
+    ))
 }
 
 /// Ask everything `child` leads to end, and make it after [`GRACE`].
