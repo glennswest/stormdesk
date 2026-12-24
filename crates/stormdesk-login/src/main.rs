@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use stormdesk_login::accounts::Account;
 use stormdesk_login::log::{self, Log};
-use stormdesk_login::run::{self, Terminal};
+use stormdesk_login::run::{self, RuntimeDir, Terminal};
 use stormdesk_login::serve::{self, Boot, Files, Login, Outcome};
 use stormdesk_login::stages;
 use stormdesk_proto::login::{
@@ -187,7 +187,10 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
         .and_then(|dir| serve::listen(&dir, greeter.uid, greeter.gid))
         .context("the greeter's socket")?;
     let runtime = own_dir(GREETER_BASE)
-        .and_then(|dir| run::make_runtime_dir(&dir, greeter.uid, greeter.gid))
+        .and_then(|dir| {
+            run::make_private_dir(&dir, greeter.uid, greeter.gid)?;
+            Ok(dir)
+        })
         .context("the greeter's runtime directory")?;
     let mut env = run::environment(&greeter, &runtime, terminal, "greeter", lang());
     env.push((LOGIN_SOCKET_ENV, socket.into()));
@@ -222,15 +225,15 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
             Err(e) => warn!(%e, "the greeter's connection"),
         }
     };
-    finish(&mut child, &runtime, terminal);
+    finish(&mut child, terminal, || run::remove_private_dir(&runtime));
     Ok(who)
 }
 
 /// Run `account`'s session to its end.
 fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<()> {
-    let runtime = run::make_runtime_dir(Path::new(RUNTIME_BASE), account.uid, account.gid)
+    let runtime = RuntimeDir::of_user(Path::new(RUNTIME_BASE), account.uid, account.gid)
         .context("the user's runtime directory")?;
-    let mut env = run::environment(account, &runtime, terminal, "user", lang());
+    let mut env = run::environment(account, runtime.path(), terminal, "user", lang());
     env.extend(layout());
     let mut child = run::start(
         account,
@@ -242,15 +245,23 @@ fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<()> {
     .context("starting the session")?;
     let status = child.wait();
     info!(name = account.name, ?status, "the session ended");
-    finish(&mut child, &runtime, terminal);
+    finish(&mut child, terminal, || {
+        let removed = runtime.leave(|| run::still_there(account.uid))?;
+        info!(name = account.name, removed, "the runtime directory");
+        Ok(())
+    });
     Ok(())
 }
 
-fn finish(child: &mut std::process::Child, runtime: &Path, terminal: Terminal) {
+fn finish(
+    child: &mut std::process::Child,
+    terminal: Terminal,
+    remove: impl FnOnce() -> std::io::Result<()>,
+) {
     if let Err(e) = run::stop(child) {
         warn!(%e, "ending the programs on the display");
     }
-    if let Err(e) = run::remove_runtime_dir(runtime) {
+    if let Err(e) = remove() {
         warn!(%e, "removing the runtime directory");
     }
     if let Err(e) = run::take_back(terminal) {

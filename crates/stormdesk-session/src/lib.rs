@@ -7,6 +7,7 @@ pub mod units;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead as _, BufReader};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -210,7 +211,9 @@ impl Session {
         let socket = runtime.join("bus");
         let mut address = OsString::from("unix:path=");
         address.push(&socket);
-        if !socket.exists() {
+        // One that nobody listens on is left of an earlier session.
+        if UnixStream::connect(&socket).is_err() {
+            let _ = std::fs::remove_file(&socket);
             let Some(bus) = bus else {
                 info!("there is no message bus; going without");
                 return;

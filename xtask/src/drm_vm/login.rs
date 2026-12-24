@@ -133,8 +133,18 @@ fn check(vm: &mut Vm) -> Result<()> {
     vm.wait_for("the greeter again", STEP, greeter)?;
     vm.tell("runtime")?;
     vm.wait_for_log("runtime directory: gone", 1)?;
+    // LOGIN-008-a: the runtime directory of another session of the user outlives this one.
+    vm.tell("elsewhere")?;
+    vm.wait_for_log("another session: there", 1)?;
     std::thread::sleep(Duration::from_secs(1));
     log_in(vm, 2)?;
+    vm.tell("kept")?;
+    vm.wait_for_log("runtime directory: other", 1)?;
+    log_out(vm, (w, h))?;
+    vm.wait_for_log("the session ended", 2)?;
+    vm.wait_for("the greeter once more", STEP, greeter)?;
+    vm.tell("kept")?;
+    vm.wait_for_log("runtime directory: other", 2)?;
     println!("    greeter, refusal, login, terminal, settings, logout and login again: seen");
     Ok(())
 }

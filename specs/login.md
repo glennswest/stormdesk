@@ -21,7 +21,7 @@ there, and `stormdesk-login` checks the answer and starts the session (#81, ADR-
 | LOGIN-005 | MUST | M1 | After 5 wrong passwords in a row for a name, that name is refused for 30 s, twice as long after each further one, up to 15 min. The greeter shows the time left. A right password starts the count again. |
 | LOGIN-006 | MUST | M1 | The greeter runs as a user of its own without rights. Only `stormdesk-login` reads `/etc/shadow`, and it answers only the greeter it started. |
 | LOGIN-007 | MUST | M1 | The session runs as the user, with the user's groups and those that own the display and input devices (`video`, `input`), in the home directory (`/` when it is missing), with only `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `LANG`, the `XDG_*` session variables and the seat's in its environment. |
-| LOGIN-008 | MUST | M1 | `XDG_RUNTIME_DIR` is `/run/user/<uid>`, the user's own and closed to others (0700). It is removed when the session ends. |
+| LOGIN-008 | MUST | M1 | `XDG_RUNTIME_DIR` is `/run/user/<uid>`, the user's own and closed to others (0700). One that the user has already is used as it is. One made for the session is removed when the session ends, unless other programs of the user still run. |
 | LOGIN-009 | MUST | M1 | When the session ends, whatever the reason, the greeter is back. A greeter or session that ends at once is started again with a growing delay, up to 10 s. |
 | LOGIN-010 | MUST | M1 | The greeter has buttons to restart and to shut down, each asked about once more. |
 | LOGIN-011 | MUST | M1 | The greeter shows the keyboard layout in use, and lets another be chosen for the password. |
@@ -41,3 +41,7 @@ as that user and Settings switches light and dark; logging out leads back to the
 again. (`cargo xtask drm-test`)
 **LOGIN-012-a** — Given a user who is logged in, when the right password is given on another tab, then it is
 refused with the tab of the session; when that has ended, then it is accepted.
+**LOGIN-008-a** — Given a user with another session and a runtime directory, when the user logs in and out
+here, then what was in the directory is there all the time.
+**LOGIN-008-b** — Given a user without one, then it is made at the login and gone after the logout; it stays
+where a program of the user still runs, or where another directory has taken its place.

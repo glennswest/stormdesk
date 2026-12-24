@@ -282,6 +282,13 @@ while read -r command; do
           stage 'System services' done; } > /run/boot-status.new
         mv /run/boot-status.new /run/boot-status ;;
     read-out) echo \"written by $(stat -c %u /home/ann/out): $(cat /home/ann/out)\" ;;
+    elsewhere)
+        # Another session of the user, as over SSH.
+        install -d -o 2000 -g 2000 -m 700 /run/user/2000
+        echo other > /run/user/2000/kept
+        setpriv --reuid 2000 --regid 2000 --clear-groups sleep 600 &
+        echo \"another session: there\" ;;
+    kept) echo \"runtime directory: $(cat /run/user/2000/kept)\" ;;
     runtime) [ -e /run/user/2000 ] || echo \"runtime directory: gone\" ;;
     see-tty2)
         until [ \"$(cat /sys/class/tty/tty0/active)\" = tty2 ]; do sleep 0.1; done

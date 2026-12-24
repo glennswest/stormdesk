@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -24,6 +24,8 @@ pub const BECOME: &str = "--become";
 const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /// How long a program that was asked to end may take.
 const GRACE: Duration = Duration::from_secs(5);
+/// How long after a session its user's other programs are given to end.
+const LEAVING: Duration = Duration::from_secs(2);
 
 /// The virtual terminal the desktop is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,18 +52,17 @@ pub fn shown() -> Option<u8> {
     active.trim().strip_prefix("tty")?.parse().ok()
 }
 
-/// LOGIN-008: make `<base>/<uid>`, the user's own and closed to others. What an earlier session
-/// left there is removed first.
-pub fn make_runtime_dir(base: &Path, uid: u32, gid: u32) -> io::Result<PathBuf> {
-    fs::create_dir_all(base)?;
-    let dir = base.join(uid.to_string());
-    remove_runtime_dir(&dir)?;
-    DirBuilder::new().mode(0o700).create(&dir)?;
-    chown(&dir, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
-    Ok(dir)
+/// A directory in which only this daemon's own programs keep things (the greeter's): new, and
+/// closed to other users.
+pub fn make_private_dir(dir: &Path, uid: u32, gid: u32) -> io::Result<()> {
+    remove_private_dir(dir)?;
+    if let Some(base) = dir.parent() {
+        fs::create_dir_all(base)?;
+    }
+    create(dir, uid, gid)
 }
 
-pub fn remove_runtime_dir(dir: &Path) -> io::Result<()> {
+pub fn remove_private_dir(dir: &Path) -> io::Result<()> {
     match fs::symlink_metadata(dir) {
         // remove_dir_all does not follow links inside; a link in its place is only unlinked.
         Ok(m) if m.is_dir() => fs::remove_dir_all(dir),
@@ -69,6 +70,105 @@ pub fn remove_runtime_dir(dir: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+fn create(dir: &Path, uid: u32, gid: u32) -> io::Result<()> {
+    DirBuilder::new().mode(0o700).create(dir)?;
+    chown(dir, Some(Uid::from_raw(uid)), Some(Gid::from_raw(gid)))?;
+    Ok(())
+}
+
+/// LOGIN-008: a user's `XDG_RUNTIME_DIR`. Other sessions of the user, over SSH say, may have the
+/// same one, made by somebody else, before this session, during it and after it.
+#[derive(Debug)]
+pub struct RuntimeDir {
+    path: PathBuf,
+    /// Device and inode of the directory, if it was made here. Another one may be put or mounted
+    /// in its place.
+    made: Option<(u64, u64)>,
+}
+
+impl RuntimeDir {
+    /// `<base>/<uid>`: as it is where the user has one, else new.
+    pub fn of_user(base: &Path, uid: u32, gid: u32) -> io::Result<Self> {
+        fs::create_dir_all(base)?;
+        let path = base.join(uid.to_string());
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.is_dir() && m.uid() == uid => {
+                if m.mode() & 0o777 != 0o700 {
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+                }
+                return Ok(Self { path, made: None });
+            }
+            // Not the user's: only what holds nothing is replaced.
+            Ok(m) if m.is_dir() => fs::remove_dir(&path)?,
+            Ok(_) => fs::remove_file(&path)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        create(&path, uid, gid)?;
+        let m = fs::symlink_metadata(&path)?;
+        Ok(Self {
+            path,
+            made: Some((m.dev(), m.ino())),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The session has ended: remove the directory if it was made for it and nobody is `in_use`
+    /// of it. Whether it was removed.
+    pub fn leave(self, in_use: impl FnOnce() -> bool) -> io::Result<bool> {
+        let ours = || {
+            fs::symlink_metadata(&self.path)
+                .is_ok_and(|m| m.is_dir() && self.made == Some((m.dev(), m.ino())))
+        };
+        if !ours() || in_use() || !ours() {
+            return Ok(false);
+        }
+        fs::remove_dir_all(&self.path)?;
+        Ok(true)
+    }
+}
+
+/// Whether programs of the user `uid` still run after [`LEAVING`], in which those of a session that
+/// has just ended may end too.
+pub fn still_there(uid: u32) -> bool {
+    let end = Instant::now() + LEAVING;
+    while has_programs(Path::new("/proc"), uid) {
+        if Instant::now() >= end {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
+/// Whether `proc` has a program of the user `uid` that has not ended.
+fn has_programs(proc: &Path, uid: u32) -> bool {
+    let Ok(entries) = fs::read_dir(proc) else {
+        // Not known: somebody may be there.
+        return true;
+    };
+    entries.flatten().any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with(|c: char| c.is_ascii_digit())
+            && fs::read_to_string(e.path().join("status")).is_ok_and(|s| runs_as(&s, uid))
+    })
+}
+
+/// Whether a process with this `/proc/<pid>/status` is the user's, by its real user ID, and not
+/// just waiting for its parent to take note of its end.
+fn runs_as(status: &str, uid: u32) -> bool {
+    let field = |name: &str| {
+        let line = status.lines().find_map(|l| l.strip_prefix(name))?;
+        line.split_whitespace().next()
+    };
+    field("Uid:").and_then(|u| u.parse().ok()) == Some(uid)
+        && !matches!(field("State:"), Some("Z" | "X"))
 }
 
 /// LOGIN-007: everything in the environment of `account`'s programs.
@@ -270,14 +370,20 @@ mod tests {
         assert_eq!(run(&["1", "1", "1", "/"]), io::ErrorKind::InvalidInput);
     }
 
-    /// LOGIN-008: the directory is new and private, whatever was in its place.
+    fn base(name: &str) -> (PathBuf, u32, u32) {
+        let dir = std::env::temp_dir().join(format!("stormdesk-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        (dir, Uid::current().as_raw(), Gid::current().as_raw())
+    }
+
+    /// The greeter's directory is new and private, whatever was in its place.
     #[test]
-    fn login_008_runtime_dir() {
-        let base = std::env::temp_dir().join(format!("stormdesk-run-{}", std::process::id()));
-        let (uid, gid) = (Uid::current().as_raw(), Gid::current().as_raw());
-        let dir = make_runtime_dir(&base, uid, gid).unwrap();
+    fn private_dir() {
+        let (base, uid, gid) = base("private");
+        let dir = base.join("1");
+        make_private_dir(&dir, uid, gid).unwrap();
         fs::write(dir.join("old"), "").unwrap();
-        let dir = make_runtime_dir(&base, uid, gid).unwrap();
+        make_private_dir(&dir, uid, gid).unwrap();
         assert!(!dir.join("old").exists());
         assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
         // A link does not lead anywhere else.
@@ -286,9 +392,71 @@ mod tests {
         fs::write(other.join("kept"), "").unwrap();
         fs::remove_dir(&dir).unwrap();
         std::os::unix::fs::symlink(&other, &dir).unwrap();
-        make_runtime_dir(&base, uid, gid).unwrap();
+        make_private_dir(&dir, uid, gid).unwrap();
         assert!(other.join("kept").exists());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// LOGIN-008-a: what another session has in the directory stays, at login and at logout.
+    #[test]
+    fn login_008_a_another_sessions_directory() {
+        let (base, uid, gid) = base("shared");
+        let path = base.join(uid.to_string());
+        fs::create_dir_all(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(path.join("bus"), "").unwrap();
+        let dir = RuntimeDir::of_user(&base, uid, gid).unwrap();
+        assert_eq!(dir.path(), path);
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+        assert!(path.join("bus").exists());
+        assert!(!dir.leave(|| false).unwrap());
+        assert!(path.join("bus").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// LOGIN-008-b: one made for the session goes with it, unless others use it by then or it is
+    /// not the same any more.
+    #[test]
+    fn login_008_b_the_sessions_own_directory() {
+        let (base, uid, gid) = base("own");
+        let make = || RuntimeDir::of_user(&base, uid, gid).unwrap();
+        let dir = make();
+        let path = dir.path().to_owned();
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
+        fs::write(path.join("socket"), "").unwrap();
+        assert!(dir.leave(|| false).unwrap());
+        assert!(!path.exists());
+
+        assert!(!make().leave(|| true).unwrap());
+        assert!(path.exists(), "in use");
+        fs::remove_dir(&path).unwrap();
+
+        let dir = make();
+        // The first one still exists, so that the second cannot have its inode.
+        fs::rename(&path, base.join("before")).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(!dir.leave(|| false).unwrap());
+        assert!(path.exists(), "somebody else's");
+        fs::remove_dir(&path).unwrap();
+
+        // A link is replaced, and what it leads to is left alone.
+        let other = base.join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("kept"), "").unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(make().leave(|| false).unwrap());
+        assert!(other.join("kept").exists());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn whose_programs_run() {
+        let status = |state: &str| format!("Name:\tsh\nState:\t{state}\nUid:\t1000\t0\t0\t0\n");
+        assert!(runs_as(&status("S (sleeping)"), 1000));
+        assert!(!runs_as(&status("S (sleeping)"), 100));
+        assert!(!runs_as(&status("Z (zombie)"), 1000));
+        assert!(has_programs(Path::new("/proc"), Uid::current().as_raw()));
+        assert!(!has_programs(Path::new("/proc"), u32::MAX - 7));
     }
 
     #[test]

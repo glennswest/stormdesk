@@ -36,6 +36,8 @@
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
 - **fix:** the greeter starts where init runs `stormdesk-login` as a service: the daemon no longer takes the
   terminal for itself (LOGIN-009, #81).
+- **fix:** logging in and out leaves the runtime directory of the user's other sessions alone, and a session
+  starts its own message bus where only the socket of a dead one is left (#97, LOGIN-008, SESS-002).
 - **feat:** `stormdesk-early`: the boot screen from the initramfs on, which `stormdesk-login` takes over without the
   display going dark (#82, BOOT-009, BOOT-010, ADR-0015).
 - **feat:** the greeter's package starts `stormdesk-login --tabs` with `graphical.target` (#81, BOOT-008), and

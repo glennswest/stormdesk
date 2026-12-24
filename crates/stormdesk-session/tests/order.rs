@@ -73,11 +73,14 @@ fn sess_002_a_order() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Without a bus the services that need one stay away, and the desktop still starts.
+/// Without a bus the services that need one stay away, and the desktop still starts. The socket of
+/// one that is gone is none (#97).
 #[test]
 fn a_session_without_a_bus() {
     let dir = std::env::temp_dir().join(format!("stormdesk-nobus-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
+    drop(std::os::unix::net::UnixListener::bind(dir.join("bus")).unwrap());
+    assert!(dir.join("bus").exists());
     let programs = Programs {
         bus: None,
         systemctl: None,
