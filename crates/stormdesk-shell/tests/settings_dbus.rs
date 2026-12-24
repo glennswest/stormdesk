@@ -127,7 +127,11 @@ async fn a_late_settingsd_is_read_when_it_starts() {
         ("panel.edge", "top"),
         ("window-list.all-workspaces", "false"),
     ]));
-    server.object_server().at(OBJECT_PATH, stored).await.unwrap();
+    server
+        .object_server()
+        .at(OBJECT_PATH, stored)
+        .await
+        .unwrap();
     started.send(true).unwrap();
     let s = next(&mut rx).await;
     assert_eq!((s.dark, s.panel_height, s.edge), (true, 32, Edge::Top));
