@@ -106,9 +106,11 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   popups and cursors drawn. `cargo xtask drm-test` runs it on a display in a QEMU guest, in ci.
 - Done (2026-12-23): #84 Slint under its royalty-free licence (ADR-0002); About views in the shell
   (MENU-012) and settings (SET-007); `cargo xtask licences` after a dependency change.
-- In progress, on `wip/desktop-81`: #81, the first usable desktop, on the C libraries for now
-  (owner, 2026-12-23; their Rust replacements are #83, P0 once StormKernel is up). Written:
+- Owner, 2026-12-23: no Mesa. All drawing is Rust software rendering (SIMD, threads, damage
+  tracking); GBM, EGL and OpenGL ES are removed in #83; a GPU path comes later from stormgpu.
+- In progress, on `wip/desktop-81`: #81, the first usable desktop. Written:
   terminal, greeter and login (ADR-0013), session with systemd user units or its own supervision
-  (#24), logout (#25), packages (#80). Left: the `desktop` image of StormCOS Lite, on Linux, with
-  the C libraries as Fedora packages; then the proof on a pve VM with screenshots. #83 has its own
+  (#24), logout (#25), packages (#80). Left: a finished look (background, shadows,
+  one colour scheme, the menu #26 to #28, animations #34), in our own design; the `desktop` image of
+  StormCOS Lite, on Linux, without Mesa, so after #83; then the proof on a pve VM with screenshots. #83 has its own
   lane, `wip/rustlibs-83`: leave the compositor's hardware layer alone here.
