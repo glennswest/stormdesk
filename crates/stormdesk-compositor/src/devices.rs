@@ -5,6 +5,9 @@
 //! that may not be opened yet is not an error here: who opens it tries again for a while
 //! ([`Retry`]).
 //!
+//! udev, or StormKernel's device manager in its place, repeats each message once it has done that, to
+//! listeners of its own; those are heard too.
+//!
 //! What only udev's rules know about a device (the seat it was given to, the output it belongs to)
 //! is read from udev's records where there are any ([`Properties`]).
 #![forbid(unsafe_code)]
@@ -126,8 +129,8 @@ impl Monitor {
             SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
             Some(netlink::KOBJECT_UEVENT),
         )?;
-        // Group 1 is the kernel's own messages; udev repeats them to another.
-        rustix::net::bind(&socket, &SocketAddrNetlink::new(0, 1))?;
+        // Group 1 is the kernel's own messages, group 2 udev's.
+        rustix::net::bind(&socket, &SocketAddrNetlink::new(0, 1 | 2))?;
         Ok(Self { socket })
     }
 
@@ -144,10 +147,16 @@ impl Monitor {
             match rustix::net::recvfrom(&self.socket, &mut buf[..], RecvFlags::empty()) {
                 Ok((len, _, from)) => {
                     let sender = from.and_then(|a| SocketAddrNetlink::try_from(a).ok());
-                    // The kernel is process 0; nobody else is believed.
-                    if sender.is_some_and(|s| s.pid() == 0)
-                        && let Some(event) = parse(&buf[..len])
-                    {
+                    // The kernel is process 0. It lets only administrators send to such a socket,
+                    // and theirs are believed in udev's form alone.
+                    let event = match sender {
+                        Some(s) if s.pid() == 0 => {
+                            parse(&buf[..len]).or_else(|| parse_udev(&buf[..len]))
+                        }
+                        Some(_) => parse_udev(&buf[..len]),
+                        None => None,
+                    };
+                    if let Some(event) = event {
                         return Some(event);
                     }
                 }
@@ -168,7 +177,26 @@ fn parse(message: &[u8]) -> Option<DeviceEvent> {
     let text = std::str::from_utf8(message).ok()?;
     let mut fields = text.split('\0');
     let (action, _) = fields.next()?.split_once('@')?;
-    let device = described(fields)?;
+    happened(action, described(fields)?)
+}
+
+/// udev's form of a message: a header, which says where the `KEY=value` fields are, `ACTION` among
+/// them, each ended by a NUL.
+fn parse_udev(message: &[u8]) -> Option<DeviceEvent> {
+    const MAGIC: u32 = 0xfeed_cafe;
+    let word = |at: usize| Some(message.get(at..at + 4)?.try_into().ok()?);
+    if !message.starts_with(b"libudev\0") || u32::from_be_bytes(word(8)?) != MAGIC {
+        return None;
+    }
+    let number = |at: usize| usize::try_from(u32::from_ne_bytes(word(at)?)).ok();
+    let (start, len) = (number(16)?, number(20)?);
+    let fields = message.get(start..start.checked_add(len)?)?;
+    let text = std::str::from_utf8(fields).ok()?;
+    let action = text.split('\0').find_map(|f| f.strip_prefix("ACTION="))?;
+    happened(action, described(text.split('\0'))?)
+}
+
+fn happened(action: &str, device: Device) -> Option<DeviceEvent> {
     match action {
         "add" => Some(DeviceEvent::Added(device)),
         "change" => Some(DeviceEvent::Changed(device)),
@@ -311,6 +339,26 @@ mod tests {
         assert_eq!(read("add", "input/mouse0"), None);
         assert_eq!(parse(b"libudev\0\xfe\xed\xca\xfe"), None);
         assert_eq!(parse(b"add@/devices/x\0ACTION=add\0"), None, "no file");
+    }
+
+    #[test]
+    fn udevs_messages_are_read() {
+        let fields = "ACTION=add\0DEVNAME=/dev/dri/card1\0MAJOR=226\0MINOR=1\0";
+        let message = |start: u32, len: usize| {
+            let mut m = b"libudev\0".to_vec();
+            m.extend(0xfeed_cafeu32.to_be_bytes());
+            for n in [40, start, len as u32, 0, 0, 0, 0] {
+                m.extend(n.to_ne_bytes());
+            }
+            m.extend(fields.as_bytes());
+            m
+        };
+        let good = message(40, fields.len());
+        assert_eq!(parse_udev(&good), Some(DeviceEvent::Added(card(1))));
+        assert_eq!(parse_udev(&message(40, fields.len() + 1)), None, "cut short");
+        assert_eq!(parse_udev(&message(u32::MAX, usize::MAX)), None);
+        assert_eq!(parse_udev(&good[..12]), None);
+        assert_eq!(parse_udev(b"add@/devices/x\0"), None);
     }
 
     #[test]

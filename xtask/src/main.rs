@@ -393,6 +393,12 @@ fn drm_test() -> Result<()> {
             "stormdesk-compositor",
             "-p",
             "stormdesk-shell",
+            "-p",
+            "stormdesk-session",
+            "-p",
+            "stormdesk-settingsd",
+            "-p",
+            "stormdesk-notifyd",
             "--bins",
             "--examples",
         ];

@@ -42,11 +42,10 @@ It does not ship yet: there is no package, image, install step or session file (
 No C library's development files are needed. To run on real monitors (`--backend drm`), start the
 compositor on a virtual terminal as a user in the `video` and `input` groups (ADR-0012).
 
-The C libraries the compositor's own code replaced are still behind its `c-seat`, `c-devices`,
-`c-input` and `c-render` features (`c-libs`: all), to compare with; the full check builds them, for
-which it needs the development files of libudev, libinput, libseat and libgbm (Fedora:
-`systemd-devel libinput-devel libseat-devel mesa-libgbm-devel`). `c-render` draws with the GPU and
-takes clients' GPU buffers; it needs libEGL and libGLESv2 when it runs.
+libseat, libudev and libinput, which the compositor's own code replaced, are still behind its
+`c-seat`, `c-devices` and `c-input` features (`c-libs`: all), to compare with; the full check builds
+them, for which it needs their development files (Fedora:
+`systemd-devel libinput-devel libseat-devel`).
 
 The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and runs
 `cargo xtask ci`. stormcentral runs it on a fresh build VM (`sc-build scripts/build.sh`).

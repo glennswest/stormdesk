@@ -11,6 +11,10 @@ members = [
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
     "crates/stormdesk-ext-host",
+    "crates/stormdesk-greeter",
+    "crates/stormdesk-login",
+    "crates/stormdesk-session",
+    "crates/stormdesk-terminal",
     "xtask",
 ]
 # Vendored crates are patched in below, not built as members.
@@ -56,6 +60,7 @@ futures-util = { version = "0.3", default-features = false }
 unicode-normalization = "0.1"
 sha2 = "0.10"
 walkdir = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json = "1"
 # Wayland client side: the shell's layer-shell panel (PANEL-001) and the compositor's test clients.
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }

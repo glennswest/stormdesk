@@ -4,7 +4,7 @@
 //! - The seat ([`crate::seat`]) is the virtual terminal it was started on: it says when the user
 //!   switches to another and back.
 //! - Each display device ([`Card`]) found in the system ([`crate::devices`]) has its own buffers
-//!   and painter ([`crate::display`]), and drives its own connectors. Each connected monitor is an
+//!   ([`crate::display`]) and drives its own connectors. Each connected monitor is an
 //!   output ([`Head`]), added and removed as it is plugged in and out, in the mode the display
 //!   arrangement gives it.
 //! - An output is drawn when something changed, at most once per refresh of its monitor, and its
@@ -32,7 +32,7 @@ use tracing::{debug, info, warn};
 
 use crate::arrangement::{Monitor, MonitorMode};
 use crate::devices::{self, Device, DeviceEvent, Kind, Properties, Retry};
-use crate::display::{CardError, Painter, Screen, failed};
+use crate::display::{CardError, Screen, failed};
 use crate::edid::{self, Identity};
 use crate::hardware::{self, Event, Events, OUR_DISPLAYS, OUR_INPUTS, Session};
 use crate::headless::{Headless, HeadlessError};
@@ -89,13 +89,10 @@ impl Head {
 /// A display device.
 struct Card {
     id: u64,
-    /// Dropped before the painter and device they use.
+    /// Dropped before the device they use.
     heads: Vec<Head>,
-    painter: Painter,
     drm: DrmDevice,
     source: RegistrationToken,
-    /// Clients' GPU buffers are imported here.
-    imports: bool,
 }
 
 /// The compositor on the DRM/KMS backend.
@@ -203,12 +200,12 @@ impl Drm {
         &mut self.comp
     }
 
-    /// Run until the process is asked to end.
+    /// Run until the user has logged out (SESS-004) or the process is asked to end.
     pub fn run(&mut self) -> Result<(), DrmBackendError> {
-        while !self.ended {
+        while !self.ended && !self.comp.state_mut().logged_out() {
             self.dispatch(Duration::from_secs(1))?;
         }
-        info!("asked to end");
+        info!("ending");
         Ok(())
     }
 
@@ -245,7 +242,6 @@ impl Drm {
                 changed = true;
             }
         }
-        self.import_buffers();
         if let Some(vt) = self.comp.state_mut().take_vt_request()
             && let Err(e) = self.session.change_vt(vt)
         {
@@ -470,8 +466,7 @@ impl Drm {
             ..failed("opening")(e)
         })?;
         let fd = DrmDeviceFd::new(DeviceFd::from(fd));
-        let (drm, notifier) = DrmDevice::new(fd.clone(), true).map_err(failed("mode setting"))?;
-        let painter = Painter::open(fd)?;
+        let (drm, notifier) = DrmDevice::new(fd, true).map_err(failed("mode setting"))?;
         let queue = Rc::clone(&self.events);
         let source = self
             .comp
@@ -480,22 +475,12 @@ impl Drm {
                 DrmEvent::Error(e) => warn!(%e, "display device"),
             })
             .map_err(failed("events"))?;
-        let software = painter.software();
-        info!(path = %path.display(), software, atomic = drm.is_atomic(), "display device");
-        // Clients draw with the first device that has a GPU.
-        let imports = !software && !self.cards.iter().any(|c| c.imports);
-        if imports {
-            self.comp
-                .state_mut()
-                .offer_dmabuf(painter.device(), painter.formats());
-        }
+        info!(path = %path.display(), atomic = drm.is_atomic(), "display device");
         Ok(Card {
             id,
             heads: Vec::new(),
-            painter,
             drm,
             source,
-            imports,
         })
     }
 
@@ -660,13 +645,13 @@ impl Drm {
                     continue;
                 }
                 let name = &head.monitor.connector;
-                let Some(output) = state.output_named(name) else {
+                if state.output_named(name).is_none() {
                     continue;
-                };
+                }
                 head.next = now + head.frame();
                 match head
                     .screen
-                    .draw(&mut card.painter, &mut self.art, state, &output)
+                    .draw(&mut self.art, state, name)
                 {
                     Ok(queued) => {
                         head.stale = false;
@@ -685,32 +670,6 @@ impl Drm {
                         warn!(output = name, %e, "drawing");
                     }
                 }
-            }
-        }
-    }
-
-    /// Answer the clients that handed over GPU buffers.
-    fn import_buffers(&mut self) {
-        let imports = self.comp.state_mut().take_dmabuf_imports();
-        if imports.is_empty() {
-            return;
-        }
-        let mut card = self.cards.iter_mut().find(|c| c.imports);
-        for (dmabuf, notifier) in imports {
-            let taken = card
-                .as_mut()
-                .is_some_and(|c| match c.painter.import(&dmabuf) {
-                    Ok(()) => true,
-                    Err(e) => {
-                        debug!(%e, "not usable");
-                        false
-                    }
-                });
-            if taken {
-                // An error means the client is gone.
-                let _ = notifier.successful::<State>();
-            } else {
-                notifier.failed();
             }
         }
     }
@@ -867,9 +826,7 @@ impl Card {
                 why: "it has none".into(),
                 denied: false,
             })?;
-        let screen =
-            self.painter
-                .screen(&mut self.drm, &output, crtc, found.connector, kms_mode)?;
+        let screen = Screen::new(&mut self.drm, crtc, found.connector, kms_mode)?;
         info!(output = name, ?mode, "monitor driven");
         Ok(Head {
             connector: found.connector,

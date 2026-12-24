@@ -100,6 +100,11 @@ impl WindowList {
         }
     }
 
+    /// Every window, most recently used first.
+    pub fn windows(&self) -> &[Window] {
+        &self.mru
+    }
+
     /// The window with keyboard focus, as the list last heard.
     pub fn focused(&self) -> Option<WindowId> {
         self.focused

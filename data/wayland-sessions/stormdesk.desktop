@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=stormdesk
+Comment=The stormdesk desktop
+Exec=stormdesk-session
+DesktopNames=stormdesk

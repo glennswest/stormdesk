@@ -6,12 +6,10 @@
 //! its next refresh.
 #![forbid(unsafe_code)]
 
-use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::dumb::{DumbAllocator, DumbBuffer};
-use smithay::backend::allocator::{Allocator, Format, Fourcc, Modifier};
+use smithay::backend::allocator::{Allocator, Fourcc, Modifier};
 use smithay::backend::drm::dumb::{DumbFramebuffer, framebuffer_from_dumb_buffer};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmSurface, PlaneConfig, PlaneState};
-use smithay::output::Output;
 use smithay::reexports::drm::buffer::Buffer as _;
 use smithay::reexports::drm::control::{Device as _, Mode as KmsMode, connector, crtc};
 use smithay::utils::{Rectangle, Transform};
@@ -20,60 +18,6 @@ use super::compose::{Area, Canvas, gather};
 use super::{CardError, failed};
 use crate::render::Artwork;
 use crate::state::State;
-
-/// A display device's buffers.
-pub(crate) struct Painter {
-    fd: DrmDeviceFd,
-}
-
-impl Painter {
-    pub(crate) fn open(fd: DrmDeviceFd) -> Result<Self, CardError> {
-        Ok(Self { fd })
-    }
-
-    /// Whether the CPU does the drawing.
-    pub(crate) fn software(&self) -> bool {
-        true
-    }
-
-    /// The device clients should draw with, where there is one.
-    pub(crate) fn device(&self) -> Option<u64> {
-        None
-    }
-
-    /// The formats of clients' GPU buffers it draws from: none.
-    pub(crate) fn formats(&self) -> Vec<Format> {
-        Vec::new()
-    }
-
-    /// Take a client's GPU buffer: none are offered.
-    pub(crate) fn import(&mut self, _: &Dmabuf) -> Result<(), CardError> {
-        Err(failed("a client's buffer")("only memory buffers are drawn"))
-    }
-
-    /// Start showing `output` on the monitor at `connector`.
-    pub(crate) fn screen(
-        &self,
-        drm: &mut DrmDevice,
-        _: &Output,
-        crtc: crtc::Handle,
-        connector: connector::Handle,
-        mode: KmsMode,
-    ) -> Result<Screen, CardError> {
-        let buffers = Shown::pair(&self.fd, mode)?;
-        let surface = drm
-            .create_surface(crtc, mode, &[connector])
-            .map_err(failed("setting the mode"))?;
-        Ok(Screen {
-            surface,
-            canvas: Canvas::new(size(mode)),
-            buffers,
-            old: Vec::new(),
-            back: 0,
-            owed: true,
-        })
-    }
-}
 
 /// A buffer a monitor can show.
 struct Shown {
@@ -109,9 +53,8 @@ impl Shown {
         let mut handle = *self.buffer.handle();
         let pitch = handle.pitch() as usize;
         let mut memory = fd.map_dumb_buffer(&mut handle)?;
-        for area in self.stale.drain(..) {
-            canvas.copy(area, &mut memory, pitch);
-        }
+        canvas.copy(&self.stale, &mut memory, pitch);
+        self.stale.clear();
         Ok(())
     }
 }
@@ -131,6 +74,27 @@ pub(crate) struct Screen {
 }
 
 impl Screen {
+    /// Start showing frames on the monitor at `connector`.
+    pub(crate) fn new(
+        drm: &mut DrmDevice,
+        crtc: crtc::Handle,
+        connector: connector::Handle,
+        mode: KmsMode,
+    ) -> Result<Self, CardError> {
+        let buffers = Shown::pair(drm.device_fd(), mode)?;
+        let surface = drm
+            .create_surface(crtc, mode, &[connector])
+            .map_err(failed("setting the mode"))?;
+        Ok(Self {
+            surface,
+            canvas: Canvas::new(size(mode)),
+            buffers,
+            old: Vec::new(),
+            back: 0,
+            owed: true,
+        })
+    }
+
     pub(crate) fn use_mode(&mut self, mode: KmsMode) -> Result<(), CardError> {
         let buffers = Shown::pair(self.surface.device_fd(), mode)?;
         self.surface
@@ -152,21 +116,25 @@ impl Screen {
 
     /// Someone else had the display: take it as it is now and show everything again.
     pub(crate) fn reset(&mut self) -> Result<(), CardError> {
+        // Nothing is counted on to be as it was, neither what the buffers hold nor what is shown.
+        let whole = Rectangle::from_size(self.canvas.size().into());
+        for b in &mut self.buffers {
+            b.stale = vec![whole];
+        }
         self.owed = true;
         self.surface
             .reset_state()
             .map_err(failed("taking an output back"))
     }
 
-    /// Draw what `output` shows and queue the frame. Whether there was anything new to show.
+    /// Draw what the output called `name` shows and queue the frame. Whether there was anything new to show.
     pub(crate) fn draw(
         &mut self,
-        painter: &mut Painter,
         art: &mut Artwork,
         state: &State,
-        output: &Output,
+        name: &str,
     ) -> Result<bool, CardError> {
-        let changed = self.canvas.draw(art, state, &output.name());
+        let changed = self.canvas.draw(art, state, name);
         if changed.is_empty() && !self.owed {
             return Ok(false);
         }
@@ -176,7 +144,7 @@ impl Screen {
             gather(&mut b.stale, &changed);
         }
         let back = &mut self.buffers[self.back];
-        back.copy(&painter.fd, &self.canvas)
+        back.copy(self.surface.device_fd(), &self.canvas)
             .map_err(failed("filling a buffer"))?;
         let (w, h) = self.canvas.size();
         let plane = PlaneState {

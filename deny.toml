@@ -92,7 +92,7 @@ allow-wildcard-paths = true
 # #65: no C font configuration library. fontique is patched to read the configuration in Rust
 # (vendor/fontique/VENDORED.md); this keeps the C binding from coming back through another crate.
 # #83: the compositor's seat, devices, input, keymaps and drawing are in Rust (ADR-0012); the C
-# libraries' bindings are only for its `c-*` features.
+# libraries' bindings are only for its `c-*` features. Mesa's are not to come back (owner, 2026-12-23).
 deny = [
     { crate = "yeslogic-fontconfig-sys", reason = "#65: fonts are configured in Rust (vendor/fontique)" },
     { crate = "libseat", reason = "#83: stormdesk_compositor::seat" },
@@ -111,7 +111,7 @@ deny = [
 # Wayland client; every Rust Wayland crate depends on wayland-sys for declarations, so the crate
 # stays and its features that load or link libwayland-client (and its cursor and EGL helpers) are
 # banned. Its `server` feature (Smithay's `use_system_lib`) stays off too: the compositor takes
-# clients' GPU buffers through linux-dmabuf, which does not need it (ADR-0011).
+# clients' buffers from shared memory, which does not need it (ADR-0012).
 [[bans.features]]
 crate = "wayland-sys"
 deny = ["client", "cursor", "egl", "dlopen"]

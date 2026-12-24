@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Settings of the desktop
+Exec=stormdesk-settings
+Icon=preferences-desktop
+Categories=Settings;
+StartupWMClass=stormdesk-settings

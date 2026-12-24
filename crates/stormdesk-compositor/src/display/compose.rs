@@ -1,9 +1,13 @@
 //! The scene drawn with the CPU: [`Canvas`] holds an output's pixels and redraws what changed.
+//!
+//! A large change is drawn in bands of rows by every processor at once. Rows are blended a block at
+//! a time by loops without branches, which the compiler makes SIMD instructions of.
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
+use rayon::prelude::*;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
 use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
@@ -29,6 +33,19 @@ pub const EMPTY: u32 = 0xff20_2020;
 
 /// More changed areas than this are taken as one around them all.
 const MOST_AREAS: usize = 16;
+
+/// How many rows a processor draws at a time.
+const BAND: usize = 32;
+
+/// Changes of fewer pixels than this are drawn by one processor: waking the others takes longer.
+const FEW: i64 = 1 << 16;
+
+fn pixels_in(areas: &[Area]) -> i64 {
+    areas
+        .iter()
+        .map(|a| i64::from(a.size.w) * i64::from(a.size.h))
+        .sum()
+}
 
 /// Add `more` to the areas in `areas`.
 pub(crate) fn gather(areas: &mut Vec<Area>, more: &[Area]) {
@@ -105,7 +122,7 @@ struct Item {
 #[derive(Debug)]
 enum Source {
     Client(Buffer),
-    Picture(Rc<Picture>),
+    Picture(Arc<Picture>),
 }
 
 /// The pixels an item is drawn from.
@@ -165,19 +182,33 @@ impl Canvas {
         self.paint(items)
     }
 
-    /// Copy `area` to `memory`, whose rows are `pitch` bytes apart.
-    #[cfg_attr(feature = "c-render", allow(dead_code))]
-    pub(crate) fn copy(&self, area: Area, memory: &mut [u8], pitch: usize) {
-        let Some(area) = area.intersection(self.whole()) else {
-            return;
-        };
-        let (x, w) = (area.loc.x as usize, area.size.w as usize);
-        for y in area.loc.y as usize..(area.loc.y + area.size.h) as usize {
-            let from = &self.texels[y * self.size.0 as usize + x..][..w];
-            let start = y * pitch + x * 4;
-            if let Some(to) = memory.get_mut(start..start + w * 4) {
-                to.copy_from_slice(from.as_flattened());
+    /// Copy `areas` to `memory`, whose rows are `pitch` bytes apart.
+    pub(crate) fn copy(&self, areas: &[Area], memory: &mut [u8], pitch: usize) {
+        let areas: Vec<Area> = areas
+            .iter()
+            .filter_map(|a| a.intersection(self.whole()))
+            .collect();
+        let width = self.size.0 as usize;
+        let copy = |(band, memory): (usize, &mut [u8])| {
+            let first = band * BAND;
+            for (y, to) in (first..).zip(memory.chunks_mut(pitch.max(1))) {
+                for a in &areas {
+                    let (x, top) = (a.loc.x as usize, a.loc.y as usize);
+                    let (w, h) = (a.size.w as usize, a.size.h as usize);
+                    if (top..top + h).contains(&y)
+                        && let Some(to) = to.get_mut(x * 4..(x + w) * 4)
+                    {
+                        let from = &self.texels[y * width + x..][..w];
+                        to.copy_from_slice(from.as_flattened());
+                    }
+                }
             }
+        };
+        let bands = pitch.max(1) * BAND;
+        if pixels_in(&areas) < FEW {
+            memory.chunks_mut(bands).enumerate().for_each(copy);
+        } else {
+            memory.par_chunks_mut(bands).enumerate().for_each(copy);
         }
     }
 
@@ -226,24 +257,59 @@ impl Canvas {
                 areas
             }
         };
-        for area in &changed {
-            // Nothing below something opaque shows.
-            let lowest = items
-                .iter()
-                .position(|i| i.opaque.iter().any(|o| o.contains_rect(*area)));
-            let seen = match lowest {
-                Some(i) => &items[..=i],
-                None => {
-                    self.clear(*area);
-                    &items[..]
+        // Nothing below something opaque shows.
+        let parts: Vec<(Area, &[Item], bool)> = changed
+            .iter()
+            .map(|area| {
+                let hides = |i: &Item| i.opaque.iter().any(|o| o.contains_rect(*area));
+                match items.iter().position(hides) {
+                    Some(i) => (*area, &items[..=i], false),
+                    None => (*area, &items[..], true),
                 }
+            })
+            .collect();
+        let width = self.size.0;
+        let draw = |(i, texels): (usize, &mut [Texel])| {
+            let mut band = Band {
+                width,
+                top: (i * BAND) as i32,
+                texels,
             };
-            for item in seen.iter().rev() {
-                self.put(item, *area);
+            for &(area, items, bare) in &parts {
+                let Some(area) = area.intersection(band.whole()) else {
+                    continue;
+                };
+                if bare {
+                    band.clear(area);
+                }
+                for item in items.iter().rev() {
+                    band.put(item, area);
+                }
             }
+        };
+        let rows = width as usize * BAND;
+        if pixels_in(&changed) < FEW {
+            self.texels.chunks_mut(rows).enumerate().for_each(draw);
+        } else {
+            self.texels.par_chunks_mut(rows).enumerate().for_each(draw);
         }
         self.shown = Some(items.into_iter().map(|i| i.mark).collect());
         changed
+    }
+}
+
+/// Some rows of a canvas.
+struct Band<'a> {
+    width: i32,
+    /// The first row.
+    top: i32,
+    texels: &'a mut [Texel],
+}
+
+impl Band<'_> {
+    fn whole(&self) -> Area {
+        let rows = self.texels.len() as i32 / self.width;
+        Rectangle::new((0, self.top).into(), (self.width, rows).into())
     }
 
     fn clear(&mut self, area: Area) {
@@ -252,9 +318,9 @@ impl Canvas {
         }
     }
 
-    /// The pixels of `area`, which is on the canvas, in row `y`.
+    /// The pixels of `area`, which is in the band, in row `y`.
     fn row(&mut self, area: Area, y: i32) -> &mut [Texel] {
-        let start = y as usize * self.size.0 as usize + area.loc.x as usize;
+        let start = (y - self.top) as usize * self.width as usize + area.loc.x as usize;
         &mut self.texels[start..start + area.size.w as usize]
     }
 
@@ -308,8 +374,11 @@ impl Canvas {
                 let skip = usize::try_from(left + i64::from(dx)).unwrap_or(usize::MAX);
                 let from = from.get(skip..).unwrap_or(&[]);
                 let to = self.row(area, area.loc.y + y);
-                for (to, from) in to.iter_mut().zip(from) {
-                    over(to, pixels.value(*from));
+                let n = to.len().min(from.len());
+                if pixels.solid {
+                    copy_solid(&mut to[..n], &from[..n]);
+                } else {
+                    over_row(&mut to[..n], &from[..n]);
                 }
             }
             return;
@@ -322,6 +391,14 @@ impl Canvas {
             let mut u = fixed(map.origin.0 + map.right.0 * px + map.down.0 * py - 0.5);
             let mut v = fixed(map.origin.1 + map.right.1 * px + map.down.1 * py - 0.5);
             let (du, dv) = (fixed(map.right.0), fixed(map.right.1));
+            if dv == 0 {
+                let rows = pixels.around(v, edges);
+                for to in self.row(area, area.loc.y + y) {
+                    over(to, pixels.along(u, rows, edges));
+                    u += du;
+                }
+                continue;
+            }
             for to in self.row(area, area.loc.y + y) {
                 over(to, pixels.between(u, v, edges));
                 u += du;
@@ -339,7 +416,30 @@ fn fixed(v: f64) -> i64 {
 /// The first and last column and row that may be used.
 type Edges = (i64, i64, i64, i64);
 
-impl Pixels<'_> {
+/// The rows above and below a place, and how far it is from one to the other in 256ths.
+type Rows<'a> = (&'a [Texel], &'a [Texel], u32);
+
+impl<'a> Pixels<'a> {
+    /// The rows around `v`, in fixed point.
+    fn around(&self, v: i64, (_, top, _, bottom): Edges) -> Rows<'a> {
+        let row = |y: i64| self.row(y.clamp(top, bottom) as usize);
+        let y = v >> 32;
+        (row(y), row(y + 1), ((v >> 24) & 0xff) as u32)
+    }
+
+    /// The colour at `u` of these rows: [`Pixels::between`] for a picture that is not turned.
+    fn along(&self, u: i64, (above, below, down): Rows<'_>, (left, _, right, _): Edges) -> u32 {
+        let x = u >> 32;
+        let (a, b) = (x.clamp(left, right) as usize, (x + 1).clamp(left, right) as usize);
+        let across = ((u >> 24) & 0xff) as u32;
+        let at = |row: &[Texel], x: usize| row.get(x).map_or(0, |t| self.value(*t));
+        mix(
+            mix(at(above, a), at(above, b), across),
+            mix(at(below, a), at(below, b), across),
+            down,
+        )
+    }
+
     /// The colour at (`u`, `v`), in fixed point, between the middles of the four pixels around.
     fn between(&self, u: i64, v: i64, (left, top, right, bottom): Edges) -> u32 {
         let part = |v: i64| ((v >> 24) & 0xff) as u32;
@@ -362,6 +462,42 @@ fn mix(a: u32, b: u32, part: u32) -> u32 {
     const HALF: u32 = 0x00ff_00ff;
     let blend = |a: u32, b: u32| (a & HALF) * (256 - part) + (b & HALF) * part;
     ((blend(a, b) >> 8) & HALF) | (blend(a >> 8, b >> 8) & !HALF)
+}
+
+/// Put a row of pixels that are all opaque, whatever their alpha says, over `to`.
+fn copy_solid(to: &mut [Texel], from: &[Texel]) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to = [from[0], from[1], from[2], 0xff];
+    }
+}
+
+/// Put a row of premultiplied pixels over `to`.
+fn over_row(to: &mut [Texel], from: &[Texel]) {
+    /// Whole blocks of a window are mostly opaque, or nothing.
+    const BLOCK: usize = 16;
+    let (blocks, rest) = from.as_chunks::<BLOCK>();
+    let (to_blocks, to_rest) = to.as_chunks_mut::<BLOCK>();
+    for (to, from) in to_blocks.iter_mut().zip(blocks) {
+        let (all, any) = from.iter().fold((u32::MAX, 0), |(all, any), t| {
+            let v = u32::from_le_bytes(*t);
+            (all & v, any | v)
+        });
+        if all >> 24 == 0xff {
+            *to = *from;
+        } else if any != 0 {
+            for (to, from) in to.iter_mut().zip(from) {
+                let through = 255 - u16::from(from[3]);
+                for (to, from) in to.iter_mut().zip(from) {
+                    // Divided by 255, rounded.
+                    let v = u16::from(*to) * through + 128;
+                    *to = from.wrapping_add(((v + (v >> 8)) >> 8) as u8);
+                }
+            }
+        }
+    }
+    for (to, from) in to_rest.iter_mut().zip(rest) {
+        over(to, u32::from_le_bytes(*from));
+    }
 }
 
 /// Put `from` over `to`.
@@ -481,7 +617,7 @@ impl Map {
 }
 
 /// An item for one of the compositor's pictures with its top left at `at`.
-fn picture(id: Id, picture: Rc<Picture>, at: Point<f64, Logical>, scale: f64) -> Item {
+fn picture(id: Id, picture: Arc<Picture>, at: Point<f64, Logical>, scale: f64) -> Item {
     let size: smithay::utils::Size<i32, Logical> = picture.size().into();
     let area = Rectangle::new(
         at.to_physical(scale).to_i32_round(),
@@ -651,15 +787,15 @@ mod tests {
     }
 
     /// A picture of these colours, `w` to a row, shown as large as it is.
-    fn art(w: i32, colours: &[u32]) -> Rc<Picture> {
+    fn art(w: i32, colours: &[u32]) -> Arc<Picture> {
         let h = colours.len() as i32 / w;
         let argb = colours.iter().map(|c| c.to_le_bytes()).collect();
-        Rc::new(Picture::new(argb, (w, h), (w, h)).unwrap())
+        Arc::new(Picture::new(argb, (w, h), (w, h)).unwrap())
     }
 
-    fn at(id: u8, p: &Rc<Picture>, x: i32, y: i32, scale: f64) -> Item {
+    fn at(id: u8, p: &Arc<Picture>, x: i32, y: i32, scale: f64) -> Item {
         let at = Point::from((f64::from(x), f64::from(y)));
-        picture(Id::Test(id), Rc::clone(p), at, scale)
+        picture(Id::Test(id), Arc::clone(p), at, scale)
     }
 
     #[test]
@@ -798,11 +934,86 @@ mod tests {
         let mut canvas = Canvas::new((2, 2));
         canvas.paint(vec![at(1, &art(1, &[RED]), 1, 1, 1.0)]);
         let mut memory = [0u8; 24];
-        canvas.copy(area(1, 0, 5, 5), &mut memory, 12);
+        canvas.copy(&[area(1, 0, 5, 5)], &mut memory, 12);
         assert_eq!(memory[..4], [0; 4]);
         assert_eq!(memory[4..8], EMPTY.to_le_bytes());
         assert_eq!(memory[8..16], [0; 8]);
         assert_eq!(memory[16..20], RED.to_le_bytes());
         assert_eq!(memory[20..], [0; 4]);
+    }
+
+    #[test]
+    fn a_row_is_blended_as_its_pixels_are() {
+        // Every alpha, over different colours; the odd length leaves a rest.
+        let from: Vec<Texel> = (0..=258u32)
+            .map(|i| {
+                let a = (i % 256) as u8;
+                [a / 3, a / 2, a, a]
+            })
+            .collect();
+        let under: Vec<Texel> = (0..from.len()).map(|i| [i as u8, 200, 9, 255]).collect();
+        let mut row = under.clone();
+        over_row(&mut row, &from);
+        let mut each = under;
+        for (to, from) in each.iter_mut().zip(&from) {
+            over(to, u32::from_le_bytes(*from));
+        }
+        assert_eq!(row, each);
+    }
+
+    #[test]
+    fn many_processors_draw_what_one_does() {
+        // Large enough for all of them, with something across the edges of their bands.
+        let glass = art(1, &[0x8000_4000]);
+        let scene = || {
+            vec![
+                at(1, &glass, 0, 0, 300.0),
+                at(2, &art(2, &[RED, BLUE, BLUE, RED]), 1, 1, 171.5),
+            ]
+        };
+        let mut together = Canvas::new((640, 480));
+        together.paint(scene());
+        let mut alone = Canvas::new((640, 480));
+        for (y, texels) in alone.texels.chunks_mut(640).enumerate() {
+            let mut band = Band {
+                width: 640,
+                top: y as i32,
+                texels,
+            };
+            let row = band.whole();
+            for item in scene().iter().rev() {
+                band.put(item, row);
+            }
+        }
+        assert!(together.texels == alone.texels);
+        assert_ne!(together.pixel(200, 200), together.pixel(600, 400));
+    }
+
+    /// Not a check: prints how long a 4K screen takes. `cargo test --release -p
+    /// stormdesk-compositor --lib -- --ignored --nocapture speed`.
+    #[test]
+    #[ignore = "a measurement"]
+    fn speed() {
+        let (w, h) = (3840, 2160);
+        let full = |colour: u32| art(w, &vec![colour; (w * h) as usize]);
+        let (opaque, glass) = (full(BLUE), full(0x8040_2010));
+        let half = art(w / 2, &vec![BLUE; (w * h / 4) as usize]);
+        for (what, picture, scale) in [
+            ("opaque", &opaque, 1.0),
+            ("translucent", &glass, 1.0),
+            ("stretched to twice its size", &half, 2.0),
+        ] {
+            let mut canvas = Canvas::new((w, h));
+            let mut times: Vec<_> = (0..20)
+                .map(|_| {
+                    canvas.shown = None;
+                    let start = std::time::Instant::now();
+                    canvas.paint(vec![at(1, picture, 0, 0, scale)]);
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            println!("4K, {what}: {:?} ({} threads)", times[10], rayon::current_num_threads());
+        }
     }
 }

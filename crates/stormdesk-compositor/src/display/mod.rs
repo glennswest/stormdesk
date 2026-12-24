@@ -1,22 +1,13 @@
 //! Drawing and showing an output's scene on a display device (ADR-0012).
 //!
 //! - [`compose`]: the scene drawn with the CPU.
-//! - `software`: that, shown from buffers any display device has.
-//! - `gles`: the scene drawn by a GPU through GBM, EGL and OpenGL ES (the `c-render` feature).
-//!
-//! The two have the same face: a `Painter` for each device and a `Screen` for each monitor.
+//! - `screen`: that, shown on a monitor from buffers any display device has.
 #![forbid(unsafe_code)]
 
 pub mod compose;
-#[cfg(feature = "c-render")]
-mod gles;
-#[cfg(not(feature = "c-render"))]
-mod software;
+mod screen;
 
-#[cfg(feature = "c-render")]
-pub(crate) use gles::{Painter, Screen};
-#[cfg(not(feature = "c-render"))]
-pub(crate) use software::{Painter, Screen};
+pub(crate) use screen::Screen;
 
 /// Why a display device or a monitor is not used.
 #[derive(Debug, thiserror::Error)]

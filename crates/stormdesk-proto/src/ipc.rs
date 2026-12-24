@@ -60,6 +60,19 @@ pub enum ShellToCompositor {
     CloseWindow {
         window: WindowId,
     },
+    /// COMP-005: the user is starting a program; answered with [`CompositorToShell::LaunchToken`].
+    RequestLaunchToken,
+    /// SESS-004: ask every window to close, and end the session once they have. With `force`,
+    /// end it now.
+    LogOut {
+        force: bool,
+    },
+    /// SESS-004: the user stays; windows that closed stay closed.
+    CancelLogOut,
+    /// LOGIN-011: use this XKB layout, for the greeter.
+    SetKeyboardLayout {
+        layout: String,
+    },
 }
 
 /// A toplevel as the shell's window list sees it.
@@ -100,6 +113,14 @@ pub enum CompositorToShell {
     Windows {
         windows: Vec<ShellWindow>,
         focused: Option<WindowId>,
+    },
+    /// An xdg-activation token for the program being started: its first window takes focus.
+    LaunchToken {
+        token: String,
+    },
+    /// SESS-004: these windows are still open 10 s after they were asked to close.
+    LogOutBlocked {
+        windows: Vec<WindowId>,
     },
 }
 
