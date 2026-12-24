@@ -228,6 +228,9 @@ struct OutputSlot {
     primary: bool,
 }
 
+/// How long the global of an output that went can still be bound.
+const GONE_OUTPUT: Duration = Duration::from_secs(30);
+
 /// Marks a layer surface whose client named no output: the compositor keeps it on the primary.
 struct ChosenOutput;
 
@@ -588,6 +591,9 @@ pub struct State {
     minimized: Vec<Window>,
     /// The connected outputs, in the order the backend found them (COMP-002).
     outputs: Vec<OutputSlot>,
+    /// The globals of outputs that went, and when: no longer offered, but a client that has not
+    /// heard yet may still bind one (#88).
+    gone_outputs: Vec<(Instant, GlobalId)>,
     /// The user's saved arrangements and the administrator's defaults (COMP-015).
     arrangements: (Vec<Arrangement>, Vec<Arrangement>),
     /// Scales and modes set on top of the arrangement, until the connected monitors change.
@@ -728,6 +734,7 @@ impl State {
             unmapped: Vec::new(),
             minimized: Vec::new(),
             outputs: Vec::new(),
+            gone_outputs: Vec::new(),
             arrangements: (Vec::new(), Vec::new()),
             overrides: Vec::new(),
             applied: None,
@@ -2306,6 +2313,27 @@ impl State {
         self.relayout();
     }
 
+    /// Remove the globals of outputs that went long enough ago for every client to have heard.
+    fn forget_gone_outputs(&mut self) {
+        let dh = self.display_handle.clone();
+        self.gone_outputs.retain(|(at, global)| {
+            let keep = at.elapsed() < GONE_OUTPUT;
+            if !keep {
+                dh.remove_global::<Self>(global.clone());
+            }
+            keep
+        });
+    }
+
+    /// The output a client named; `None` where it is no longer there.
+    fn named_output(&self, named: &WlOutput) -> Option<Output> {
+        let output = Output::from_resource(named)?;
+        self.outputs
+            .iter()
+            .any(|o| o.output == output)
+            .then_some(output)
+    }
+
     /// A monitor was disconnected. Its windows move to the outputs that remain, and the layer
     /// surfaces the compositor placed there go to the primary; those a client put on it are
     /// closed. Returns whether there was such an output.
@@ -2344,7 +2372,11 @@ impl State {
             }
         }
         self.space.unmap_output(&slot.output);
-        self.display_handle.remove_global::<Self>(slot.global);
+        // Clients hear of it now; one that bound it meanwhile must not get a protocol error (#88).
+        self.display_handle
+            .disable_global::<Self>(slot.global.clone());
+        self.gone_outputs.push((Instant::now(), slot.global));
+        self.forget_gone_outputs();
         debug!(connector, "output removed");
         let primary = self.primary_output_after_relayout();
         for l in layers {
@@ -3385,7 +3417,8 @@ impl XdgShellHandler for State {
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         match self.mapped_window(surface.wl_surface()) {
             Some(window) => {
-                self.fullscreen(&window, output.as_ref().and_then(Output::from_resource));
+                let output = output.and_then(|o| self.named_output(&o));
+                self.fullscreen(&window, output);
                 self.refocus_pointer();
             }
             None => self.fullscreen_when_mapped(&surface, true),
@@ -3492,8 +3525,13 @@ impl WlrLayerShellHandler for State {
         _layer: Layer,
         namespace: String,
     ) {
-        let named = output.as_ref().and_then(Output::from_resource);
+        let named = output.as_ref().and_then(|o| self.named_output(o));
         let layer = LayerSurface::new(surface, namespace);
+        if output.is_some() && named.is_none() {
+            // Its output has gone, as it would have been closed had it been there (#88).
+            layer.layer_surface().send_close();
+            return;
+        }
         if named.is_none() {
             // The compositor picks: the primary output, and it follows the primary (#7).
             layer.user_data().insert_if_missing(|| ChosenOutput);

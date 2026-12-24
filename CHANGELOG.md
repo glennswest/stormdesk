@@ -32,6 +32,8 @@
   (`packaging/build-rpm.sh`). `scripts/release.sh` makes them after every check has passed, and
   `packaging/publish.sh` uploads them to `dev` of forge's `stormdesk` channel (#80).
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
+- **fix:** unplugging a monitor could end programs that had just been told of it, the panel included
+  (#88).
 - **change:** the private protocol is version 4.
 - **feat:** the desktop has a background of its own (THEME-008), windows have shadows and rounded title
   bars, and title bars follow the light or dark setting (COMP-024, #81).

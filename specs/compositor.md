@@ -47,7 +47,13 @@ it never stops the compositor. Smithay 0.7.0 panics on two (#59): a `wl_shm_pool
 less, and a `wl_subsurface.place_above`/`place_below` naming the subsurface itself. The compositor
 answers those with `wl_shm.invalid_fd` and `wl_subsurface.bad_surface` before Smithay sees them.
 
+A client that uses an output it was told of just before the monitor went is not at fault: the
+output is no longer offered but can still be bound for 30 s, and a layer surface put on it is
+closed (#88).
+
 ## Acceptance tests
+**COMP-002-d** — Given a client that was told of two outputs, when the second is unplugged before the
+client binds it, then the client gets no protocol error, and a layer surface it puts there is closed.
 **COMP-001-a** — Given the compositor nested in a host session, when a client maps a window, then
 the host's window shows it and the client gets frame callbacks; a click and a key on the host
 window reach the client, which takes focus.
