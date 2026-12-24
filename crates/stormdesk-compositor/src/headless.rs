@@ -527,6 +527,7 @@ impl Headless {
                             comp.peers.forget(pid);
                             if comp.shell_pid == Some(pid) {
                                 comp.shell_pid = None;
+                                comp.state.shell_ended();
                             }
                         }
                     }

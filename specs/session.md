@@ -8,7 +8,7 @@ Prefix: SESS · Phase: M1–M3
 | SESS-001 | MUST | M1 | A `stormdesk.desktop` Wayland session file, and `stormdesk-login` (LOGIN-007), start `stormdesk-session`. |
 | SESS-002 | MUST | M1 | Session starts, in order: settingsd, compositor (which starts the shell), notifyd, XDG autostart entries; settingsd and notifyd are systemd user units when the user has a systemd manager, which starts them again when they fail; otherwise the session starts them and does so itself. The compositor is always the session's own process, as it needs the login session's terminal. It uses the message bus it was given, starts one when there is none and `dbus-daemon` is installed, and otherwise goes without the two services that need one. |
 | SESS-003 | MUST | M1 | Exports WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP=stormdesk, XDG_SESSION_TYPE=wayland to everything it starts, and to the message bus's activation environment when there is one. |
-| SESS-004 | MUST | M1 | Log out: ask clients to close (with a 10 s grace and a list of apps blocking, each leading to its window, with "Log out anyway" and "Stay logged in"), then stop services in reverse order. In the panel's menu. The session also ends when the compositor does. |
+| SESS-004 | MUST | M1 | Log out: ask clients to close (with a 10 s grace and a list of apps blocking, each leading to its window, with "Log out anyway" and "Stay logged in"; closing the list, or going to a window from it, stays logged in too), then stop services in reverse order. In the panel's menu. The session also ends when the compositor does. |
 | SESS-005 | MUST | M3 | Shut down / restart / suspend via logind; inhibitors respected and shown. |
 | SESS-006 | MUST | M3 | Screen lock via ext-session-lock; lock on suspend and after idle (setting). |
 | SESS-007 | MUST | M3 | Portal backend for screenshot, screencast, settings, file chooser (delegated to a GTK/Qt backend initially). |
@@ -28,3 +28,6 @@ told to end (SIGTERM), then everything it started ends.
 **SESS-004-a** — Given two windows, when the user logs out and both close, then the compositor ends.
 **SESS-004-b** — Given a window that does not close, then after 10 s the shell hears which it is; the
 session goes on until the user forces it.
+**SESS-004-c** — Given the list of windows still open, when it is closed with Esc or a click
+elsewhere, a window is chosen from it, or the shell ends, then the user stays logged in, and closing
+the last window later does not log out.

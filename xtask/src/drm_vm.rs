@@ -331,18 +331,35 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
         !vm.log().contains("wrongly started"),
         "another desktop's autostart entry was started"
     );
-    // SESS-004: Log out, the last entry of the panel's menu, ends the session and its units.
+    // SESS-004: Log out, the last entry of the panel's menu. The window does not close the first
+    // time it is asked, so after 10 s it is listed; Esc stays logged in.
+    log_out(vm, (w, h))?;
+    vm.wait_for("the menu closed", STEP, |s| s.at(150, h - 60) == EMPTY)?;
+    vm.wait_for("the list of open windows", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    // Past its first frame.
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of the list", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("blocked.ppm"))?;
+    vm.keys(&["esc"])?;
+    vm.wait_for("the list closed", STEP, |s| s.at(150, h - 60) == EMPTY)?;
+    ensure!(!vm.log().contains("session over"), "Esc logged out");
+    // The second time it closes, which ends the session and its units.
+    log_out(vm, (w, h))?;
+    vm.wait_for_log("session over: 0 inactive inactive inactive", 1)?;
+    vm.wait_for_log("environment left: 0", 1)?;
+    println!("    session: units, environment, autostart, blocked logout, logout: seen");
+    println!("    window, panel, title bar, pointer, click and key: seen");
+    println!("    another virtual terminal and back, a second display in and out: seen");
+    Ok(())
+}
+
+/// Choose Log out in the panel's menu.
+fn log_out(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu again", STEP, |s| s.at(150, h - 60) != EMPTY)?;
     vm.point(60, h - 60, (w, h))?;
-    vm.click()?;
-    vm.wait_for_log("session over: 0 inactive inactive inactive", 1)?;
-    vm.wait_for_log("environment left: 0", 1)?;
-    println!("    session: units, environment, autostart, logout: seen");
-    println!("    window, panel, title bar, pointer, click and key: seen");
-    println!("    another virtual terminal and back, a second display in and out: seen");
-    Ok(())
+    vm.click()
 }
 
 /// A picture of the guest's display.

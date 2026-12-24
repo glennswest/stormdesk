@@ -1084,6 +1084,13 @@ impl State {
         }
     }
 
+    /// The shell ended, and with it the list of windows that block logging out: the user stays.
+    pub fn shell_ended(&mut self) {
+        if self.logout == Logout::Told {
+            self.logout = Logout::No;
+        }
+    }
+
     /// Whether the user has logged out: the compositor is to end (SESS-004).
     pub fn logged_out(&self) -> bool {
         self.logout == Logout::Done

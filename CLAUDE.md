@@ -108,8 +108,10 @@ Version 0.1.0 (pre-release). Build: `sc-build scripts/build.sh` (installs cargo-
   (MENU-012) and settings (SET-007); `cargo xtask licences` after a dependency change.
 - Owner, 2026-12-23: no Mesa. All drawing is Rust software rendering (SIMD, threads, damage
   tracking); GBM, EGL and OpenGL ES are removed in #83; a GPU path comes later from stormgpu.
-- Done (2026-12-23): #24 session (systemd user units, or its own supervision), #25 logout; on main
+- Done (2026-12-23): #24 session (systemd user units, or its own supervision); on main
   with the terminal, greeter and login (ADR-0013) and the package recipe (#80 publishes them).
+- In progress: #25 (reopened: leaving the list of blocking windows left the logout pending; fixed,
+  to be built).
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, after
   #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa, so after #83; then

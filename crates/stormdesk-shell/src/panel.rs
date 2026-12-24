@@ -487,6 +487,8 @@ impl Shared {
         entries: Vec<String>,
         choices: Vec<Choice>,
     ) {
+        // In place of the menu that was open.
+        self.dismiss();
         *self.choices.borrow_mut() = choices;
         *self.pending_menu.borrow_mut() = Some(MenuRequest {
             panel,
@@ -502,8 +504,13 @@ impl Shared {
 
     /// Entry `index` of the open menu was chosen.
     pub fn choose(self: &Rc<Self>, index: usize) {
-        let choice = self.choices.borrow_mut().drain(..).nth(index);
+        let choice = self.choices.borrow().get(index).cloned();
         debug!(?choice, "menu entry chosen");
+        if matches!(choice, Some(Choice::LogOut { force: true })) {
+            self.choices.borrow_mut().clear();
+        } else {
+            self.dismiss();
+        }
         match choice {
             Some(Choice::Activate(id)) => self.activate(id),
             Some(Choice::Launch(app)) => self.launch(&app),
@@ -527,16 +534,19 @@ impl Shared {
             Some(Choice::LogOut { force }) => {
                 self.send(ShellToCompositor::LogOut { force });
             }
-            Some(Choice::Stay) => {
-                self.send(ShellToCompositor::CancelLogOut);
-            }
-            None => {}
+            // Letting go of the menu said so.
+            Some(Choice::Stay) | None => {}
         }
     }
 
     /// The open menu closed with nothing chosen.
     pub fn dismiss(&self) {
-        self.choices.borrow_mut().clear();
+        let choices = std::mem::take(&mut *self.choices.borrow_mut());
+        // SESS-004: of the windows that block logging out, only "Log out anyway" goes on with it.
+        // Else closing the last window much later would end the session.
+        if choices.contains(&Choice::Stay) {
+            self.send(ShellToCompositor::CancelLogOut);
+        }
     }
 
     /// WLIST-008: `app_id`'s button was dragged to place `index`.
@@ -919,6 +929,66 @@ mod tests {
         assert!(
             labels.contains(&"Terminal — build".to_string()),
             "{labels:?}"
+        );
+    }
+
+    /// SESS-004-c: the list of windows that block logging out, and what each way out of it asks
+    /// of the compositor.
+    #[test]
+    fn sess_004_c_blocking_windows() {
+        let asked = |leave: &dyn Fn(&Rc<Shared>)| {
+            let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+            theirs
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            let shared = Shared::new(
+                PanelOptions::default(),
+                Wiring {
+                    requests: Some(Requests::from_stream(ours)),
+                    ..Wiring::default()
+                },
+            );
+            let w = |id, title: &str| ShellWindow {
+                id: WindowId(id),
+                app_id: "editor".into(),
+                title: title.into(),
+                minimized: false,
+                urgent: false,
+            };
+            shared.apply(CompositorToShell::Windows {
+                windows: vec![w(1, "Saved"), w(2, "Unsaved")],
+                focused: None,
+            });
+            shared.apply(CompositorToShell::LogOutBlocked {
+                windows: vec![WindowId(2)],
+            });
+            let entries = shared.take_menu().unwrap().entries;
+            assert_eq!(
+                entries,
+                ["Still open: Unsaved", "Log out anyway", "Stay logged in"]
+            );
+            leave(&shared);
+            // Closing some other menu later says nothing more.
+            shared.main_menu(1, (0.0, 0.0, 0.0, 0.0));
+            shared.dismiss();
+            let mut asked = Vec::new();
+            while let Ok(m) = stormdesk_proto::ipc::read_frame::<_, ShellToCompositor>(&mut theirs)
+            {
+                asked.push(m);
+            }
+            asked
+        };
+        let stay = ShellToCompositor::CancelLogOut;
+        assert_eq!(asked(&|s| s.dismiss()), [stay.clone()]);
+        assert_eq!(asked(&|s| s.choose(2)), [stay.clone()]);
+        assert_eq!(
+            asked(&|s| s.choose(1)),
+            [ShellToCompositor::LogOut { force: true }]
+        );
+        let window = WindowId(2);
+        assert_eq!(
+            asked(&|s| s.choose(0)),
+            [stay, ShellToCompositor::ActivateWindow { window }]
         );
     }
 

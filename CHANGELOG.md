@@ -17,6 +17,8 @@
 - **change:** the private protocol is version 3.
 - **fix:** after going to another virtual terminal and back, that terminal's text stayed on the
   display wherever nothing changed (COMP-021).
+- **fix:** closing the list of windows that block a logout stays logged in; before, closing the last
+  window later ended the session without warning (SESS-004, #25).
 - **fix:** the panel reads its settings again when the settings service starts late or again, instead
   of staying at the defaults.
 - **fix:** programs started from the panel no longer write into a pipe nobody reads.
