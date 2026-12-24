@@ -128,7 +128,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
   The `desktop` image needs `dbus-daemon` for its settings.
 - Waiting for forge1, which is off for the night of 2026-12-23: #80. The scripts are done; when forge
-  is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (or build again if the
+  is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (RPMs of c6469d6; older ones cannot
+  start the greeter or lack `dbus-daemon`) (or build again if the
   checkout is gone), check what the channel serves, then the StormCOS Lite session runs
   `packaging/prove_install.py` on its Linux live ISO.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
