@@ -9,15 +9,19 @@ use std::process::Command;
 mod cursors;
 mod drm_vm;
 mod icons;
+mod licences;
 
 /// The cargo-deny release the build installs and `ci` expects (scripts/build.sh).
 const CARGO_DENY_VERSION: &str = "0.22.3";
+
+/// The licence Slint is used under (ADR-0002).
+pub(crate) const SLINT_LICENCE: &str = "LicenseRef-Slint-Royalty-free-2.0";
 
 const USAGE: &str = "\
 usage: cargo xtask <task>
 
   ci                   everything the build checks: stubs, names, colours, icons, cursors,
-                       Slint licence exceptions, rustfmt, clippy, tests, drm-test, cargo-deny
+                       Slint licence exceptions, licences, rustfmt, clippy, tests, drm-test, cargo-deny
   check-names          no denylisted third-party names in the tree (ADR-0005)
   check-colours        no literal colours or toolkit widgets in .slint files (THEME-003)
   check-icons          the icon theme follows the Icon Theme Specification (THEME-005)
@@ -25,7 +29,9 @@ usage: cargo xtask <task>
   cursors              draw the cursor theme into assets/icons/stormdesk/cursors
   icon-sheet <png>     draw every icon on one sheet
   check-stubs          no stub markers outside tests (scripts/check-stubs.sh)
-  check-deny-slint     deny.toml grants GPL-3.0-only to Slint crates and nothing else (ADR-0002)
+  check-deny-slint     deny.toml's exceptions are Slint's royalty-free licence, for Slint only (ADR-0002)
+  licences             write the licences of what stormdesk links, for its About views
+  check-licences       the written licences match the dependencies
   drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b): with the
                        C libraries, and in Rust as it ships (ADR-0012)
   run-nested           run the panel with sample windows in a window of the current session
@@ -142,10 +148,14 @@ fn has_literal_colour(line: &str) -> bool {
     code.contains('#') || code.contains("rgb(") || code.contains("rgba(")
 }
 
+/// The one import of the toolkit's widgets allowed: the attribution Slint's licence names, and the
+/// palette that gives it the light or dark logo (ADR-0002).
+const SLINT_ATTRIBUTION: &str = r#"import { AboutSlint, Palette } from "std-widgets.slint";"#;
+
 /// THEME-003: the toolkit's widgets bring their own style's colours; ours come from the tokens.
 fn uses_toolkit_widgets(line: &str) -> bool {
     let code = line.split("//").next().unwrap_or("");
-    code.contains("std-widgets")
+    code.contains("std-widgets") && code.trim() != SLINT_ATTRIBUTION
 }
 
 /// THEME-003: no literal colours in .slint files (tokens only), and no toolkit widgets.
@@ -227,8 +237,8 @@ fn exceptions(deny: &toml::Table) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// What is wrong with the exceptions: ADR-0002 allows only GPL-3.0-only, and only for crates that
-/// offer Slint's licence choice. cargo-deny itself fails an exception that matches no crate
+/// What is wrong with the exceptions: ADR-0002 allows only Slint's royalty-free licence, and only
+/// for crates that offer it. cargo-deny itself fails an exception that matches no crate
 /// (`unused-license-exception = "deny"`) and a Slint crate that has none.
 fn exception_problems(
     exceptions: &[(String, Vec<String>)],
@@ -236,13 +246,13 @@ fn exception_problems(
 ) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, allow) in exceptions {
-        if allow.iter().any(|l| l != "GPL-3.0-only") || allow.is_empty() {
+        if allow.iter().any(|l| l != SLINT_LICENCE) || allow.is_empty() {
             problems.push(format!(
-                "{name}: an exception may allow only GPL-3.0-only, not {allow:?}"
+                "{name}: an exception may allow only {SLINT_LICENCE}, not {allow:?}"
             ));
         }
         match licences.get(name) {
-            Some(l) if l.contains("LicenseRef-Slint") => {}
+            Some(l) if l.contains(SLINT_LICENCE) => {}
             Some(l) => problems.push(format!("{name}: not a Slint crate (licence {l})")),
             None => problems.push(format!("{name}: not in Cargo.lock")),
         }
@@ -250,7 +260,7 @@ fn exception_problems(
     problems
 }
 
-/// ADR-0002: Slint is used under GPL-3.0-only, granted crate by crate in deny.toml, and to nothing
+/// ADR-0002: Slint is used under its royalty-free licence, granted crate by crate in deny.toml, and to nothing
 /// else.
 fn check_deny_slint() -> Result<()> {
     let out = Command::new(env!("CARGO"))
@@ -272,7 +282,7 @@ fn check_deny_slint() -> Result<()> {
         println!("deny.toml: {p}");
     }
     if !problems.is_empty() {
-        bail!("deny.toml grants GPL-3.0-only beyond Slint (ADR-0002)");
+        bail!("deny.toml grants more than Slint's royalty-free licence to Slint (ADR-0002)");
     }
     println!("check-deny-slint: ok ({} Slint exceptions)", ex.len());
     Ok(())
@@ -309,6 +319,7 @@ fn ci() -> Result<()> {
     icons::check(&root())?;
     cursors::check(&root())?;
     check_deny_slint()?;
+    licences::check(&root())?;
     cargo(&["fmt", "--all", "--check"])?;
     // Clippy checks (metadata only); the tests compile everything once (stormcentral#1814).
     cargo(&[
@@ -322,7 +333,7 @@ fn ci() -> Result<()> {
     ])?;
     cargo(&["test", "--locked", "--workspace"])?;
     // The C libraries' stand-ins, one by one: each must build beside the others in Rust.
-    for feature in ["c-seat", "c-devices", "c-input", "c-render", C_LIBRARIES] {
+    for feature in ["c-seat", "c-devices", "c-input", C_LIBRARIES] {
         cargo(&[
             "clippy",
             "--locked",
@@ -368,7 +379,7 @@ fn ci() -> Result<()> {
     cargo_deny()
 }
 
-/// The compositor's feature for every C library in place of our own code (ADR-0012).
+/// The compositor's feature for every C library it can still use in place of our own code (ADR-0012).
 const C_LIBRARIES: &str = "c-libs";
 
 /// The DRM/KMS backend in a guest with a display (#6): with the C libraries, then as it ships,
@@ -412,6 +423,8 @@ fn main() -> Result<()> {
             std::fs::write(&out, icons::sheet(&root())?).with_context(|| out.clone())
         }
         "drm-test" => drm_test(),
+        "licences" => licences::write(&root()),
+        "check-licences" => licences::check(&root()),
         "check-deny-slint" => check_deny_slint(),
         // The panel as a regular window, which needs no compositor of ours.
         "run-nested" => cargo(&["run", "-p", "stormdesk-shell", "--", "--window", "--demo"]),
@@ -464,6 +477,7 @@ mod tests {
         assert!(!uses_toolkit_widgets(
             r#"import { Button } from "widgets.slint"; // not std-widgets"#
         ));
+        assert!(!uses_toolkit_widgets(SLINT_ATTRIBUTION));
     }
 
     #[test]
@@ -490,23 +504,23 @@ mod tests {
     }
 
     #[test]
-    fn exceptions_only_grant_gpl_to_slint_crates() {
+    fn exceptions_only_grant_slints_licence_to_slint_crates() {
         let metadata = serde_json::json!({"packages": [
             {"name": "slint", "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0"},
             {"name": "serde", "license": "MIT OR Apache-2.0"},
         ]});
         let lic = licences(&metadata);
         let deny: toml::Table = toml::from_str(
-            "[[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"GPL-3.0-only\"]\n\
-             [[licenses.exceptions]]\ncrate = \"serde\"\nallow = [\"GPL-3.0-only\"]\n\
-             [[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"AGPL-3.0-only\"]\n\
-             [[licenses.exceptions]]\ncrate = \"gone\"\nallow = [\"GPL-3.0-only\"]\n",
+            "[[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"LicenseRef-Slint-Royalty-free-2.0\"]\n\
+             [[licenses.exceptions]]\ncrate = \"serde\"\nallow = [\"LicenseRef-Slint-Royalty-free-2.0\"]\n\
+             [[licenses.exceptions]]\ncrate = \"slint\"\nallow = [\"GPL-3.0-only\"]\n\
+             [[licenses.exceptions]]\ncrate = \"gone\"\nallow = [\"LicenseRef-Slint-Royalty-free-2.0\"]\n",
         )
         .unwrap();
         let p = exception_problems(&exceptions(&deny), &lic);
         assert_eq!(p.len(), 3, "{p:?}");
         assert!(p[0].starts_with("serde: not a Slint crate"));
-        assert!(p[1].starts_with("slint: an exception may allow only GPL-3.0-only"));
+        assert!(p[1].starts_with("slint: an exception may allow only LicenseRef-Slint"));
         assert!(p[2].starts_with("gone: not in Cargo.lock"));
     }
 
@@ -516,7 +530,7 @@ mod tests {
         assert!(script.contains(&format!("CARGO_DENY_VERSION={CARGO_DENY_VERSION}")));
     }
 
-    /// The real deny.toml parses and grants GPL-3.0-only to Slint itself.
+    /// The real deny.toml parses and grants Slint's licence to Slint itself.
     #[test]
     fn repo_deny_toml_parses() {
         let deny: toml::Table =
@@ -524,7 +538,7 @@ mod tests {
         let ex = exceptions(&deny);
         assert!(
             ex.iter()
-                .any(|(c, a)| c == "slint" && a == &["GPL-3.0-only"])
+                .any(|(c, a)| c == "slint" && a == &[SLINT_LICENCE])
         );
     }
 }

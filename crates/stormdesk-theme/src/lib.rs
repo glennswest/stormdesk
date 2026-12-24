@@ -398,12 +398,39 @@ pub const FONT_FAMILY: &str = "Inter, Noto Sans, sans-serif";
 /// [`slint_tokens`]. They import `tokens.slint` from the same directory.
 pub const SLINT_WIDGETS: &str = include_str!("../ui/widgets.slint");
 
-/// Write `tokens.slint` and `widgets.slint` into `dir`, for a build script to put on Slint's
+/// The About view: Slint's attribution and the licences of the software in stormdesk (ADR-0002).
+pub const SLINT_ABOUT: &str = include_str!("../ui/about.slint");
+
+/// A crate stormdesk links and the licence it is used under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThirdParty {
+    pub name: &'static str,
+    pub version: &'static str,
+    pub licence: &'static str,
+}
+
+/// Every crate stormdesk links, by name (`cargo xtask licences`).
+pub fn third_party() -> impl Iterator<Item = ThirdParty> {
+    include_str!("../third-party.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut fields = l.split('\t');
+            Some(ThirdParty {
+                name: fields.next()?,
+                version: fields.next()?,
+                licence: fields.next()?,
+            })
+        })
+}
+
+/// Write `tokens.slint`, `widgets.slint` and `about.slint` into `dir`, for a build script to put on Slint's
 /// include path.
 pub fn write_slint_theme(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("tokens.slint"), slint_tokens())?;
-    std::fs::write(dir.join("widgets.slint"), SLINT_WIDGETS)
+    std::fs::write(dir.join("widgets.slint"), SLINT_WIDGETS)?;
+    std::fs::write(dir.join("about.slint"), SLINT_ABOUT)
 }
 
 /// THEME-003: generate the Slint `Tokens` global. Shell and settings build scripts write this to

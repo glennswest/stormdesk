@@ -68,6 +68,15 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
         })
         .collect();
     w.set_keys(ModelRc::from(std::rc::Rc::new(VecModel::from(rows))));
+    w.set_version(env!("CARGO_PKG_VERSION").into());
+    let licences: Vec<Licence> = stormdesk_theme::third_party()
+        .map(|t| Licence {
+            name: t.name.into(),
+            version: t.version.into(),
+            licence: t.licence.into(),
+        })
+        .collect();
+    w.set_licences(ModelRc::new(VecModel::from(licences)));
     Ok(w)
 }
 

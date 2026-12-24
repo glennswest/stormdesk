@@ -23,7 +23,6 @@
 //! so it must run on a thread that has not used Slint yet.
 
 use std::cell::{Cell, RefCell};
-use std::io::Read as _;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1056,14 +1055,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Panels {
                     warn!(?format, "a keymap format other than XKB");
                     return;
                 }
-                let mut text = Vec::new();
-                let read = std::fs::File::from(fd)
-                    .take(u64::from(size))
-                    .read_to_end(&mut text);
-                match read
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| Keyboard::from_keymap(&text).map_err(|e| e.to_string()))
-                {
+                match Keyboard::from_file(&fd.into(), size) {
                     Ok(k) => panels.keymap = Some(k),
                     Err(e) => warn!(%e, "the compositor's keymap"),
                 }

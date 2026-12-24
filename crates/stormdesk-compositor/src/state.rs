@@ -33,8 +33,6 @@ use std::time::Duration;
 
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
 use smithay::backend::renderer::utils::{RendererSurfaceStateUserData, on_commit_buffer_handler};
-use smithay::backend::allocator::Format as DmabufFormat;
-use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::desktop::utils::send_frames_surface_tree;
 use smithay::desktop::{
     LayerSurface, PopupKind, PopupManager, Space, Window, WindowSurfaceType, layer_map_for_output,
@@ -67,9 +65,6 @@ use smithay::wayland::compositor::{
     send_surface_state, with_states, with_surface_tree_upward,
 };
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
-use smithay::wayland::dmabuf::{
-    DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier,
-};
 use smithay::wayland::fractional_scale::{
     FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale,
 };
@@ -105,7 +100,7 @@ use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
 use smithay::{
-    delegate_cursor_shape, delegate_data_device, delegate_dmabuf, delegate_fractional_scale,
+    delegate_cursor_shape, delegate_data_device, delegate_fractional_scale,
     delegate_input_method_manager, delegate_layer_shell, delegate_output,
     delegate_primary_selection, delegate_seat, delegate_text_input_manager,
     delegate_viewporter, delegate_xdg_activation, delegate_xdg_decoration, delegate_xdg_shell,
@@ -562,12 +557,6 @@ pub struct State {
     popups: PopupManager,
     /// The picture a client drags along with the pointer.
     drag_icon: Option<WlSurface>,
-    /// linux-dmabuf: offered once a backend can draw clients' GPU buffers
-    /// ([`State::offer_dmabuf`]).
-    dmabuf_state: DmabufState,
-    dmabuf_global: Option<DmabufGlobal>,
-    /// Buffers clients handed over, waiting for the backend to import them.
-    dmabuf_imports: Vec<(Dmabuf, ImportNotifier)>,
     /// The virtual terminal the user asked to go to (COMP-021).
     vt_request: Option<i32>,
     /// The keyboard lights to show, when they changed.
@@ -702,9 +691,6 @@ impl State {
             ime_popups: Vec::new(),
             popups: PopupManager::default(),
             drag_icon: None,
-            dmabuf_state: DmabufState::new(),
-            dmabuf_global: None,
-            dmabuf_imports: Vec::new(),
             vt_request: None,
             leds: None,
             fractional_scale_state,
@@ -1961,17 +1947,6 @@ impl SeatHandler for State {
     }
 }
 
-impl DmabufHandler for State {
-    fn dmabuf_state(&mut self) -> &mut DmabufState {
-        &mut self.dmabuf_state
-    }
-
-    /// The backend's renderer decides, after this dispatch ([`State::take_dmabuf_imports`]).
-    fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
-        self.dmabuf_imports.push((dmabuf, notifier));
-    }
-}
-
 impl SelectionHandler for State {
     /// The text of a selection the compositor holds itself.
     type SelectionUserData = Arc<str>;
@@ -2862,33 +2837,6 @@ impl State {
         self.window_by_id(id).is_some()
     }
 
-    /// Offer clients linux-dmabuf with the buffer `formats` the backend's renderer reads, on the
-    /// device they should draw with (`device`, a device number) when it is known.
-    pub(crate) fn offer_dmabuf(&mut self, device: Option<u64>, formats: Vec<DmabufFormat>) {
-        if self.dmabuf_global.is_some() || formats.is_empty() {
-            return;
-        }
-        let dh = self.display_handle.clone();
-        let feedback = device.and_then(|d| {
-            DmabufFeedbackBuilder::new(d, formats.iter().copied())
-                .build()
-                .map_err(|e| warn!(%e, "linux-dmabuf without feedback"))
-                .ok()
-        });
-        self.dmabuf_global = Some(match feedback {
-            Some(f) => self
-                .dmabuf_state
-                .create_global_with_default_feedback::<Self>(&dh, &f),
-            None => self.dmabuf_state.create_global::<Self>(&dh, formats),
-        });
-    }
-
-    /// The buffers clients handed over since the last call. Each notifier is answered once the
-    /// renderer took the buffer or refused it; dropping one refuses it.
-    pub(crate) fn take_dmabuf_imports(&mut self) -> Vec<(Dmabuf, ImportNotifier)> {
-        std::mem::take(&mut self.dmabuf_imports)
-    }
-
     /// What output `name` shows, front to back, in logical pixels from its top left: the
     /// pointer's cursor, a drag's picture, input method popups, the overlay and top layers,
     /// windows with their popups and title bars, and the bottom and background layers.
@@ -3242,6 +3190,8 @@ impl XdgShellHandler for State {
             .cloned();
         if let Some(window) = window {
             self.space.unmap_elem(&window);
+            // The pointer is on what was under it now, without having to move first.
+            self.refocus_pointer();
         }
     }
 }
@@ -3391,7 +3341,6 @@ delegate_xdg_activation!(State);
 delegate_output!(State);
 delegate_seat!(State);
 delegate_data_device!(State);
-delegate_dmabuf!(State);
 delegate_primary_selection!(State);
 delegate_text_input_manager!(State);
 delegate_input_method_manager!(State);

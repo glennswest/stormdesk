@@ -10,13 +10,14 @@ use anyhow::Context as _;
 use stormdesk_proto::ipc::CompositorToShell;
 use stormdesk_shell::layer::{self, LayerError};
 use stormdesk_shell::panel::{self, PanelOptions, Wiring};
-use stormdesk_shell::{apps, ipc, settings};
+use stormdesk_shell::{about, apps, ipc, settings};
 use tracing::{debug, info, warn};
 
 /// The panel window's xdg-shell app id.
 const APP_ID: &str = "stormdesk-shell";
 
-const USAGE: &str = "stormdesk-shell [--demo] [--dark] [--window]\n\
+const USAGE: &str = "stormdesk-shell [--demo] [--dark] [--window | --about]\n\
+  --about shows the About window instead of the panel\n\
   --dark  start dark; settingsd's appearance.color-scheme replaces it once it answers";
 
 /// The compositor link's two ends for the panels: its requests, and its messages forwarded by
@@ -75,17 +76,27 @@ fn main() -> anyhow::Result<()> {
         .init();
     let mut opts = PanelOptions::default();
     let mut window = false;
+    let mut show_about = false;
     for a in std::env::args().skip(1) {
         match a.as_str() {
             "--demo" => opts.demo = true,
             "--dark" => opts.settings.dark = true,
             "--window" => window = true,
+            "--about" => show_about = true,
             "--help" | "-h" => {
                 println!("{USAGE}");
                 return Ok(());
             }
             other => anyhow::bail!("unknown argument {other}\n{USAGE}"),
         }
+    }
+    if show_about {
+        let _quit = stormdesk_platform::install_from_env(APP_ID)
+            .context("stormdesk-shell needs a Wayland session")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        settings::spawn_follower(opts.settings, move |s| tx.send(s).is_ok())?;
+        about::run(opts.settings.dark, rx)?;
+        return Ok(());
     }
     let wiring = |requests| Wiring {
         requests,

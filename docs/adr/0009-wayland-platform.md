@@ -20,7 +20,7 @@ upstream setting turns that off.
   smithay-client-toolkit (without its xkbcommon feature). It reads keyboards with kbvm, a Rust XKB
   implementation (MIT OR Apache-2.0), from the keymap the compositor sends.
 - It depends on `i-slint-core` at the exact version `slint` pins, for the window adapter hooks Slint
-  keeps out of its public API (cursor changes, input methods, native drags, touch). A Slint upgrade upgrades both together.
+  keeps out of its public API (under the same royalty-free licence as Slint, ADR-0002; cursor changes, input methods, native drags, touch). A Slint upgrade upgrades both together.
 - The switch is done (#65): the apps install the platform before their windows. `deny.toml` bans
   the wayland-sys features that load or link the C client (`client`, `cursor`, `egl`, `dlopen`)
   rather than the crate, which the Rust client still names; its `server` feature is the

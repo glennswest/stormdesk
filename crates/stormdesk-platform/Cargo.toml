@@ -9,7 +9,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# Under Slint's GPL-3.0-only option, as for the shell (ADR-0002). The software renderer draws into
+# Under Slint's royalty-free licence, as for the shell (ADR-0002). The software renderer draws into
 # shared-memory buffers; no GPU stack.
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 # The window adapter hooks Slint keeps out of its public API (cursor changes, focus changes, the

@@ -15,20 +15,18 @@ path = "src/lib.rs"
 name = "stormdesk-compositor"
 path = "src/main.rs"
 
-# ADR-0012: each part of the DRM/KMS backend from a C library instead of ours, to compare with. They
+# ADR-0012: parts of the DRM/KMS backend from a C library instead of ours, to compare with. They
 # need the library's development files to build, and nothing we ship turns them on.
 [features]
 default = []
 # All of them.
-c-libs = ["c-seat", "c-devices", "c-input", "c-render"]
+c-libs = ["c-seat", "c-devices", "c-input"]
 # The seat from libseat (seatd or logind).
 c-seat = ["smithay/backend_session_libseat"]
 # Display devices from libudev.
 c-devices = ["smithay/backend_udev"]
 # Input from libinput, which finds its devices with libudev.
 c-input = ["smithay/backend_libinput", "smithay/backend_udev"]
-# Drawing with a GPU: libgbm, and libEGL and libGLESv2 when it runs.
-c-render = ["smithay/backend_gbm", "smithay/backend_egl", "smithay/renderer_gl"]
 
 [dependencies]
 stormdesk-proto.workspace = true
@@ -50,8 +48,10 @@ smithay = { workspace = true, features = [
 signal-hook = { version = "0.4", default-features = false }
 # The DRM/KMS backend draws the named cursors itself, from the user's cursor theme.
 xcursor = "0.3"
+# The CPU draws, on every processor (ADR-0012).
+rayon = "1"
 # COMP-009 fallback path (#4): shell surfaces drawn inside the compositor with Slint's software
-# renderer. Under Slint's GPL-3.0-only option, as for the shell (ADR-0002).
+# renderer. Under Slint's royalty-free licence, as for the shell (ADR-0002).
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
 # ADR-0012: device files, their ioctls and the kernel's messages about them.

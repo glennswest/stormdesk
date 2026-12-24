@@ -4293,6 +4293,7 @@ name = "stormdesk-compositor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rayon",
  "rustix 1.1.6",
  "signal-hook",
  "slint",

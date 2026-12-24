@@ -22,5 +22,5 @@ on the build VM with the batch build of 2026-12-16.
 ## Decision
 The fallback works and stays in the compositor. The layer-shell client (#3) is the primary path, so
 nothing places a `FallbackPanel` on an output yet; doing so needs a renderer, which arrives with
-the winit and DRM/KMS backends (#6). Under ADR-0002 the compositor binary now links Slint, so it is
-distributed under Slint's GPL-3.0-only option like the shell.
+the winit and DRM/KMS backends (#6). The compositor binary now links Slint, under
+the same licence as the shell (ADR-0002).

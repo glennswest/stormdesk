@@ -155,7 +155,7 @@ epics inside a phase run in parallel (compositor, shell, daemons, theme on separ
 
 | Risk | Mitigation |
 |---|---|
-| Slint licence: GPLv3 / royalty-free (apps only, embedded excluded, attribution) / commercial. A desktop shell shipped as part of an OS may not count as an "application"; appliance/kiosk use may count as embedded. | Ship open source under Slint GPLv3 (our files stay MIT). Toolkit-agnostic `stormdesk-model` keeps a swap to an MIT toolkit (iced) to the view layer only. Decide formally at the ADR-0002 gate before M2. |
+| Slint licence: GPLv3 / royalty-free (apps only, embedded excluded, attribution) / commercial. A desktop shell shipped as part of an OS may not count as an "application"; appliance/kiosk use may count as embedded. | Decided 2026-12-23 (ADR-0002): the royalty-free licence, so stormdesk stays MIT, with its attribution in the About views. Appliance and kiosk builds with a Slint UI are outside it until SixtyFPS says otherwise. Toolkit-agnostic `stormdesk-model` keeps a swap to an MIT toolkit (iced) to the view layer only. |
 | Layer-shell / custom surface support in Slint | Spiked in Phase 0: the panel runs as a layer-shell client on our own Slint platform (docs/spikes/0001); the in-compositor fallback renders the same `.slint` source (docs/spikes/0002). |
 | Smithay API churn | Pin versions; upgrade on a schedule, not per release. |
 | Servo compatibility | Ship a mainstream browser as default until stormbrowse passes the compatibility bar. |

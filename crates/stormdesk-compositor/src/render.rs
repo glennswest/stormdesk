@@ -3,11 +3,9 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(feature = "c-render")]
-use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::input::pointer::CursorIcon;
 use smithay::utils::{Logical, Point};
 use tracing::{debug, warn};
@@ -19,7 +17,7 @@ use crate::state::State;
 #[derive(Debug)]
 pub struct Artwork {
     /// Title bars by window and scale, with what they show.
-    titles: HashMap<(u64, u64), (Look, Rc<Picture>)>,
+    titles: HashMap<(u64, u64), (Look, Arc<Picture>)>,
     cursors: Cursors,
 }
 
@@ -51,15 +49,15 @@ impl Artwork {
         window: u64,
         look: Look,
         scale: f64,
-    ) -> Option<Rc<Picture>> {
+    ) -> Option<Arc<Picture>> {
         let key = (window, scale.to_bits());
         if self.titles.get(&key).is_none_or(|(l, _)| *l != look) {
             let (pixels, size) = state.paint_title(&look, scale)?;
             let argb = pixels.iter().map(|p| p.to_le_bytes()).collect();
-            let bar = Rc::new(Picture::new(argb, size, (look.width, TITLE_BAR))?);
+            let bar = Arc::new(Picture::new(argb, size, (look.width, TITLE_BAR))?);
             self.titles.insert(key, (look, bar));
         }
-        self.titles.get(&key).map(|(_, b)| Rc::clone(b))
+        self.titles.get(&key).map(|(_, b)| Arc::clone(b))
     }
 
     /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`.
@@ -67,9 +65,9 @@ impl Artwork {
         &mut self,
         icon: CursorIcon,
         scale: f64,
-    ) -> (Rc<Picture>, Point<f64, Logical>) {
+    ) -> (Arc<Picture>, Point<f64, Logical>) {
         let (picture, hotspot) = self.cursors.get(icon, scale);
-        (Rc::clone(picture), *hotspot)
+        (Arc::clone(picture), *hotspot)
     }
 }
 
@@ -84,8 +82,6 @@ pub(crate) struct Picture {
     pixels: (i32, i32),
     /// Its size on the output, in logical pixels.
     size: (i32, i32),
-    #[cfg(feature = "c-render")]
-    buffer: MemoryRenderBuffer,
 }
 
 impl Picture {
@@ -106,15 +102,6 @@ impl Picture {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         Self {
             serial: SERIAL.fetch_add(1, Ordering::Relaxed),
-            #[cfg(feature = "c-render")]
-            buffer: MemoryRenderBuffer::from_slice(
-                argb.as_flattened(),
-                smithay::backend::allocator::Fourcc::Argb8888,
-                pixels,
-                1,
-                smithay::utils::Transform::Normal,
-                None,
-            ),
             argb,
             pixels,
             size,
@@ -136,11 +123,6 @@ impl Picture {
     pub(crate) fn size(&self) -> (i32, i32) {
         self.size
     }
-
-    #[cfg(feature = "c-render")]
-    pub(crate) fn buffer(&self) -> &MemoryRenderBuffer {
-        &self.buffer
-    }
 }
 
 /// The cursor size where `XCURSOR_SIZE` does not say, in logical pixels.
@@ -149,7 +131,7 @@ const CURSOR_SIZE: u32 = 24;
 const CURSOR_THEME: &str = "stormdesk";
 
 /// A cursor's picture and its hotspot, in logical pixels.
-type Cursor = (Rc<Picture>, Point<f64, Logical>);
+type Cursor = (Arc<Picture>, Point<f64, Logical>);
 
 /// The named cursors, from the user's cursor theme (`XCURSOR_THEME`, `XCURSOR_SIZE`,
 /// `XCURSOR_PATH`), or a plain arrow where the theme has none.
@@ -220,7 +202,7 @@ fn load_cursor(
     // The crate's "RGBA" bytes are the file's own: little-endian ARGB words, as Argb8888 is.
     let argb = image.pixels_rgba.as_chunks().0.to_vec();
     Some((
-        Rc::new(Picture::new(argb, pixels, shown)?),
+        Arc::new(Picture::new(argb, pixels, shown)?),
         (at_size(image.xhot), at_size(image.yhot)).into(),
     ))
 }
@@ -253,7 +235,7 @@ fn arrow(size: u32, want: u32) -> Cursor {
     }
     let shown = size as i32;
     (
-        Rc::new(Picture::of(argb, (s, s), (shown, shown))),
+        Arc::new(Picture::of(argb, (s, s), (shown, shown))),
         (0.0, 0.0).into(),
     )
 }

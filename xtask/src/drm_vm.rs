@@ -28,9 +28,8 @@ pub enum Libraries {
     Ours,
 }
 
-/// The displays tried. The first has no cursor of its own, so the pointer is in its picture; the
-/// second does, and the C libraries' build uses it.
-const DISPLAYS: [(&str, bool); 2] = [("bochs-display", true), ("virtio-gpu-pci", false)];
+/// The displays tried.
+const DISPLAYS: [&str; 2] = ["bochs-display", "virtio-gpu-pci"];
 
 /// The colours of `vm_client.rs`, and of an empty desktop.
 const SHOWN: [u8; 3] = [0x20, 0x40, 0x60];
@@ -205,12 +204,10 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
     let initrd = initramfs(&dir, &kernel_release, &fill)?;
-    for (display, pointer_in_picture) in DISPLAYS {
+    for display in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
-        // Ours draws the pointer into the picture on every display.
-        let pointer_in_picture = pointer_in_picture || libraries == Libraries::Ours;
         let mut vm = Vm::start(&dir, display, &kernel_release, &initrd)?;
-        if let Err(e) = check(&mut vm, pointer_in_picture, libraries) {
+        if let Err(e) = check(&mut vm, libraries) {
             let log = vm.log();
             let tail: Vec<&str> = log.lines().rev().take(80).collect();
             for line in tail.iter().rev() {
@@ -222,7 +219,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     Ok(())
 }
 
-fn check(vm: &mut Vm, pointer_in_picture: bool, libraries: Libraries) -> Result<()> {
+fn check(vm: &mut Vm, libraries: Libraries) -> Result<()> {
     // The window opens centred, below its title bar.
     let first = vm.wait_for("the window", BOOT, |s| s.at_centre(0, 60) == SHOWN)?;
     let (w, h) = (first.width, first.height);
@@ -238,22 +235,40 @@ fn check(vm: &mut Vm, pointer_in_picture: bool, libraries: Libraries) -> Result<
     })?;
 
     vm.point(100, 100, (w, h))?;
-    if pointer_in_picture {
-        vm.wait_for("the pointer", STEP, |s| {
-            (96..124).any(|x| (96..124).any(|y| s.at(x, y) != EMPTY))
-        })?;
-    }
+    vm.wait_for("the pointer", STEP, |s| {
+        (96..124).any(|x| (96..124).any(|y| s.at(x, y) != EMPTY))
+    })?;
     vm.point(w / 2, h / 2 + 100, (w, h))?;
-    if pointer_in_picture {
-        vm.wait_for("the pointer to leave", STEP, |s| {
-            (96..124).all(|x| (96..124).all(|y| s.at(x, y) == EMPTY))
-        })?;
-    }
+    vm.wait_for("the pointer to leave", STEP, |s| {
+        (96..124).all(|x| (96..124).all(|y| s.at(x, y) == EMPTY))
+    })?;
     vm.click()?;
     vm.wait_for("the click", STEP, |s| s.at_centre(-100, 60) == CLICKED)?;
     // The click gave it the keyboard.
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
+
+    // The panel's menu leads to About (MENU-012): the menu's last entry is just above the panel.
+    vm.point(40, h - 20, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the menu", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.point(60, h - 60, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the About window", STEP, |s| {
+        // It is larger than the test's window and covers its left edge.
+        let (x, y) = (w / 2 - 230, h / 2);
+        s.at(x, y) != EMPTY && s.at(x, y) != TYPED
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of it", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("about.ppm"))?;
+    // A click gives it the keyboard, and Esc closes it.
+    vm.point(w / 2, h / 2 + 100, (w, h))?;
+    vm.click()?;
+    vm.keys(&["esc"])?;
+    vm.wait_for("the About window closed", STEP, |s| {
+        s.at(w / 2 - 230, h / 2) == EMPTY && s.at_centre(-100, 60) == TYPED
+    })?;
 
     // To another virtual terminal and back (COMP-021-b).
     vm.keys(&["ctrl", "alt", "f2"])?;

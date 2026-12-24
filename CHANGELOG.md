@@ -8,13 +8,25 @@
   without udev; input is read from the kernel's event devices, without libinput (COMP-022: mice,
   touchpads, keyboards with their lights, touch screens); keymaps are read in Rust
   (`vendor/xkbcommon`, on kbvm); the CPU draws what changed into the kernel's dumb buffers, without
-  GBM, EGL or OpenGL ES. The C libraries stay behind the features `c-seat`, `c-devices`, `c-input`,
-  `c-render` and `c-libs`, off by default.
+  GBM, EGL or OpenGL ES, on every processor and with SIMD. libseat, libudev and libinput stay behind
+  the features `c-seat`, `c-devices`, `c-input` and `c-libs`, off by default, to compare with.
 - **change:** the compositor's user must be able to open the display and input devices (groups
-  `video` and `input`), and clients are no longer offered linux-dmabuf unless built with `c-render`.
+  `video` and `input`).
+- **remove:** drawing with GBM, EGL and OpenGL ES, and linux-dmabuf with it (owner, 2026-12-23: no
+  Mesa). Hardware acceleration comes later from stormgpu.
 - **feat:** asked to end, the compositor gives its virtual terminal back as text (COMP-021-c).
 - **test:** `drm-test` runs on both builds, with the C libraries and without; `ci` lints each feature
   and `deny.toml` bans the libraries' bindings from what we ship.
+
+### 2026-12-23 (licence)
+- **fix:** after a window closed, a click did not reach the window under it until the pointer moved.
+- **fix:** only the first stormdesk client had a working keyboard: the compositor gives all clients
+  the same open keymap file, and the first read it to its end. Each now reads it from the start.
+- **change:** Slint is used under its royalty-free licence instead of GPL-3.0-only, so stormdesk's
+  programs are MIT like its source (#84, ADR-0002). `deny.toml` no longer allows the GPL for anything.
+- **feat:** About stormdesk: a window from the panel's menu button (MENU-012) and the settings app's
+  About page (SET-007), with Slint's attribution and the licence of every crate stormdesk links.
+  The menu button, which did nothing, opens a menu with Settings and About.
 
 ### 2026-12-23 (DRM/KMS backend)
 - **feat:** the DRM/KMS backend (COMP-001, #6, ADR-0011): `stormdesk-compositor --backend drm`
