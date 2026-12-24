@@ -1122,9 +1122,9 @@ mod tests {
     /// with reduced motion nothing is.
     #[test]
     fn comp_013_a_windows_fade_in_and_out() {
-        let window = art(1, &[0xffff_ffff]);
+        let window = art(4, &[0xffff_ffff; 16]);
         let scene = |there: bool| {
-            let items = there.then(|| at(1, &window, 2, 2, 4.0));
+            let items = there.then(|| at(1, &window, 2, 2, 1.0));
             let there = there.then(|| (Animated::Window(1), area(2, 2, 4, 4)));
             (items.into_iter().collect(), there.into_iter().collect())
         };
