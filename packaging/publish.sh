@@ -17,6 +17,8 @@ commit=$(<"$work/rpms/commit")
 (cd "$work/rpms" && sha256sum --check --strict SHA256SUMS && tar -cf "$work/build.tar" -- *.rpm)
 sha=$(sha256sum "$work/build.tar" | cut -d' ' -f1)
 # The token goes through a file descriptor, so that no process list has it.
+curl -sS --connect-timeout 10 --cacert "$ca" -o /dev/null "$url/channels/stormdesk/dev.repo" ||
+  { echo "forge does not answer; $archive is not published: run this again when it does" >&2; exit 1; }
 curl -sS --fail-with-body --cacert "$ca" \
   -H @<(printf 'Authorization: Bearer %s\n' "$(<"$token")") \
   -H 'Content-Type: application/x-tar' --data-binary "@$work/build.tar" \

@@ -118,7 +118,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-23): #24 session (systemd user units, or its own supervision); on main
   with the terminal, greeter and login (ADR-0013) and the package recipe (#80 publishes them).
 - Done (2026-12-23): #25 logout, with the list of windows that block it (SESS-004).
-- In progress: #80, publishing the packages.
+- Waiting for forge1, which is off for the night of 2026-12-23: #80. The scripts are done; when forge
+  is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (or build again if the
+  checkout is gone), check what the channel serves, then the StormCOS Lite session runs
+  `packaging/prove_install.py` on its Linux live ISO.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, now
   that #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
