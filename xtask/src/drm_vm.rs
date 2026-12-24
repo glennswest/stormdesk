@@ -335,7 +335,9 @@ fn check(vm: &mut Vm, pointer_in_picture: bool) -> Result<()> {
     // time it is asked, so after 10 s it is listed; Esc stays logged in.
     log_out(vm, (w, h))?;
     vm.wait_for("the menu closed", STEP, |s| s.at(150, h - 60) == EMPTY)?;
-    vm.wait_for("the list of open windows", STEP, |s| s.at(150, h - 60) != EMPTY)?;
+    vm.wait_for("the list of open windows", STEP, |s| {
+        s.at(150, h - 60) != EMPTY
+    })?;
     // Past its first frame.
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of the list", STEP, |_| true)?;
