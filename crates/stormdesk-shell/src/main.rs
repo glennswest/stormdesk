@@ -98,10 +98,19 @@ fn main() -> anyhow::Result<()> {
         about::run(opts.settings.dark, rx)?;
         return Ok(());
     }
-    let wiring = |requests| Wiring {
-        requests,
-        apps: apps::load(&apps::dirs()),
-        file: panel::window_list_file(),
+    let wiring = |requests| {
+        let (tx, app_changes) = std::sync::mpsc::channel();
+        let apps = apps::follow(apps::dirs(), move |i| tx.send(i).is_ok()).unwrap_or_else(|e| {
+            warn!(%e, "desktop entries are not watched");
+            apps::load(&apps::dirs())
+        });
+        Wiring {
+            requests,
+            apps,
+            app_changes: Some(app_changes),
+            file: panel::window_list_file(),
+            menu_file: panel::menu_file(),
+        }
     };
 
     if !window && let Ok(conn) = wayland_client::Connection::connect_to_env() {

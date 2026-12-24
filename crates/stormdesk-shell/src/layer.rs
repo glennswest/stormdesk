@@ -67,9 +67,9 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum};
 
+use crate::menu::MenuView;
 use crate::panel::{self, MenuRequest, PanelHandle, PanelOptions, Shared, Wiring};
 use crate::settings::{Edge, ShellSettings};
-use crate::ui::GroupMenu;
 
 /// The layer-shell namespace of the panel surface.
 pub const NAMESPACE: &str = PANEL_NAMESPACE;
@@ -308,7 +308,7 @@ struct OutputPanel {
 /// (PANEL-008); it takes the keyboard while open.
 struct OverlayMenu {
     canvas: Canvas,
-    menu: GroupMenu,
+    menu: MenuView,
     /// The panel it is for, and the button's place in that panel.
     panel: u32,
     anchor: (f32, f32, f32, f32),
@@ -507,7 +507,13 @@ impl Panels {
             self.shared.dismiss();
             return;
         };
-        let menu = match GroupMenu::new() {
+        let done = Rc::new(Cell::new(false));
+        let d = done.clone();
+        let edge = edge_name(self.settings.edge);
+        let menu = MenuView::new(&self.shared, &req, self.settings.dark, Some(edge), move || {
+            d.set(true);
+        });
+        let menu = match menu {
             Ok(m) => m,
             Err(e) => {
                 warn!(%e, "no menu");
@@ -515,21 +521,6 @@ impl Panels {
                 return;
             }
         };
-        menu.set_dark(self.settings.dark);
-        menu.set_overlay(true);
-        menu.set_edge(edge_name(self.settings.edge).into());
-        menu.set_entries(panel::entries_model(&req.entries));
-        let done = Rc::new(Cell::new(false));
-        let (shared, d) = (self.shared.clone(), done.clone());
-        menu.on_chosen(move |i| {
-            d.set(true);
-            shared.choose(usize::try_from(i).unwrap_or(usize::MAX));
-        });
-        let (shared, d) = (self.shared.clone(), done.clone());
-        menu.on_dismissed(move || {
-            d.set(true);
-            shared.dismiss();
-        });
         if let Err(e) = menu.show() {
             warn!(%e, "showing the menu");
             self.shared.dismiss();
@@ -598,10 +589,7 @@ impl Panels {
             Edge::Top | Edge::Left => (0.0, 0.0),
         };
         let (x, y, w, h) = m.anchor;
-        m.menu.set_anchor_x(px + x);
-        m.menu.set_anchor_y(py + y);
-        m.menu.set_anchor_w(w);
-        m.menu.set_anchor_h(h);
+        m.menu.set_anchor((px + x, py + y, w, h));
     }
 
     /// PANEL-009: panel `id` gave the keyboard back: let go of it, so the compositor returns it
@@ -657,6 +645,7 @@ impl Panels {
     /// Show the menus the panels asked for, let go of the keyboard a panel gave back, and drop
     /// a menu that is done.
     fn serve_panels(&mut self, qh: &QueueHandle<Self>) {
+        self.shared.poll_apps();
         if self.menu.as_ref().is_some_and(|m| m.done.get()) {
             self.close_menu();
         }

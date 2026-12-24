@@ -306,11 +306,11 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
-    // The panel's menu leads to About (MENU-012): the entry above the menu's last, Log out.
+    // The panel's menu leads to About (MENU-012): the button at the menu's bottom left.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu", STEP, |s| !s.bare(150, h - 60))?;
-    vm.point(60, h - 92, (w, h))?;
+    vm.point(60, h - 64, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
         // It is larger than the test's window and covers its left edge.
@@ -369,7 +369,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         "another desktop's autostart entry was started"
     );
     if end == End::LogOut {
-        // SESS-004: Log out, the last entry of the panel's menu. The window does not close the first
+        // SESS-004: Log out, at the bottom right of the panel's menu. The window does not close the first
         // time it is asked, so after 10 s it is listed; Esc stays logged in.
         log_out(vm, (w, h))?;
         vm.wait_for("the menu closed", STEP, |s| s.bare(150, h - 60))?;
@@ -410,7 +410,7 @@ fn log_out(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     vm.wait_for("the menu again", STEP, |s| !s.bare(150, h - 60))?;
-    vm.point(60, h - 60, (w, h))?;
+    vm.point(590, h - 64, (w, h))?;
     vm.click()
 }
 

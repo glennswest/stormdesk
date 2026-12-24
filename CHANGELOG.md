@@ -32,6 +32,8 @@
   (`packaging/build-rpm.sh`). `scripts/release.sh` makes them after every check has passed, and
   `packaging/publish.sh` uploads them to `dev` of forge's `stormdesk` channel (#80).
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
+- **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
+  pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
 - **fix:** unplugging a monitor could end programs that had just been told of it, the panel included
   (#88).
 - **change:** the private protocol is version 4.

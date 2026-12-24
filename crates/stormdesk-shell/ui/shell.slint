@@ -437,3 +437,342 @@ export component GroupMenu inherits Window {
         }
     }
 }
+
+// An app in the menu: its desktop-file ID and name.
+export struct AppEntry {
+    id: string,
+    label: string,
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    // The keyboard is in this row's pane.
+    in property <bool> active;
+    // The pointer is over it, where something in front of it takes the pointer.
+    in property <bool> hovered: touch.has-hover;
+    callback clicked();
+    callback menu-requested(length, length);
+
+    border-radius: Tokens.radius-1;
+    background: root.selected ? (root.active ? Tokens.accent : Tokens.surface-3)
+        : root.hovered ? Tokens.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        x: Tokens.space-2;
+        width: parent.width - 2 * Tokens.space-2;
+        text: root.label;
+        color: root.selected && root.active ? Tokens.accent-text : Tokens.text-primary;
+        font-size: Tokens.font-1;
+        font-family: Tokens.font-family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.right {
+                root.menu-requested(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+// The application menu (MENU-001, MENU-002). Typing always goes to the search field; Tab moves the
+// arrow keys and Enter between the panes (MENU-007).
+export component AppMenu inherits Window {
+    in property <bool> dark;
+    in property <bool> overlay;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-w;
+    in property <length> anchor-h;
+    in property <string> edge: "bottom";
+    // Whether this session can be logged out of.
+    in property <bool> can-log-out;
+    in property <[AppEntry]> favourites;
+    in property <[string]> categories;
+    // The category whose apps show; of no meaning during a search.
+    in property <int> category;
+    in property <[AppEntry]> apps;
+    in-out property <string> query <=> search.text;
+    in-out property <int> app-index;
+    in-out property <int> favourite-index;
+    // 0 the apps, 1 the categories, 2 the favourites.
+    in-out property <int> pane;
+
+    callback searched(string);
+    callback category-chosen(int);
+    // The pointer is over this category, at this place; the app list's near edge is at this x and
+    // this long (MENU-004).
+    callback category-hovered(int, length, length, length, length);
+    callback category-left();
+    callback launched(string);
+    callback app-menu(string, length, length);
+    callback about();
+    callback log-out();
+    callback dismissed();
+
+    title: "stormdesk menu";
+    no-frame: true;
+    background: root.overlay ? transparent : Tokens.surface-1;
+
+    property <length> pad: Tokens.space-2;
+    property <length> row: Tokens.panel-height - Tokens.space-3;
+    property <length> card-w: Tokens.panel-height * 16;
+    property <length> card-h: root.overlay ? min(Tokens.panel-height * 12, root.height - Tokens.panel-height * 2) : Tokens.panel-height * 12;
+    property <length> button-h: Tokens.panel-height - Tokens.space-2;
+    property <length> column-w: Tokens.panel-height * 4;
+    property <length> body-y: Tokens.panel-height + 2 * root.pad;
+    property <length> body-h: root.card-h - root.body-y - root.button-h - 2 * root.pad;
+    preferred-width: root.overlay ? 1280px : root.card-w;
+    preferred-height: root.overlay ? 720px : root.card-h;
+
+    init => {
+        Tokens.dark = root.dark;
+        search.focus();
+    }
+    changed dark => { Tokens.dark = root.dark; }
+
+    function show-app(i: int) {
+        root.app-index = i;
+        if i * root.row < -list.viewport-y {
+            list.viewport-y = -i * root.row;
+        } else if (i + 1) * root.row > list.height - list.viewport-y {
+            list.viewport-y = list.height - (i + 1) * root.row;
+        }
+    }
+
+    // The arrow keys, one step up or down in the pane.
+    function step(by: int) {
+        if root.pane == 0 && root.apps.length > 0 {
+            root.show-app(clamp(root.app-index + by, 0, root.apps.length - 1));
+        } else if root.pane == 1 {
+            root.category-chosen(clamp(root.category + by, 0, root.categories.length - 1));
+        } else if root.pane == 2 && root.favourites.length > 0 {
+            root.favourite-index = clamp(root.favourite-index + by, 0, root.favourites.length - 1);
+        }
+    }
+
+    public function show-top() {
+        root.show-app(0);
+    }
+
+    FocusScope {
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.step(1);
+                return accept;
+            }
+            if event.text == Key.Tab {
+                root.pane = mod(root.pane + 1, 3);
+                return accept;
+            }
+            if event.text == Key.Backtab {
+                root.pane = mod(root.pane + 2, 3);
+                return accept;
+            }
+            if event.text == Key.Return {
+                if root.pane == 2 {
+                    if root.favourite-index < root.favourites.length {
+                        root.launched(root.favourites[root.favourite-index].id);
+                    }
+                } else if root.app-index < root.apps.length {
+                    root.launched(root.apps[root.app-index].id);
+                }
+                return accept;
+            }
+            reject
+        }
+
+        if root.overlay: TouchArea {
+            clicked => { root.dismissed(); }
+        }
+
+        Rectangle {
+            x: !root.overlay ? 0px
+                : root.edge == "left" ? root.anchor-x + root.anchor-w + Tokens.space-1
+                : root.edge == "right" ? root.anchor-x - root.card-w - Tokens.space-1
+                : clamp(root.anchor-x, 0px, max(0px, root.width - root.card-w));
+            y: !root.overlay ? 0px
+                : root.edge == "top" ? root.anchor-y + root.anchor-h + Tokens.space-1
+                : root.edge == "bottom" ? root.anchor-y - root.card-h - Tokens.space-1
+                : clamp(root.anchor-y, 0px, max(0px, root.height - root.card-h));
+            width: root.card-w;
+            height: root.card-h;
+            background: Tokens.surface-1;
+            border-radius: Tokens.radius-2;
+            border-width: 1px;
+            border-color: Tokens.surface-3;
+            drop-shadow-offset-y: Tokens.shadow-offset-3;
+            drop-shadow-blur: Tokens.shadow-blur-3;
+            drop-shadow-color: Tokens.shadow-color-3;
+
+            // A click on the menu's own padding is not a click outside it.
+            TouchArea { }
+
+            Rectangle {
+                x: root.pad;
+                y: root.pad;
+                width: parent.width - 2 * root.pad;
+                height: Tokens.panel-height;
+                border-radius: Tokens.radius-1;
+                border-width: Tokens.space-0;
+                border-color: Tokens.focus-ring;
+                background: Tokens.surface-0;
+                clip: true;
+                if search.text == "": Text {
+                    x: Tokens.space-3;
+                    height: parent.height;
+                    text: "Search apps";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-2;
+                    font-family: Tokens.font-family;
+                    vertical-alignment: center;
+                }
+                search := TextInput {
+                    x: Tokens.space-3;
+                    width: parent.width - 2 * Tokens.space-3;
+                    height: parent.height;
+                    single-line: true;
+                    color: Tokens.text-primary;
+                    selection-background-color: Tokens.accent;
+                    selection-foreground-color: Tokens.accent-text;
+                    font-size: Tokens.font-2;
+                    font-family: Tokens.font-family;
+                    vertical-alignment: center;
+                    accessible-role: text-input;
+                    accessible-label: "Search apps";
+                    edited => {
+                        root.pane = 0;
+                        root.searched(self.text);
+                    }
+                }
+            }
+
+            // Favourites.
+            Flickable {
+                x: root.pad;
+                y: root.body-y;
+                width: root.column-w;
+                height: root.body-h;
+                viewport-width: self.width;
+                viewport-height: max(self.height, root.favourites.length * root.row);
+                for f[i] in root.favourites: MenuRow {
+                    y: i * root.row;
+                    width: root.column-w;
+                    height: root.row;
+                    label: f.label;
+                    selected: root.pane == 2 && i == root.favourite-index;
+                    active: true;
+                    clicked => { root.launched(f.id); }
+                    menu-requested(x, y) => { root.app-menu(f.id, x, y); }
+                }
+            }
+            Rectangle {
+                x: root.pad + root.column-w + (root.pad - self.width) / 2;
+                y: root.body-y;
+                width: 1px;
+                height: root.body-h;
+                background: Tokens.surface-3;
+            }
+
+            // Categories.
+            Flickable {
+                x: 2 * root.pad + root.column-w;
+                y: root.body-y;
+                width: root.column-w;
+                height: root.body-h;
+                viewport-width: self.width;
+                viewport-height: max(self.height, root.categories.length * root.row);
+                for c[i] in root.categories: MenuRow {
+                    y: i * root.row;
+                    width: root.column-w;
+                    height: root.row;
+                    label: c;
+                    selected: root.query == "" && i == root.category;
+                    active: root.pane == 1;
+                    hovered: over.has-hover && i == over.index;
+                    clicked => { root.category-chosen(i); }
+                }
+                over := TouchArea {
+                    property <int> index: floor(self.mouse-y / root.row);
+                    height: root.categories.length * root.row;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.move && self.index >= 0 && self.index < root.categories.length {
+                            root.category-hovered(self.index, self.mouse-x, self.mouse-y, root.column-w + root.pad, self.height);
+                        }
+                    }
+                    clicked => {
+                        if self.index >= 0 && self.index < root.categories.length {
+                            root.category-chosen(self.index);
+                        }
+                    }
+                    changed has-hover => {
+                        if !self.has-hover {
+                            root.category-left();
+                        }
+                    }
+                }
+            }
+
+            // Apps.
+            list := Flickable {
+                x: 3 * root.pad + 2 * root.column-w;
+                y: root.body-y;
+                width: root.card-w - 4 * root.pad - 2 * root.column-w;
+                height: root.body-h;
+                viewport-width: self.width;
+                viewport-height: max(self.height, root.apps.length * root.row);
+                for a[i] in root.apps: MenuRow {
+                    y: i * root.row;
+                    width: list.width;
+                    height: root.row;
+                    label: a.label;
+                    selected: root.pane == 0 && i == root.app-index;
+                    active: true;
+                    clicked => { root.launched(a.id); }
+                    menu-requested(x, y) => { root.app-menu(a.id, x, y); }
+                }
+            }
+            if root.apps.length == 0: Text {
+                x: list.x + Tokens.space-2;
+                y: root.body-y;
+                height: root.row;
+                text: "No apps found";
+                color: Tokens.text-secondary;
+                font-size: Tokens.font-1;
+                font-family: Tokens.font-family;
+                vertical-alignment: center;
+            }
+
+            MenuRow {
+                x: root.pad;
+                y: parent.height - self.height - root.pad;
+                width: root.column-w;
+                height: root.button-h;
+                label: "About stormdesk";
+                clicked => { root.about(); }
+            }
+            if root.can-log-out: MenuRow {
+                x: parent.width - self.width - root.pad;
+                y: parent.height - self.height - root.pad;
+                width: Tokens.panel-height * 2;
+                height: root.button-h;
+                label: "Log out";
+                clicked => { root.log-out(); }
+            }
+        }
+    }
+}

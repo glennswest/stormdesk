@@ -27,18 +27,21 @@ use slint::{
     ComponentHandle, Model as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
 };
 use stormdesk_model::apps::AppIndex;
+use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use stormdesk_proto::ipc::{
     CompositorToShell, ShellToCompositor, ShellWindow, WindowId, WorkspaceId,
 };
+use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
 use tracing::{debug, info, warn};
 
 use crate::ipc::Requests;
 use crate::settings::ShellSettings;
-use crate::ui::{GroupItem, GroupMenu, Panel};
+use crate::menu::MenuView;
+use crate::ui::{GroupItem, Panel};
 
 /// How the panel starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -57,29 +60,42 @@ pub struct Wiring {
     pub requests: Option<Requests>,
     /// The desktop entries app-ids resolve to (WLIST-010).
     pub apps: AppIndex,
+    /// Them again, whenever they change (MENU-009).
+    pub app_changes: Option<Receiver<AppIndex>>,
     /// The window-list file the pins and the order are kept in (WLIST-002, WLIST-008).
     pub file: Option<PathBuf>,
+    /// The file of the menu's favourites and launch counts (MENU-002).
+    pub menu_file: Option<PathBuf>,
 }
 
 /// The window-list file in the configuration directory the environment names.
 pub fn window_list_file() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+    Some(stormdesk_proto::window_list::user_file(&config_home()?))
+}
+
+/// The menu's file in the configuration directory the environment names.
+pub fn menu_file() -> Option<PathBuf> {
+    Some(stormdesk_proto::menu::user_file(&config_home()?))
+}
+
+fn config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(stormdesk_proto::window_list::user_file(&config))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 }
 
 /// A panel and a button's place in it.
 type MenuPlace = (u32, (f32, f32, f32, f32));
 
 /// A menu a panel asks its host to show: which panel, the button's place in it (x, y, width,
-/// height, logical px) and the entries, top to bottom.
+/// height, logical px) and the entries, top to bottom; or the application menu (`apps`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuRequest {
     pub panel: u32,
     pub anchor: (f32, f32, f32, f32),
     pub entries: Vec<String>,
+    pub apps: bool,
 }
 
 /// What a menu entry does.
@@ -89,9 +105,10 @@ enum Choice {
     Launch(String),
     Pin(String),
     Unpin(String),
+    /// MENU-002: make an app a favourite, or no longer.
+    Favourite(String),
+    Unfavourite(String),
     Close(Vec<WindowId>),
-    /// One of stormdesk's own programs, with its arguments.
-    Run(&'static str, &'static [&'static str]),
     /// SESS-004: ask the windows to close and log out, or without waiting for them.
     LogOut {
         force: bool,
@@ -111,13 +128,23 @@ struct Launch {
 /// How long a program waits for its token before it starts without.
 const TOKEN_WAIT: Duration = Duration::from_millis(500);
 
-/// MENU-012: the main menu's entries, each with the program it starts. The application list
-/// arrives with #28.
-const MAIN_MENU: [(&str, &str, &[&str]); 3] = [
-    ("Terminal", "stormdesk-terminal", &[]),
-    ("Settings", "stormdesk-settings", &[]),
-    ("About stormdesk", "stormdesk-shell", &["--about"]),
-];
+/// Whether a desktop entry's `TryExec` is there to run: a path, or a name on the `PATH`.
+fn runnable(program: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    let ok = |p: &std::path::Path| {
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    if program.contains('/') {
+        return ok(program.as_ref());
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| ok(&dir.join(program))))
+}
+
+/// The app-id of the desktop-file ID `id`.
+fn app_id_of(id: &str) -> &str {
+    id.strip_suffix(".desktop").unwrap_or(id)
+}
 
 /// Where stormdesk's own `program` is: beside this one, else on the `PATH`.
 fn own_program(program: &str) -> String {
@@ -133,6 +160,11 @@ fn own_program(program: &str) -> String {
 fn spawn(app: &str, command: &[String], token: Option<&str>) {
     let Some((program, args)) = command.split_first() else {
         return;
+    };
+    let program = &if program.starts_with("stormdesk-") {
+        own_program(program)
+    } else {
+        program.clone()
     };
     let mut child = Command::new(program);
     child
@@ -159,6 +191,10 @@ fn spawn(app: &str, command: &[String], token: Option<&str>) {
 /// The window list every panel of the shell shows.
 pub struct Shared {
     list: RefCell<WindowList>,
+    apps: RefCell<AppIndex>,
+    menu: RefCell<MenuIndex>,
+    /// Desktop-file IDs, in the order they were added.
+    favourites: RefCell<Vec<String>>,
     all_workspaces: Cell<bool>,
     /// The colour scheme the compositor was told.
     dark: Cell<bool>,
@@ -186,7 +222,16 @@ impl std::fmt::Debug for Shared {
 
 impl Shared {
     /// The window list for `opts`, with the pins and order the window-list file holds.
-    pub fn new(opts: PanelOptions, wiring: Wiring) -> Rc<Self> {
+    pub fn new(opts: PanelOptions, mut wiring: Wiring) -> Rc<Self> {
+        let apps = std::mem::take(&mut wiring.apps);
+        let saved = wiring
+            .menu_file
+            .as_deref()
+            .and_then(read_menu_file)
+            .unwrap_or_default();
+        let menu = MenuIndex::default()
+            .with_launches(saved.launches)
+            .refreshed(&apps, runnable);
         let mut list = if opts.demo {
             demo_list()
         } else {
@@ -198,6 +243,9 @@ impl Shared {
         }
         let shared = Rc::new(Self {
             list: RefCell::new(list),
+            apps: RefCell::new(apps),
+            menu: RefCell::new(menu),
+            favourites: RefCell::new(saved.favourites),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
             dark: Cell::new(false),
             items: Rc::new(VecModel::default()),
@@ -216,6 +264,121 @@ impl Shared {
     /// The buttons, as the panels show them.
     pub fn items(&self) -> Vec<GroupItem> {
         self.items.iter().collect()
+    }
+
+    /// Take the desktop entries if they changed (MENU-009).
+    pub fn poll_apps(&self) {
+        let newest = self
+            .wiring
+            .app_changes
+            .as_ref()
+            .and_then(|rx| rx.try_iter().last());
+        if let Some(apps) = newest {
+            let menu = self.menu.borrow().refreshed(&apps, runnable);
+            *self.menu.borrow_mut() = menu;
+            *self.apps.borrow_mut() = apps;
+            self.refresh();
+        }
+    }
+
+    /// The menu's categories that have apps.
+    pub(crate) fn menu_categories(&self) -> Vec<Category> {
+        self.menu.borrow().categories()
+    }
+
+    /// The apps of `category`, or all, as ID and name.
+    pub(crate) fn menu_apps(&self, category: Option<Category>) -> Vec<(String, String)> {
+        let menu = self.menu.borrow();
+        let apps = category.map_or_else(|| menu.all(), |c| menu.in_category(c));
+        apps.iter()
+            .map(|e| (e.id.clone(), e.name.clone()))
+            .collect()
+    }
+
+    /// MENU-005: the apps `text` finds, best first.
+    pub(crate) fn menu_search(&self, text: &str) -> Vec<(String, String)> {
+        let menu = self.menu.borrow();
+        let found = menu.search(text);
+        found
+            .iter()
+            .map(|e| (e.id.clone(), e.name.clone()))
+            .collect()
+    }
+
+    /// The favourites that are installed.
+    pub(crate) fn menu_favourites(&self) -> Vec<(String, String)> {
+        let menu = self.menu.borrow();
+        self.favourites
+            .borrow()
+            .iter()
+            .filter_map(|id| menu.get(id))
+            .map(|e| (e.id.clone(), e.name.clone()))
+            .collect()
+    }
+
+    /// Start the app `id` from the menu, and count it (MENU-005).
+    pub(crate) fn menu_launch(self: &Rc<Self>, id: &str) {
+        self.menu.borrow_mut().record_launch(id);
+        self.save_menu();
+        self.launch(app_id_of(id));
+    }
+
+    /// The menu of the app `id` in the application menu: favourite or not, on the panel or not.
+    pub(crate) fn menu_app_menu(&self, panel: u32, id: &str, anchor: (f32, f32, f32, f32)) {
+        let app = app_id_of(id).to_owned();
+        let favourite = if self.favourites.borrow().iter().any(|f| f == id) {
+            ("Remove from favourites", Choice::Unfavourite(id.into()))
+        } else {
+            ("Add to favourites", Choice::Favourite(id.into()))
+        };
+        let pin = if self.list.borrow().pinned().contains(&app) {
+            ("Unpin from panel", Choice::Unpin(app))
+        } else {
+            ("Pin to panel", Choice::Pin(app))
+        };
+        let (entries, choices) = [favourite, pin]
+            .into_iter()
+            .map(|(label, choice)| (label.to_owned(), choice))
+            .unzip();
+        self.open_menu(panel, anchor, entries, choices);
+    }
+
+    /// MENU-012: show the About window.
+    pub(crate) fn about(self: &Rc<Self>) {
+        let command = ["stormdesk-shell", "--about"].map(str::to_owned).to_vec();
+        self.start("stormdesk-shell", command);
+    }
+
+    /// SESS-004: only the compositor can end the session.
+    pub(crate) fn can_log_out(&self) -> bool {
+        self.wiring.requests.is_some()
+    }
+
+    pub(crate) fn log_out(&self) {
+        self.send(ShellToCompositor::LogOut { force: false });
+    }
+
+    /// Keep the favourites and the launch counts (MENU-002).
+    fn save_menu(&self) {
+        let Some(path) = &self.wiring.menu_file else {
+            return;
+        };
+        let file = MenuFile {
+            favourites: self.favourites.borrow().clone(),
+            launches: self
+                .menu
+                .borrow()
+                .launches()
+                .map(|(id, n)| (id.to_owned(), n))
+                .collect(),
+        };
+        let written = file
+            .to_text()
+            .map_err(std::io::Error::other)
+            .and_then(|text| write_file(path, &text));
+        if let Err(e) = written {
+            warn!(%e, path = %path.display(), "saving the menu's favourites");
+        }
     }
 
     /// Tell the compositor the colour scheme (COMP-024), which it takes to be light at first.
@@ -269,7 +432,7 @@ impl Shared {
     fn refresh(&self) {
         self.items.set_vec(to_items(
             &self.list.borrow(),
-            &self.wiring.apps,
+            &self.apps.borrow(),
             self.all_workspaces.get(),
         ));
     }
@@ -309,7 +472,7 @@ impl Shared {
 
     /// The command that starts `app_id`, from its desktop entry.
     fn command(&self, app_id: &str) -> Option<Vec<String>> {
-        self.wiring.apps.resolve(app_id, "").command
+        self.apps.borrow().resolve(app_id, "").command
     }
 
     /// WLIST-004: start a new instance of `app_id`.
@@ -372,19 +535,16 @@ impl Shared {
         self.open_menu(panel, anchor, entries, choices);
     }
 
-    /// MENU-012: the menu of the panel's menu button.
+    /// MENU-001: the application menu, of the panel's menu button.
     pub fn main_menu(&self, panel: u32, anchor: (f32, f32, f32, f32)) {
         self.menu_place.set(Some((panel, anchor)));
-        let (mut entries, mut choices): (Vec<String>, Vec<Choice>) = MAIN_MENU
-            .iter()
-            .map(|(label, program, args)| ((*label).to_owned(), Choice::Run(program, args)))
-            .unzip();
-        // SESS-004: only the compositor can end the session.
-        if self.wiring.requests.is_some() {
-            entries.push("Log out".into());
-            choices.push(Choice::LogOut { force: false });
-        }
-        self.open_menu(panel, anchor, entries, choices);
+        self.dismiss();
+        *self.pending_menu.borrow_mut() = Some(MenuRequest {
+            panel,
+            anchor,
+            entries: Vec::new(),
+            apps: true,
+        });
     }
 
     /// Keep the pins and the order (WLIST-002, WLIST-008).
@@ -397,7 +557,11 @@ impl Shared {
             pinned: list.pinned().to_vec(),
             order: list.order(),
         };
-        if let Err(e) = write_file(path, &file) {
+        let written = file
+            .to_text()
+            .map_err(std::io::Error::other)
+            .and_then(|text| write_file(path, &text));
+        if let Err(e) = written {
             warn!(%e, path = %path.display(), "saving the window list");
         }
     }
@@ -484,7 +648,7 @@ impl Shared {
 
     fn title_or_name(&self, app_id: &str, title: String) -> String {
         if title.is_empty() {
-            self.wiring.apps.resolve(app_id, "").name
+            self.apps.borrow().resolve(app_id, "").name
         } else {
             title
         }
@@ -504,6 +668,7 @@ impl Shared {
             panel,
             anchor,
             entries,
+            apps: false,
         });
     }
 
@@ -534,13 +699,15 @@ impl Shared {
                 self.refresh();
                 self.save();
             }
-            Some(Choice::Close(ids)) => self.close(&ids),
-            Some(Choice::Run(program, args)) => {
-                let command = std::iter::once(own_program(program))
-                    .chain(args.iter().map(|a| (*a).to_owned()))
-                    .collect();
-                self.start(program, command);
+            Some(Choice::Favourite(id)) => {
+                self.favourites.borrow_mut().push(id);
+                self.save_menu();
             }
+            Some(Choice::Unfavourite(id)) => {
+                self.favourites.borrow_mut().retain(|f| *f != id);
+                self.save_menu();
+            }
+            Some(Choice::Close(ids)) => self.close(&ids),
             Some(Choice::LogOut { force }) => {
                 self.send(ShellToCompositor::LogOut { force });
             }
@@ -585,9 +752,19 @@ fn read_file(path: &std::path::Path) -> Option<WindowListFile> {
     }
 }
 
+fn read_menu_file(path: &std::path::Path) -> Option<MenuFile> {
+    let text = std::fs::read_to_string(path).ok()?;
+    match MenuFile::parse(&text) {
+        Ok(f) => Some(f),
+        Err(e) => {
+            warn!(%e, path = %path.display(), "ignoring the menu's file");
+            None
+        }
+    }
+}
+
 /// Write the file whole: a new file renamed over the old one.
-fn write_file(path: &std::path::Path, file: &WindowListFile) -> std::io::Result<()> {
-    let text = file.to_text().map_err(std::io::Error::other)?;
+fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -605,7 +782,7 @@ pub struct PanelHandle {
     _clock: Timer,
     timers: Vec<Timer>,
     /// The menu shown as a window of its own (the regular-window path).
-    menu_window: Rc<RefCell<Option<GroupMenu>>>,
+    menu_window: Rc<RefCell<Option<MenuView>>>,
 }
 
 impl std::fmt::Debug for PanelHandle {
@@ -688,6 +865,7 @@ impl PanelHandle {
             while let Ok(m) = rx.try_recv() {
                 shared.apply(m);
             }
+            shared.poll_apps();
             if let Some(req) = shared.take_menu()
                 && let Err(e) = show_menu_window(&shared, &menu_window, &req, dark)
             {
@@ -702,31 +880,19 @@ impl PanelHandle {
 /// The regular-window path's menu: a window that is the menu, closed by a choice or Esc.
 fn show_menu_window(
     shared: &Rc<Shared>,
-    slot: &Rc<RefCell<Option<GroupMenu>>>,
+    slot: &Rc<RefCell<Option<MenuView>>>,
     req: &MenuRequest,
     dark: bool,
 ) -> Result<(), PlatformError> {
     if let Some(old) = slot.borrow_mut().take() {
         let _ = old.hide();
     }
-    let menu = GroupMenu::new()?;
-    menu.set_dark(dark);
-    menu.set_overlay(false);
-    menu.set_entries(entries_model(&req.entries));
-    let (s, w) = (shared.clone(), slot.clone());
-    menu.on_chosen(move |i| {
+    let w = slot.clone();
+    let menu = MenuView::new(shared, req, dark, None, move || {
         if let Some(m) = w.borrow_mut().take() {
             let _ = m.hide();
         }
-        s.choose(usize::try_from(i).unwrap_or(usize::MAX));
-    });
-    let (s, w) = (shared.clone(), slot.clone());
-    menu.on_dismissed(move || {
-        if let Some(m) = w.borrow_mut().take() {
-            let _ = m.hide();
-        }
-        s.dismiss();
-    });
+    })?;
     menu.show()?;
     *slot.borrow_mut() = Some(menu);
     Ok(())
@@ -877,7 +1043,7 @@ mod tests {
     use super::*;
 
     fn apps(shared: &Shared, all_workspaces: bool) -> Vec<String> {
-        to_items(&shared.list.borrow(), &shared.wiring.apps, all_workspaces)
+        to_items(&shared.list.borrow(), &shared.apps.borrow(), all_workspaces)
             .iter()
             .map(|g| g.app_id.to_string())
             .collect()
@@ -893,17 +1059,33 @@ mod tests {
         )
     }
 
-    /// MENU-012: the menu button's menu reaches the About window, with Slint's attribution.
+    /// MENU-001: the menu button asks for the application menu. MENU-009: apps that come later are in
+    /// it, and favourites that are not installed are left out.
     #[test]
-    fn the_main_menu_has_about() {
-        let shared = demo();
-        shared.main_menu(1, (4.0, 4.0, 80.0, 32.0));
-        let req = shared.take_menu().unwrap();
-        assert_eq!(req.entries, ["Terminal", "Settings", "About stormdesk"]);
-        assert_eq!(
-            shared.choices.borrow()[2],
-            Choice::Run("stormdesk-shell", &["--about"])
+    fn menu_009_the_menu_follows_the_apps() {
+        let (tx, app_changes) = std::sync::mpsc::channel();
+        let shared = Shared::new(
+            PanelOptions::default(),
+            Wiring {
+                app_changes: Some(app_changes),
+                ..Wiring::default()
+            },
         );
+        shared.main_menu(1, (4.0, 4.0, 80.0, 32.0));
+        assert!(shared.take_menu().unwrap().apps);
+        assert!(shared.menu_favourites().is_empty() && shared.menu_categories().is_empty());
+
+        let mut index = AppIndex::new();
+        let entry = "[Desktop Entry]\nType=Application\nName=Terminal\nCategories=System;\n";
+        index.insert("stormdesk-terminal.desktop", entry, None);
+        tx.send(index).unwrap();
+        shared.poll_apps();
+        let terminal = [("stormdesk-terminal.desktop".to_owned(), "Terminal".to_owned())];
+        assert_eq!(shared.menu_favourites(), terminal);
+        assert_eq!(shared.menu_categories(), [Category::System]);
+        assert_eq!(shared.menu_apps(Some(Category::System)), terminal);
+        assert_eq!(shared.menu_search("term"), terminal);
+        assert!(!shared.can_log_out(), "without a compositor");
     }
 
     /// window-list.all-workspaces (#56): the window on another workspace shows only with it on.

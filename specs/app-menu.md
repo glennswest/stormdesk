@@ -14,7 +14,7 @@ quick actions.
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | MENU-001 | MUST | M2 | Opens from the panel button or Super, anchored to the button; closes on Esc, outside click, or launch. |
-| MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list, app list, session buttons (lock, log out, shut down). |
+| MENU-002 | MUST | M2 | Layout: search field (focused on open), favourites column, category list (headed by all apps), app list, and a row of buttons: About stormdesk (MENU-012) and the session's (log out; lock and shut down once the session can do them). Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
 | MENU-003 | MUST | M2 | Categories derived from desktop-entry `Categories` mapped to: Accessories, Development, Education, Games, Graphics, Internet, Office, Multimedia, Science, Settings, System, Other. |
 | MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list: into the triangle from where it was to the list's near edge). |
 | MENU-005 | MUST | M2 | Search matches Name, GenericName, Keywords, Exec basename; fuzzy, case- and accent-insensitive; ranked: prefix > word-prefix > substring > fuzzy, ties by launch frequency. |
@@ -24,7 +24,7 @@ quick actions.
 | MENU-009 | MUST | M2 | Menu index updates within 2 s of desktop entries being added/removed (inotify). |
 | MENU-010 | SHOULD | M4 | Search providers from extensions (calculator, files, settings pages) appear as sections below apps. |
 | MENU-011 | MUST | M2 | Honours `NoDisplay`, `Hidden`, `OnlyShowIn`/`NotShowIn` with desktop name `stormdesk`, `TryExec`. |
-| MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. Until the full menu (#28), the button opens a list: Terminal, Settings, About stormdesk, Log out (#84). |
+| MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. |
 
 Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.
 
@@ -32,3 +32,7 @@ Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.
 **MENU-005-a** — Given entries "Text Editor" (Keywords: notepad) and "Terminal", when the user types
 "te", then "Terminal" and "Text Editor" both match with prefix rank; typing "note" returns "Text Editor".
 **MENU-011-a** — Given an entry with `NoDisplay=true`, then it never appears in categories or search.
+**MENU-001-a** — Given the panel and an installed app "App A", when the user clicks the menu button and
+types "app" and Enter, then the menu closes and App A starts; opened again, Esc closes it.
+**MENU-002-a** — Given the open menu, when the user right-clicks an app and chooses Add to favourites,
+then it is a favourite the next time too.

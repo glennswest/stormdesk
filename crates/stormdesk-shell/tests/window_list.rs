@@ -20,6 +20,7 @@ use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{
     CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame,
 };
+use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
 use stormdesk_shell::ipc::Requests;
 use stormdesk_shell::layer::{self, CompositorSender, MENU_NAMESPACE};
@@ -28,6 +29,7 @@ use wayland_client::Connection;
 
 const LIMIT: Duration = Duration::from_secs(20);
 const BTN_MIDDLE: u32 = 0x112;
+const KEY_A: u32 = 30;
 
 /// The panel on a 1920×1080 output: 40 px at the bottom, so its buttons are at y 1044–1076.
 /// The menu button takes 4–84; window-list button `i` starts at 88 + 124 i and is 120 wide.
@@ -72,6 +74,7 @@ impl Shell {
             None,
         );
         let file = dir.join("window-list.toml");
+        let menu_file = dir.join("menu.toml");
         let (feed, from_compositor) = layer::compositor_channel();
         let thread = {
             let stop = stop.clone();
@@ -81,6 +84,8 @@ impl Shell {
                     requests: Some(Requests::from_stream(shell_end)),
                     apps,
                     file: Some(file),
+                    menu_file: Some(menu_file),
+                    ..Wiring::default()
                 };
                 layer::run_wired(
                     conn,
@@ -378,6 +383,82 @@ fn sess_004_c_esc_stays_logged_in() {
     shell.key(KEY_ESC);
     assert_eq!(shell.request(), ShellToCompositor::CancelLogOut);
     shell.until("the list closes", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The menu button, and the first app in the menu it opens: the menu is 640 × 480 above the panel,
+/// its third column holds the apps.
+const MENU_BUTTON: (f64, f64) = (44.0, BUTTON_Y);
+const FIRST_APP: (f64, f64) = (400.0, 630.0);
+
+fn saved_menu(dir: &Path) -> MenuFile {
+    std::fs::read_to_string(dir.join("menu.toml"))
+        .ok()
+        .and_then(|t| MenuFile::parse(&t).ok())
+        .unwrap_or_default()
+}
+
+/// MENU-001-a, MENU-007: type to search, Enter starts the first result, Esc closes.
+#[test]
+fn menu_001_a_type_and_enter_starts_an_app() {
+    let dir = scratch("menu-search");
+    let mut shell = with_two_apps(&dir);
+    let open = |shell: &mut Shell| {
+        shell.button(MENU_BUTTON, BTN_LEFT);
+        shell.until("the menu", |s| {
+            s.has_layer(MENU_NAMESPACE)
+                && s.comp.state().keyboard_layer().as_deref() == Some(MENU_NAMESPACE)
+        });
+        shell.settle();
+    };
+    open(&mut shell);
+    for code in [KEY_A, KEY_P, KEY_P] {
+        shell.key(code);
+    }
+    shell.key(KEY_ENTER);
+    assert_eq!(shell.request(), ShellToCompositor::RequestLaunchToken);
+    shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+    let launched = dir.join("launched");
+    shell.until("the app starts", |_| launched.exists());
+    let id = "org.example.A.desktop";
+    assert_eq!(saved_menu(&dir).launches.get(id), Some(&1));
+
+    // A search with no result starts nothing.
+    open(&mut shell);
+    shell.key(KEY_P);
+    shell.key(KEY_P);
+    shell.key(KEY_P);
+    shell.key(KEY_ENTER);
+    shell.no_request();
+    shell.key(KEY_ESC);
+    shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// MENU-002-a: a right click on an app offers to make it a favourite, which is kept.
+#[test]
+fn menu_002_a_favourites_are_kept() {
+    let dir = scratch("menu-favourites");
+    let mut shell = with_two_apps(&dir);
+    let id = "org.example.A.desktop".to_owned();
+    for favourite in [true, false] {
+        shell.button(MENU_BUTTON, BTN_LEFT);
+        shell.until("the menu", |s| s.has_layer(MENU_NAMESPACE));
+        shell.settle();
+        shell.button(FIRST_APP, BTN_RIGHT);
+        shell.until("the app's menu", |s| s.has_layer(MENU_NAMESPACE));
+        shell.settle();
+        shell.key(KEY_DOWN);
+        shell.key(KEY_ENTER);
+        shell.until("the favourites are saved", |_| {
+            saved_menu(&dir).favourites.contains(&id) == favourite && dir.join("menu.toml").exists()
+        });
+        shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+    }
     shell.no_request();
     shell.finish();
     std::fs::remove_dir_all(&dir).unwrap();

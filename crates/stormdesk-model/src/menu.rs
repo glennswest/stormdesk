@@ -168,6 +168,17 @@ impl MenuIndex {
         }
     }
 
+    /// With `launches` counted before.
+    pub fn with_launches(mut self, launches: impl IntoIterator<Item = (String, u32)>) -> Self {
+        self.launches = launches.into_iter().collect();
+        self
+    }
+
+    /// How often each entry was started.
+    pub fn launches(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.launches.iter().map(|(id, n)| (id.as_str(), *n))
+    }
+
     /// The categories that have entries, in the menu's order.
     pub fn categories(&self) -> Vec<Category> {
         let filled = |c: &Category| self.items.iter().any(|i| i.category == *c);
