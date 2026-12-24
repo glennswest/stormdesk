@@ -654,6 +654,9 @@ impl Drm {
         let state = self.comp.state();
         // BOOT-010.
         if self.keep.is_some_and(|end| now < end) && state.windows().is_empty() {
+            for head in self.cards.iter_mut().flat_map(|c| &mut c.heads) {
+                head.next = now + head.frame();
+            }
             return;
         }
         self.keep = None;
