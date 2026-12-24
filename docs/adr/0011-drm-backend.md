@@ -1,6 +1,11 @@
 # ADR-0011: The DRM/KMS backend draws with OpenGL ES, one renderer per display device
 
-Status: Accepted
+Status: Accepted, temporary: the C libraries here are for the first bring-up on Linux only
+
+stormdesk is to be all Rust and to run on StormKernel. #83 replaces libseat, udev's library,
+libinput, libxkbcommon, GBM and OpenGL ES with Rust: input from the kernel's event devices, virtual
+terminals without a seat library, and software drawing into dumb buffers. Until that is proven by
+the same `cargo xtask drm-test`, the C path stays; afterwards it is behind a feature, off by default.
 
 ## Context
 ADR-0003 names DRM/KMS with GBM, libinput and libseat for bare metal. The headless and nested
