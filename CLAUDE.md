@@ -123,12 +123,11 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-23): the application menu (#26, #27, #28), also by Super. Icons in the menu and on the
   panel (THEME-005, #81) are done; so is the light and dark switch (SET-008,
   THEME-009). The Panel page (SET-009) and wider panel buttons (WLIST-011)
-  are done. Fades (#34, COMP-013) are written, to be built; workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down, `Terminal=true` entries in our terminal.
+  are done. So are the fades (#34, COMP-013); workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down, `Terminal=true` entries in our terminal.
 - Waiting for forge1, which is off for the night of 2026-12-23: #80. The scripts are done; when forge
   is back: `packaging/publish.sh tmp/stormdesk-rpms.tar TOKEN_FILE CA_FILE` (or build again if the
   checkout is gone), check what the channel serves, then the StormCOS Lite session runs
   `packaging/prove_install.py` on its Linux live ISO.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
-  one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, now
-  that #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
+  one colour scheme, the menu, shadows and fades are done); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
