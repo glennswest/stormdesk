@@ -21,7 +21,7 @@ files away.
   takes the same monitor, CRTC and mode by the same code, and shows nothing until its first window is there.
 
 ## Consequences
-- The initramfs grows by about 25 MiB before it is packed.
+- The initramfs grows by the program (10 MiB before it is packed), the C library and one font.
 - The program has a Slint UI but no menu and no input, so no way to its own About view. It shows a part of the
   greeter, which follows it on the same display and has one (ADR-0002).
 - A framebuffer with another order of colours than blue, green, red shows wrong colours until a driver comes.
