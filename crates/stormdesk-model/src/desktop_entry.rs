@@ -15,6 +15,8 @@ pub struct DesktopEntry {
     pub exec: Option<String>,
     pub icon: Option<String>,
     pub try_exec: Option<String>,
+    /// `Terminal`: the program needs one to run in.
+    pub terminal: bool,
     pub startup_wm_class: Option<String>,
     pub no_display: bool,
     pub hidden: bool,
@@ -22,6 +24,9 @@ pub struct DesktopEntry {
     pub not_show_in: Vec<String>,
     pub actions: Vec<String>,
 }
+
+/// Before the command of a program that needs a terminal.
+const TERMINAL: [&str; 2] = ["stormdesk-terminal", "-e"];
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ParseError {
@@ -94,6 +99,7 @@ impl DesktopEntry {
             exec: kv.get("Exec").map(|v| (*v).to_string()),
             icon: kv.get("Icon").map(|v| (*v).to_string()),
             try_exec: kv.get("TryExec").map(|v| (*v).to_string()),
+            terminal: flag("Terminal"),
             startup_wm_class: kv.get("StartupWMClass").map(|v| (*v).to_string()),
             no_display: flag("NoDisplay"),
             hidden: flag("Hidden"),
@@ -119,15 +125,26 @@ impl DesktopEntry {
 
     /// Basename of the program `Exec` runs.
     pub fn exec_basename(&self) -> Option<String> {
-        let program = self.command()?.into_iter().next()?;
+        let program = self.arguments()?.into_iter().next()?;
         Some(program.rsplit('/').next().unwrap_or(&program).to_string())
     }
 
     /// The command line `Exec` gives, to start the application with no files (WLIST-004): split
     /// into arguments as the specification's quoting rules say, with the field codes for files
     /// and URLs dropped, `%i` as `--icon <Icon>`, `%c` as the name and `%%` as `%`. `None` when
-    /// there is no `Exec` or it does not parse (an unclosed quote).
+    /// there is no `Exec` or it does not parse (an unclosed quote). A program that needs a
+    /// terminal gets ours (MENU-013).
     pub fn command(&self) -> Option<Vec<String>> {
+        let program = self.arguments()?;
+        if !self.terminal {
+            return Some(program);
+        }
+        let terminal = TERMINAL.map(str::to_owned);
+        Some(terminal.into_iter().chain(program).collect())
+    }
+
+    /// What `Exec` says, without a terminal.
+    fn arguments(&self) -> Option<Vec<String>> {
         let args = split_exec(&unescape(self.exec.as_deref()?))?;
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
@@ -280,6 +297,22 @@ Name=New Window
         assert_eq!(e.keywords, vec!["notepad", "text"]);
         assert_eq!(e.categories, vec!["Utility", "TextEditor"]);
         assert_eq!(e.exec_basename().as_deref(), Some("editor"));
+    }
+
+    /// MENU-013-a.
+    #[test]
+    fn menu_013_a_a_program_in_a_terminal() {
+        let text = "[Desktop Entry]\nType=Application\nName=Monitor\nExec=/usr/bin/monitor --all %f\n";
+        let command = |extra: &str| {
+            let e = DesktopEntry::parse("m.desktop", &format!("{text}{extra}"), None).unwrap();
+            assert_eq!(e.exec_basename().as_deref(), Some("monitor"));
+            e.command().unwrap()
+        };
+        assert_eq!(command("Terminal=false\n"), ["/usr/bin/monitor", "--all"]);
+        assert_eq!(
+            command("Terminal=true\n"),
+            ["stormdesk-terminal", "-e", "/usr/bin/monitor", "--all"]
+        );
     }
 
     #[test]

@@ -21,6 +21,11 @@ for p in compositor shell settings settingsd notifyd session greeter login termi
 done
 install -D -m 644 data/wayland-sessions/stormdesk.desktop "$stage/usr/share/wayland-sessions/stormdesk.desktop"
 for u in data/systemd/user/*; do install -D -m 644 "$u" "$stage/usr/lib/systemd/user/${u##*/}"; done
+system=$stage/usr/lib/systemd/system
+install -D -m 644 data/systemd/system/stormdesk-login.service "$system/stormdesk-login.service"
+# Images are put together from packages alone, so the package itself says that it is started.
+mkdir -p "$system/graphical.target.wants"
+ln -s ../stormdesk-login.service "$system/graphical.target.wants/stormdesk-login.service"
 install -D -m 644 data/applications/stormdesk-terminal.desktop "$stage/usr/share/applications/stormdesk-terminal.desktop"
 install -D -m 644 data/applications/stormdesk-settings.desktop "$stage/usr/share/applications/stormdesk-settings.desktop"
 install -D -m 644 data/portal/stormdesk.portal "$stage/usr/share/xdg-desktop-portal/portals/stormdesk.portal"

@@ -36,6 +36,8 @@
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
 - **fix:** the greeter starts where init runs `stormdesk-login` as a service: the daemon no longer takes the
   terminal for itself (LOGIN-009, #81).
+- **feat:** the greeter's package starts `stormdesk-login --tabs` with `graphical.target` (#81, BOOT-008), and
+  apps with `Terminal=true` start in our terminal (MENU-013). `docs/image.md` has the desktop image's recipe.
 - **feat:** `stormdesk-login --tabs`: a graphical boot screen with init's stages, the log, and four logins on
   virtual terminals 1 to 6 (#82, BOOT, ADR-0014). A user is logged in on one of them at a time (LOGIN-012).
   Protocol version 6.

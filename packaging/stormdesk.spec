@@ -59,6 +59,8 @@ cp -a %{STAGE}/. %{buildroot}/
 %files greeter
 %attr(0755,root,root) /usr/bin/stormdesk-login
 %attr(0755,root,root) /usr/bin/stormdesk-greeter
+/usr/lib/systemd/system/stormdesk-login.service
+/usr/lib/systemd/system/graphical.target.wants/stormdesk-login.service
 
 %files terminal
 %attr(0755,root,root) /usr/bin/stormdesk-terminal

@@ -40,7 +40,8 @@ CHECKS = (
     ("listed", "yum list >/tmp/list && for p in " + PACKAGES + "; do grep \"^$p-0\" /tmp/list || exit 1; done"),
     ("session", "stormdesk-session --help"),
     ("libraries", "for p in /usr/bin/stormdesk-*; do ! /usr/lib64/ld-linux-x86-64.so.2 --list $p | grep 'not found' || exit 1; done"),
-    ("files", "test -f /usr/share/wayland-sessions/stormdesk.desktop && test -x /usr/bin/stormdesk-login"),
+    ("files", "test -f /usr/share/wayland-sessions/stormdesk.desktop && test -x /usr/bin/stormdesk-login"
+              " && test -f /usr/lib/systemd/system/graphical.target.wants/stormdesk-login.service"),
 )
 
 

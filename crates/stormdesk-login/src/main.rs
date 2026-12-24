@@ -73,6 +73,10 @@ fn main() -> Result<()> {
     let log = Arc::new(Log::default());
     log::follow(&log).context("following the log")?;
     let login = Login::new(files.clone(), Some(Boot::new(stages::FILE.into(), log)));
+    // BOOT-008: a terminal that is open is in use, so nobody starts a login of their own on it.
+    let _held: Vec<std::fs::File> = (BOOT_TAB..=LAST_TAB)
+        .filter_map(|tab| run::hold(Terminal(tab)).ok())
+        .collect();
     // BOOT-001: each tab on its own; none of them ends.
     std::thread::scope(|scope| {
         for tab in BOOT_TAB..=LAST_TAB {

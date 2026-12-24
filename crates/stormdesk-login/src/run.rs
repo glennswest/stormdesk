@@ -35,6 +35,15 @@ impl Terminal {
     }
 }
 
+/// Open `terminal`, which is in use as long as the file is.
+pub fn hold(terminal: Terminal) -> io::Result<File> {
+    File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(OFlag::O_NOCTTY.bits())
+        .open(terminal.path())
+}
+
 /// The virtual terminal on the display now.
 pub fn shown() -> Option<u8> {
     let active = fs::read_to_string("/sys/class/tty/tty0/active").ok()?;
@@ -113,11 +122,7 @@ pub fn start(
     chown(&path, Some(Uid::from_raw(account.uid)), None)?;
     // Not this process's own terminal: a daemon that init started leads a session without one, so
     // opening it would make it so, and the program could not have it.
-    let tty = File::options()
-        .read(true)
-        .write(true)
-        .custom_flags(OFlag::O_NOCTTY.bits())
-        .open(&path)?;
+    let tty = hold(terminal)?;
     Command::new(std::env::current_exe()?)
         .arg(BECOME)
         .args(arguments(account, groups, program))

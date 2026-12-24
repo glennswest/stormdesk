@@ -23,6 +23,7 @@ the log one key away.
 | BOOT-005 | MUST | M1 | The first login starts when no stage but *Desktop* is waiting or working, when its tab is shown, or after 60 s, whichever is first. The log and the other logins start when they are first shown. |
 | BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. |
 | BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
+| BOOT-008 | MUST | M1 | The greeter's package has a unit for init that starts `stormdesk-login --tabs` with `graphical.target`, in the stage *Desktop*, so that a machine with the package boots to the boot screen and the login. No other login is started on the terminals of the tabs. |
 
 ## Acceptance tests
 **BOOT-001-a** — Given a machine that starts `stormdesk-login --tabs`, when a stage fails, then the boot

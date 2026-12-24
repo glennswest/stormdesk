@@ -123,7 +123,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-23): the application menu (#26, #27, #28), also by Super. Icons in the menu and on the
   panel (THEME-005, #81) are done; so is the light and dark switch (SET-008,
   THEME-009). The Panel page (SET-009) and wider panel buttons (WLIST-011)
-  are done. So are the fades (#34, COMP-013); workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down, `Terminal=true` entries in our terminal.
+  are done. So are the fades (#34, COMP-013); workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down.
 - Done (2026-12-24): `drm-test` goes from the greeter into a session and back as #81's proof does
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
   The `desktop` image needs `dbus-daemon` for its settings.
@@ -135,6 +135,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   start the greeter or lack `dbus-daemon`) (or build again if the
   checkout is gone), check what the channel serves, then the StormCOS Lite session runs
   `packaging/prove_install.py` on its Linux live ISO.
+- Written (2026-12-24): the unit in the greeter's package (BOOT-008), `Terminal=true` (MENU-013), the image's
+  recipe (`docs/image.md`). RPMs of c6469d6 have none of them: publish the next release build instead.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
   one colour scheme, the menu, shadows and fades are done); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.

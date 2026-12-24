@@ -1,0 +1,16 @@
+[Unit]
+Description=stormdesk boot screen and login
+# Early, so that the boot shows; what comes after is on the boot screen.
+DefaultDependencies=no
+After=local-fs.target getty@tty1.service
+Conflicts=shutdown.target getty@tty1.service
+Before=shutdown.target
+X-BootStage=Desktop
+
+[Service]
+ExecStart=/usr/bin/stormdesk-login --tabs
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical.target

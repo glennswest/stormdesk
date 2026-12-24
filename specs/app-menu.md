@@ -25,12 +25,15 @@ quick actions.
 | MENU-010 | SHOULD | M4 | Search providers from extensions (calculator, files, settings pages) appear as sections below apps. |
 | MENU-011 | MUST | M2 | Honours `NoDisplay`, `Hidden`, `OnlyShowIn`/`NotShowIn` with desktop name `stormdesk`, `TryExec`. |
 | MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. |
+| MENU-013 | MUST | M1 | An app whose entry has `Terminal=true` starts in stormdesk's terminal, from the menu and from the panel. |
 
 Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.
 
 ## Acceptance tests
 **MENU-005-a** — Given entries "Text Editor" (Keywords: notepad) and "Terminal", when the user types
 "te", then "Terminal" and "Text Editor" both match with prefix rank; typing "note" returns "Text Editor".
+**MENU-013-a** — Given an entry with `Terminal=true`, then its command is `stormdesk-terminal -e` and what
+`Exec` says, and the program it is found by is still its own.
 **MENU-011-a** — Given an entry with `NoDisplay=true`, then it never appears in categories or search.
 **MENU-001-a** — Given the panel and an installed app "App A", when the user clicks the menu button and
 types "app" and Enter, then the menu closes and App A starts; opened again, Esc closes it.
