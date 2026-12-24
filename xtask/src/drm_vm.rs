@@ -21,6 +21,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use stormdesk_theme::{Background, DARK, LIGHT, Rgb, Variant};
 
+mod login;
+
 /// Which build of the compositor is tested (ADR-0012).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Libraries {
@@ -72,7 +74,7 @@ exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 12] = [
+const ETC: [(&str, &str); 14] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
@@ -135,6 +137,27 @@ ExecStart=/bin/bash @DIR@/desktop.sh
 StandardOutput=journal+console
 StandardError=journal+console
 ExecStart=/bin/bash @DIR@/commands.sh
+",
+    ),
+    // The other way in: `stormdesk-login` (LOGIN-009-a).
+    (
+        "systemd/system/drm-test-login.target",
+        "[Unit]
+Requires=basic.target
+Wants=drm-test-devices.service drm-test-login.service drm-test-commands.service
+After=basic.target
+AllowIsolate=yes
+",
+    ),
+    (
+        "systemd/system/drm-test-login.service",
+        "[Unit]
+Requires=drm-test-devices.service
+After=drm-test-devices.service
+[Service]
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/bin/bash @DIR@/login.sh
 ",
     ),
     // The session's units, with this build's programs (see `run`).
@@ -206,6 +229,8 @@ while read -r command; do
     end)
         # The session, by the 15 characters the kernel keeps of its name.
         pkill -TERM -x stormdesk-sessi ;;
+    read-out) echo \"written by $(stat -c %u /home/ann/out): $(cat /home/ann/out)\" ;;
+    runtime) [ -e /run/user/2000 ] || echo \"runtime directory: gone\" ;;
     see-tty2)
         until [ \"$(cat /sys/class/tty/tty0/active)\" = tty2 ]; do sleep 0.1; done
         echo \"guest: tty2 is shown\" ;;
@@ -262,20 +287,48 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     };
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
+    std::fs::write(dir.join("login.sh"), fill(&login::script()))?;
     let initrd = initramfs(&dir, &kernel_release, &fill)?;
     for (display, end) in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
-        let mut vm = Vm::start(&dir, display, &kernel_release, &initrd)?;
-        if let Err(e) = check(&mut vm, libraries, end) {
-            let log = vm.log();
-            let tail: Vec<&str> = log.lines().rev().take(80).collect();
-            for line in tail.iter().rev() {
-                eprintln!("guest| {line}");
-            }
-            return Err(e.context(format!("on {display}, libraries: {libraries:?}")));
-        }
+        let mut vm = Vm::start(
+            &dir,
+            display,
+            display,
+            "drm-test",
+            &kernel_release,
+            &initrd,
+        )?;
+        let checked = check(&mut vm, libraries, end);
+        told(&vm, checked).with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
+    }
+    // The daemon opens the devices with its own rights, as it ships (ADR-0012).
+    if libraries == Libraries::Ours {
+        println!("==> drm-test, logging in");
+        let mut vm = Vm::start(
+            &dir,
+            "login",
+            "virtio-gpu-pci",
+            "drm-test-login",
+            &kernel_release,
+            &initrd,
+        )?;
+        let checked = login::check(&mut vm);
+        told(&vm, checked).context("logging in")?;
     }
     Ok(())
+}
+
+/// Print the end of the guest's log if the check failed.
+fn told(vm: &Vm, checked: Result<()>) -> Result<()> {
+    if checked.is_err() {
+        let log = vm.log();
+        let tail: Vec<&str> = log.lines().rev().take(80).collect();
+        for line in tail.iter().rev() {
+            eprintln!("guest| {line}");
+        }
+    }
+    checked
 }
 
 fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
@@ -553,9 +606,17 @@ struct Vm {
 }
 
 impl Vm {
-    fn start(dir: &Path, display: &str, release: &str, initrd: &Path) -> Result<Self> {
-        let log = dir.join(format!("{display}.log"));
-        let picture = dir.join(format!("{display}.ppm"));
+    /// Boot to `<target>.target`; the log and pictures are called `name`.
+    fn start(
+        dir: &Path,
+        name: &str,
+        display: &str,
+        target: &str,
+        release: &str,
+        initrd: &Path,
+    ) -> Result<Self> {
+        let log = dir.join(format!("{name}.log"));
+        let picture = dir.join(format!("{name}.ppm"));
         // Socket paths are short of room, and the target directory may be deep.
         let sockets = std::env::temp_dir();
         let id = std::process::id();
@@ -579,10 +640,10 @@ impl Vm {
             .args(["-device", "virtio-keyboard-pci"])
             .args(["-kernel", &kernel, "-initrd"])
             .arg(initrd)
-            .args([
-                "-append",
-                "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit=drm-test.target",
-            ])
+            .arg("-append")
+            .arg(format!(
+                "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit={target}.target"
+            ))
             .arg("-serial")
             .arg(format!("file:{}", log.display()))
             .arg("-serial")
@@ -691,6 +752,22 @@ impl Vm {
             .map(|k| json!({"type": "qcode", "data": k}))
             .collect();
         self.qmp("send-key", json!({"keys": keys}))
+    }
+
+    /// Type `text` and Enter on a US keyboard.
+    fn type_line(&mut self, text: &str) -> Result<()> {
+        for c in text.chars() {
+            let c = c.to_string();
+            match c.as_str() {
+                " " => self.keys(&["spc"])?,
+                "-" => self.keys(&["minus"])?,
+                "|" => self.keys(&["shift", "backslash"])?,
+                letter => self.keys(&[letter])?,
+            }
+            // Each is let go of before the next.
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        self.keys(&["ret"])
     }
 
     /// Wait until the guest's log has `text` this many times.

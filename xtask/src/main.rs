@@ -413,6 +413,12 @@ fn drm_test() -> Result<()> {
             "stormdesk-notifyd",
             "-p",
             "stormdesk-settings",
+            "-p",
+            "stormdesk-login",
+            "-p",
+            "stormdesk-greeter",
+            "-p",
+            "stormdesk-terminal",
             "--bins",
             "--examples",
         ];

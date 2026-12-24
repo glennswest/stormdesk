@@ -34,3 +34,7 @@ password is accepted for each and any other refused.
 then the password it was made with is refused.
 **LOGIN-005-a** — Given 5 wrong passwords, when the right one comes within 30 s, then it is refused,
 and after 30 s it is accepted.
+**LOGIN-009-a** — Given a machine that starts `stormdesk-login`, with one account, then the greeter shows; a
+wrong password is refused; the right one leads to the desktop, where the terminal in the menu runs a command
+as that user; logging out leads back to the greeter, the runtime directory is gone, and the user can log in
+again. (`cargo xtask drm-test`)
