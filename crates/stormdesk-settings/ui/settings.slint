@@ -26,6 +26,7 @@ export struct MonitorBox {
 }
 
 export component SettingsWindow inherits Window {
+    default-font-family: Tokens.font-family;
     in property <bool> dark;
     // The Appearance page (SET-008): dark or not, and why it could not be stored.
     callback scheme-chosen(bool);

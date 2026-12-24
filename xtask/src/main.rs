@@ -163,6 +163,13 @@ fn check_colours() -> Result<()> {
     let mut hits = 0;
     for path in text_files().filter(|p| p.extension().is_some_and(|e| e == "slint")) {
         let text = std::fs::read_to_string(&path)?;
+        if windows_without_font(&text) {
+            println!(
+                "{}: a Window without `default-font-family: Tokens.font-family`",
+                path.display()
+            );
+            hits += 1;
+        }
         for (n, line) in text.lines().enumerate() {
             if has_literal_colour(line) {
                 println!("{}:{}: literal colour", path.display(), n + 1);
@@ -179,10 +186,18 @@ fn check_colours() -> Result<()> {
         }
     }
     if hits > 0 {
-        bail!("{hits} literal colour(s) or toolkit widget import(s) in .slint files (THEME-003)");
+        bail!("{hits} literal colour(s), toolkit widget import(s) or window(s) without the theme's font in .slint files (THEME-003)");
     }
     println!("check-colours: ok");
     Ok(())
+}
+
+/// Whether a window in this `.slint` text leaves its font to the system (#98).
+fn windows_without_font(text: &str) -> bool {
+    let windows = text.matches(" inherits Window {").count();
+    text.matches("default-font-family: Tokens.font-family;")
+        .count()
+        < windows
 }
 
 /// No stubs (stormcentral#1455): the shared sweep script, so the build and the nightly sweep agree.
@@ -486,6 +501,15 @@ mod tests {
         let list = "# comment\n\nabc\n  def  \n";
         let d = parse_denylist(list);
         assert!(d.contains("abc") && d.contains("def") && d.len() == 2);
+    }
+
+    #[test]
+    fn windows_name_their_font() {
+        let window = "component A inherits Window {\n";
+        let font = "default-font-family: Tokens.font-family;\n";
+        assert!(windows_without_font(window));
+        assert!(!windows_without_font(&format!("{window}{font}")));
+        assert!(windows_without_font(&format!("{window}{font}{window}")));
     }
 
     #[test]

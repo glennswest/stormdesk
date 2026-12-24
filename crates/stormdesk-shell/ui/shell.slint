@@ -143,6 +143,7 @@ component PanelButton inherits Rectangle {
 }
 
 export component Panel inherits Window {
+    default-font-family: Tokens.font-family;
     in property <bool> dark;
     // panel.height from settingsd (#56): the panel's height, or its width when vertical.
     in property <length> panel-height: Tokens.panel-height;
@@ -344,6 +345,7 @@ export component Panel inherits Window {
 
 // The About window (MENU-012, ADR-0002).
 export component AboutWindow inherits Window {
+    default-font-family: Tokens.font-family;
     in property <bool> dark;
     in property <string> version;
     in property <[Licence]> licences;
@@ -378,6 +380,7 @@ export component AboutWindow inherits Window {
 // output, sits by the button it is for, and closes on a click outside it or Esc (PANEL-008);
 // otherwise the window is the menu.
 export component GroupMenu inherits Window {
+    default-font-family: Tokens.font-family;
     in property <bool> dark;
     in property <[string]> entries;
     in property <bool> overlay;
@@ -534,6 +537,7 @@ component MenuRow inherits Rectangle {
 // The application menu (MENU-001, MENU-002). Typing always goes to the search field; Tab moves the
 // arrow keys and Enter between the panes (MENU-007).
 export component AppMenu inherits Window {
+    default-font-family: Tokens.font-family;
     in property <bool> dark;
     in property <bool> overlay;
     in property <length> anchor-x;

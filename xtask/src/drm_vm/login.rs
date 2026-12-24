@@ -154,8 +154,9 @@ fn check(vm: &mut Vm) -> Result<()> {
 /// BOOT-001-a: the boot screen, the log and several logins.
 fn check_tabs(vm: &mut Vm) -> Result<()> {
     let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
-    // The bar's tabs are 96 wide; the one shown has a line under it.
-    let on = |tab: usize| move |s: &Screen| is(s, 96 * tab - 48, 38, DARK.accent);
+    // The bar's tabs are 96 wide; the one shown has a line under it. Near its left end,
+    // the pointer in its middle does not cover it.
+    let on = |tab: usize| move |s: &Screen| is(s, 96 * tab - 88, 38, DARK.accent);
     let error = |s: &Screen| {
         (60..s.height).any(|y| (s.width / 4..s.width * 3 / 4).any(|x| is(s, x, y, DARK.error)))
     };
@@ -245,7 +246,7 @@ fn check_early(vm: &mut Vm) -> Result<()> {
 /// BOOT-004: a boot without a failure leads to the login by itself.
 fn check_good_boot(vm: &mut Vm) -> Result<()> {
     let Rgb(r, g, b) = DARK.accent;
-    let on = |tab: usize| move |s: &Screen| s.at(96 * tab - 48, 38) == [r, g, b];
+    let on = |tab: usize| move |s: &Screen| s.at(96 * tab - 88, 38) == [r, g, b];
     vm.wait_for("the boot screen", BOOT, on(1))?;
     vm.tell("network-done")?;
     vm.wait_for("the login by itself", STEP, on(3))?;

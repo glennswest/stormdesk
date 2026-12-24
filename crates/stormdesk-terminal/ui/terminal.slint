@@ -20,6 +20,7 @@ export struct Run {
 }
 
 export component TerminalWindow inherits Window {
+    default-font-family: Tokens.font-family;
     // The scheme of its menu and About view; the text keeps colours of its own (TERM-010).
     in property <bool> dark;
     in property <[[Run]]> rows;

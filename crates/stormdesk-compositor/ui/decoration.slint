@@ -19,6 +19,7 @@ component Glyph inherits Path {
 }
 
 export component Decoration inherits Window {
+    default-font-family: Tokens.font-family;
     in property <string> label;
     in property <bool> active;
     // Maximized: the maximize button restores.
