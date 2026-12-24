@@ -483,3 +483,35 @@ fn menu_001_b_super_opens_and_closes_the_menu() {
     shell.finish();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// COMP-010-b: a click on a menu that opened under a pointer at rest is the menu's, each time.
+#[test]
+fn comp_010_b_a_click_without_a_movement_reaches_the_menu() {
+    let dir = scratch("menu-still-pointer");
+    let mut shell = with_two_apps(&dir);
+    let t = shell.tick();
+    shell.comp.state_mut().pointer_motion(FIRST_APP, t);
+    shell.settle();
+    for started in 1..=2 {
+        let action = HotCornerAction::OpenMenu;
+        shell
+            .feed
+            .send(CompositorToShell::HotCorner { action })
+            .unwrap();
+        shell.until("the menu", |s| s.has_layer(MENU_NAMESPACE));
+        shell.settle();
+        for pressed in [true, false] {
+            let t = shell.tick();
+            shell
+                .comp
+                .state_mut()
+                .pointer_button(BTN_LEFT, pressed, t);
+        }
+        shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+        assert_eq!(shell.request(), ShellToCompositor::RequestLaunchToken);
+        let id = "org.example.A.desktop";
+        assert_eq!(saved_menu(&dir).launches.get(id), Some(&started));
+    }
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

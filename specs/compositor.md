@@ -102,6 +102,8 @@ focus; when the window list activates it, then it is shown where it was, focused
 then a new shell appears within 2 s and both windows remain mapped with unchanged geometry.
 **COMP-010-a** — Given a 40 px bottom panel with exclusive zone, when a window is maximized, then its
 height equals output height minus 40 logical px.
+**COMP-010-b** — Given a pointer at rest, when a layer surface appears under it or goes away, then a click
+without a movement goes to what is under the pointer now.
 **COMP-002-a** — Given a window on a second output, when that output is unplugged, then the
 window is on the first output at the same place relative to its top left, and the pointer is on
 an output.

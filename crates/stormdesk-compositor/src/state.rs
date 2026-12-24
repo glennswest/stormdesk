@@ -2088,6 +2088,12 @@ impl State {
             KeyboardInteractivity::None if has_focus => self.return_layer_focus(),
             _ => {}
         }
+        // COMP-010-b: a menu that opens under a pointer at rest hears of it, or a click that follows
+        // without a movement would go to what was there before.
+        let under = self.surface_under(self.pointer_location()).map(|(s, _)| s);
+        if self.pointer.current_focus() != under {
+            self.refocus_pointer();
+        }
     }
 }
 
@@ -3584,6 +3590,7 @@ impl WlrLayerShellHandler for State {
             }
         }
         self.refit_maximized();
+        self.refocus_pointer();
     }
 }
 
