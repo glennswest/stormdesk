@@ -651,7 +651,7 @@ impl Drm {
                 head.next = now + head.frame();
                 match head.screen.draw(&mut self.art, state, name) {
                     Ok(queued) => {
-                        head.stale = false;
+                        head.stale = head.screen.is_fading();
                         head.failing = false;
                         head.in_flight = queued;
                         if !queued {

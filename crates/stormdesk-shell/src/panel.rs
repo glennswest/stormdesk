@@ -200,8 +200,9 @@ pub struct Shared {
     /// Desktop-file IDs, in the order they were added.
     favourites: RefCell<Vec<String>>,
     all_workspaces: Cell<bool>,
-    /// The colour scheme the compositor was told.
+    /// The colour scheme and reduced motion the compositor was told.
     dark: Cell<bool>,
+    reduce_motion: Cell<bool>,
     items: Rc<VecModel<GroupItem>>,
     wiring: Wiring,
     /// The menu waiting for its host, and what the entries of the open menu do.
@@ -256,6 +257,7 @@ impl Shared {
             favourites: RefCell::new(saved.favourites),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
             dark: Cell::new(false),
+            reduce_motion: Cell::new(false),
             items: Rc::new(VecModel::default()),
             wiring,
             pending_menu: RefCell::new(None),
@@ -413,6 +415,13 @@ impl Shared {
     fn set_dark(&self, dark: bool) {
         if self.dark.replace(dark) != dark {
             self.send(ShellToCompositor::SetColorScheme { dark });
+        }
+    }
+
+    /// Tell the compositor whether to reduce motion (COMP-013), which it does not at first.
+    fn set_reduce_motion(&self, on: bool) {
+        if self.reduce_motion.replace(on) != on {
+            self.send(ShellToCompositor::SetReduceMotion { on });
         }
     }
 
@@ -963,6 +972,7 @@ const POLL: Duration = Duration::from_millis(100);
 fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
     shared.set_dark(settings.dark);
+    shared.set_reduce_motion(settings.reduce_motion);
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
     shared.set_all_workspaces(settings.all_workspaces);
@@ -1259,13 +1269,18 @@ mod tests {
         for dark in [false, true, true, false] {
             shared.set_dark(dark);
         }
+        // COMP-013: reduced motion likewise.
+        for on in [false, true, true] {
+            shared.set_reduce_motion(on);
+        }
         drop(shared);
         let mut told = Vec::new();
         while let Ok(m) = stormdesk_proto::ipc::read_frame::<_, ShellToCompositor>(&mut theirs) {
             told.push(m);
         }
         let scheme = |dark| ShellToCompositor::SetColorScheme { dark };
-        assert_eq!(told, [scheme(true), scheme(false)]);
+        let still = ShellToCompositor::SetReduceMotion { on: true };
+        assert_eq!(told, [scheme(true), scheme(false), still]);
     }
 
     /// The compositor's feed replaces the list's windows (#21).

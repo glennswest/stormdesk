@@ -34,6 +34,8 @@
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
+- **feat:** windows and menus fade in and out in 150 ms, unless motion is reduced on the Appearance page
+  (#34, COMP-013). The shell and the compositor speak protocol version 5.
 - **feat:** the panel's edge, height and window list are set on the Panel page; each settings page shows
   only its own settings (#81, SET-009).
 - **change:** window-list buttons are wider, and share the panel where there are many (WLIST-011).

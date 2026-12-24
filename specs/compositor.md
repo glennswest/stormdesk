@@ -28,7 +28,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-010 | MUST | M1 | Layer-shell surfaces reserve exclusive zones; maximized windows respect them. |
 | COMP-011 | MUST | M1 | Expose toplevels via foreign-toplevel protocols to the privileged shell client only. |
 | COMP-012 | MUST | M1 | XWayland started lazily on first X11 client. |
-| COMP-013 | SHOULD | M2 | Open/close/minimize animations ≤ 200 ms, disabled when the reduce-motion setting is on. |
+| COMP-013 | SHOULD | M2 | Open/close/minimize animations ≤ 200 ms, disabled when the reduce-motion setting is on (`appearance.reduce-motion`). On a display, a window or menu that comes, goes, is minimized or restored fades in 150 ms from what was there to what is there now, fast at first; the cursor does not fade, and input goes where it will without waiting. Nested and headless, nothing fades. |
 | COMP-014 | MUST | M2 | Keyboard shortcuts configurable through settingsd; defaults in `settings.md`. |
 | COMP-015 | MUST | M1 | Outputs form one desktop laid out by the display arrangement: the pointer crosses where outputs share an edge and stops at outer edges; windows, moves and drag-and-drop pass between outputs. The arrangement (position, scale, mode, primary per monitor, keyed by the monitor's identity) comes from the user's saved arrangement for the connected monitors, else the administrator's default, else side by side left to right in connector order (#7). |
 | COMP-016 | MUST | M1 | Clipboard and primary selection (wl_data_device, primary-selection): a client with keyboard focus sets them; only the focused client is offered them, so another client's copy is read when it pastes. (#69) |
@@ -102,6 +102,9 @@ focus; when the window list activates it, then it is shown where it was, focused
 then a new shell appears within 2 s and both windows remain mapped with unchanged geometry.
 **COMP-010-a** — Given a 40 px bottom panel with exclusive zone, when a window is maximized, then its
 height equals output height minus 40 logical px.
+**COMP-013-a** — Given a window that opens or closes, then part of the way through 150 ms its place shows a
+mix of before and after and at the end only what is there now; one that comes back meanwhile goes on from
+what is seen. With reduced motion the change is at once.
 **COMP-010-b** — Given a pointer at rest, when a layer surface appears under it or goes away, then a click
 without a movement goes to what is under the pointer now.
 **COMP-002-a** — Given a window on a second output, when that output is unplugged, then the

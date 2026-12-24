@@ -133,6 +133,7 @@ const COLOR_SCHEME: &str = "appearance.color-scheme";
 /// The keys the window follows: all of the schema's a page shows.
 const FOLLOWED: &[&str] = &[
     COLOR_SCHEME,
+    "appearance.reduce-motion",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",

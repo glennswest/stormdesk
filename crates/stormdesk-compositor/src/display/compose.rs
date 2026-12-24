@@ -4,8 +4,9 @@
 //! a time by loops without branches, which the compiler makes SIMD instructions of.
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
@@ -16,13 +17,13 @@ use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
 use smithay::wayland::compositor::{SurfaceData, TraversalAction, with_surface_tree_downward};
-use stormdesk_theme::Shadow;
+use stormdesk_theme::{MOTION_MS, Shadow, Variant};
 
 use crate::backend::shm;
 use crate::decoration::TITLE_BAR;
 use crate::policy::Rect;
 use crate::render::{Artwork, Picture};
-use crate::scene::SceneItem;
+use crate::scene::{Animated, SceneItem};
 use crate::state::State;
 
 /// A part of an output, in its pixels.
@@ -36,6 +37,9 @@ pub const EMPTY: u32 = 0xff20_2020;
 
 /// More changed areas than this are taken as one around them all.
 const MOST_AREAS: usize = 16;
+
+/// COMP-013: how long a window or a menu takes to come or go.
+const FADE: Duration = Duration::from_millis(MOTION_MS[1] as u64);
 
 /// How many rows a processor draws at a time.
 const BAND: usize = 32;
@@ -72,6 +76,35 @@ pub struct Canvas {
     texels: Vec<Texel>,
     /// What it shows, front to back; `None` before the first drawing.
     shown: Option<Vec<Mark>>,
+    /// The windows and menus on it; `None` before the first drawing.
+    there: Option<HashMap<Animated, Area>>,
+    /// Where the pointer's cursor is.
+    pointer: Option<Area>,
+    fade: Option<Fade>,
+}
+
+/// A part of the output on its way from what it showed to what the canvas holds (COMP-013). Fading
+/// from the old picture of a place to the new one is what a window that comes or goes does, and it
+/// needs nothing of a window that is gone.
+#[derive(Debug)]
+struct Fade {
+    area: Area,
+    /// The pixels of `area` when it began.
+    from: Vec<Texel>,
+    since: Instant,
+    /// How much of the new shows, in 256ths.
+    part: u32,
+    /// The cursor, then and now, which does not fade.
+    sharp: [Option<Area>; 2],
+}
+
+impl Fade {
+    /// How much of the new shows at `now`; `None` once that is all.
+    fn part_at(&self, now: Instant) -> Option<u32> {
+        let done = now.saturating_duration_since(self.since).as_secs_f64() / FADE.as_secs_f64();
+        // Fast at first, then slower.
+        (done < 1.0).then(|| (256.0 * (1.0 - (1.0 - done).powi(2))) as u32)
+    }
 }
 
 /// What an item is, from one frame to the next.
@@ -178,14 +211,22 @@ impl Canvas {
             size,
             texels: vec![EMPTY.to_le_bytes(); size.0 as usize * size.1 as usize],
             shown: None,
+            there: None,
+            pointer: None,
+            fade: None,
         }
+    }
+
+    /// Whether something is fading: it is to be drawn again at the next frame.
+    pub(crate) fn is_fading(&self) -> bool {
+        self.fade.is_some()
     }
 
     pub fn size(&self) -> (i32, i32) {
         self.size
     }
 
-    /// The pixel at (`x`, `y`), as `0xAARRGGBB`.
+    /// The pixel at (`x`, `y`), as `0xAARRGGBB`, once nothing fades.
     pub fn pixel(&self, x: i32, y: i32) -> Option<u32> {
         let (w, h) = self.size;
         ((0..w).contains(&x) && (0..h).contains(&y))
@@ -194,11 +235,99 @@ impl Canvas {
 
     /// Make it what the output called `name` shows. The parts that changed.
     pub fn draw(&mut self, art: &mut Artwork, state: &State, name: &str) -> Vec<Area> {
-        let items = match state.output_named(name) {
-            Some(output) => self.items(art, state, &output),
-            None => Vec::new(),
+        let Some(output) = state.output_named(name) else {
+            return self.paint(Vec::new());
         };
-        self.paint(items)
+        let (items, pointer) = self.items(art, state, &output);
+        let scale = output.current_scale().fractional_scale();
+        let there = state
+            .animated(name)
+            .into_iter()
+            .map(|(id, r)| (id, frame_area(r, scale)))
+            .collect();
+        self.show(items, there, pointer, state.motion(), Instant::now())
+    }
+
+    /// Make it `items`, with the windows and menus `there`, at `now`; where one came or went, what was
+    /// shown fades if there is `motion`. The parts that changed.
+    fn show(
+        &mut self,
+        items: Vec<Item>,
+        there: HashMap<Animated, Area>,
+        pointer: Option<Area>,
+        motion: bool,
+        now: Instant,
+    ) -> Vec<Area> {
+        let whole = self.whole();
+        let came_or_went = self.there.as_ref().filter(|_| motion).and_then(|before| {
+            let ids: HashSet<&Animated> = before.keys().chain(there.keys()).collect();
+            ids.into_iter()
+                .filter(|id| before.contains_key(id) != there.contains_key(id))
+                .filter_map(|id| before.get(id).or_else(|| there.get(id)).copied())
+                .reduce(Rectangle::merge)
+                .and_then(|a| a.intersection(whole))
+                .filter(|a| !a.is_empty())
+        });
+        let ended = if motion { None } else { self.fade.take() };
+        let mut areas: Vec<Area> = ended.iter().map(|f| f.area).collect();
+        if let Some(area) = came_or_went {
+            // One that is under way goes on from where it is.
+            let area = self.fade.as_ref().map_or(area, |f| f.area.merge(area));
+            let mut from = Vec::with_capacity(pixels_in(&[area]) as usize);
+            for y in area.loc.y..area.loc.y + area.size.h {
+                let start = from.len();
+                from.resize(start + area.size.w as usize, Texel::default());
+                self.show_row(area.loc.x, y, &mut from[start..]);
+            }
+            self.fade = Some(Fade {
+                area,
+                from,
+                since: now,
+                part: 0,
+                sharp: [self.pointer, pointer],
+            });
+        }
+        self.there = Some(there);
+        self.pointer = pointer;
+        let changed = self.paint(items);
+        gather(&mut areas, &changed);
+        if let Some(mut fade) = self.fade.take() {
+            gather(&mut areas, &[fade.area]);
+            if let Some(part) = fade.part_at(now) {
+                fade.part = part;
+                fade.sharp[1] = pointer;
+                self.fade = Some(fade);
+            }
+        }
+        areas
+    }
+
+    /// Put what the output shows from (`x`, `y`) to the right, all of it on the canvas, in `to`.
+    fn show_row(&self, x: i32, y: i32, to: &mut [Texel]) {
+        let start = y as usize * self.size.0 as usize + x as usize;
+        let row = &self.texels[start..start + to.len()];
+        to.copy_from_slice(row);
+        let Some(fade) = &self.fade else {
+            return;
+        };
+        let here = Area::new((x, y).into(), (to.len() as i32, 1).into());
+        let part = |a: Area| {
+            let a = a.intersection(here).filter(|a| !a.is_empty())?;
+            let from = (a.loc.x - x) as usize;
+            Some((a, from..from + a.size.w as usize))
+        };
+        let Some((a, columns)) = part(fade.area) else {
+            return;
+        };
+        let line = (a.loc.y - fade.area.loc.y) as usize * fade.area.size.w as usize;
+        let old = &fade.from[line + (a.loc.x - fade.area.loc.x) as usize..];
+        for (to, old) in to[columns].iter_mut().zip(old) {
+            let (old, new) = (u32::from_le_bytes(*old), u32::from_le_bytes(*to));
+            *to = mix(old, new, fade.part).to_le_bytes();
+        }
+        for (_, columns) in fade.sharp.iter().flatten().filter_map(|a| part(*a)) {
+            to[columns.clone()].copy_from_slice(&row[columns]);
+        }
     }
 
     /// Copy `areas` to `memory`, whose rows are `pitch` bytes apart.
@@ -207,7 +336,6 @@ impl Canvas {
             .iter()
             .filter_map(|a| a.intersection(self.whole()))
             .collect();
-        let width = self.size.0 as usize;
         let copy = |(band, memory): (usize, &mut [u8])| {
             let first = band * BAND;
             for (y, to) in (first..).zip(memory.chunks_mut(pitch.max(1))) {
@@ -217,8 +345,7 @@ impl Canvas {
                     if (top..top + h).contains(&y)
                         && let Some(to) = to.get_mut(x * 4..(x + w) * 4)
                     {
-                        let from = &self.texels[y * width + x..][..w];
-                        to.copy_from_slice(from.as_flattened());
+                        self.show_row(x as i32, y as i32, to.as_chunks_mut().0);
                     }
                 }
             }
@@ -235,16 +362,31 @@ impl Canvas {
         Rectangle::from_size(self.size.into())
     }
 
-    /// What `output` shows, front to back.
-    fn items(&self, art: &mut Artwork, state: &State, output: &Output) -> Vec<Item> {
+    /// What `output` shows, front to back, and where the cursor is.
+    fn items(
+        &self,
+        art: &mut Artwork,
+        state: &State,
+        output: &Output,
+    ) -> (Vec<Item>, Option<Area>) {
         let scale = output.current_scale().fractional_scale();
         let before: HashMap<&Id, &Mark> = self.shown.iter().flatten().map(|m| (&m.id, m)).collect();
-        let mut items = Vec::new();
+        let mut items: Vec<Item> = Vec::new();
+        let mut pointer = None;
         for item in state.scene(&output.name()) {
             match item {
-                SceneItem::Surface { surface, at, .. } => {
+                SceneItem::Surface {
+                    surface,
+                    at,
+                    cursor,
+                } => {
                     let at = at.to_f64().to_physical(scale).to_i32_round::<i32>();
+                    let first = items.len();
                     push_tree(&mut items, &before, &surface, at.to_f64(), scale);
+                    if cursor {
+                        let areas = items[first..].iter().map(|i| i.mark.area);
+                        pointer = areas.reduce(Rectangle::merge);
+                    }
                 }
                 SceneItem::Title { window, look, at } => {
                     if let Some(bar) = art.title(state, window, look, scale) {
@@ -265,11 +407,13 @@ impl Canvas {
                 }
                 SceneItem::Cursor { icon, at } => {
                     let (cursor, hotspot) = art.cursor(icon, scale);
-                    items.push(picture(Id::Cursor, cursor, at - hotspot, scale));
+                    let item = picture(Id::Cursor, cursor, at - hotspot, scale);
+                    pointer = Some(item.mark.area);
+                    items.push(item);
                 }
             }
         }
-        items
+        (items, pointer)
     }
 
     /// Draw `items`, front to back, where they differ from what is shown.
@@ -726,6 +870,16 @@ impl Map {
     }
 }
 
+/// Where a window or menu at `r` shows, with the largest shadow there is.
+fn frame_area(r: Rect, scale: f64) -> Area {
+    let shadow = Variant::Light.shadow(3);
+    let reach = i32::try_from(2 * shadow.blur + shadow.offset_y).unwrap_or(0);
+    let px = |v: i32| f64::from(v) * scale;
+    let (left, top) = (px(r.x - reach).floor(), px(r.y - reach).floor());
+    let (right, bottom) = (px(r.x + r.w + reach).ceil(), px(r.y + r.h + reach).ceil());
+    Rectangle::from_extremities((left as i32, top as i32), (right as i32, bottom as i32))
+}
+
 /// An item for the shadow of a window whose frame is `frame`.
 fn shade(window: u64, frame: Rect, shadow: Shadow, scale: f64) -> Item {
     let px = |logical: i32| (f64::from(logical) * scale).round() as i32;
@@ -962,6 +1116,62 @@ mod tests {
         let flat = Shadow { alpha: 0, ..SOFT };
         assert_eq!(canvas.paint(scene(flat)).len(), 1);
         assert_eq!(grey(&canvas, 200, 310), 0xff);
+    }
+
+    /// COMP-013-a: what comes and what goes is seen half way, then all; the cursor is not faded, and
+    /// with reduced motion nothing is.
+    #[test]
+    fn comp_013_a_windows_fade_in_and_out() {
+        let window = art(1, &[0xffff_ffff]);
+        let scene = |there: bool| {
+            let items = there.then(|| at(1, &window, 2, 2, 4.0));
+            let there = there.then(|| (Animated::Window(1), area(2, 2, 4, 4)));
+            (items.into_iter().collect(), there.into_iter().collect())
+        };
+        let mut canvas = Canvas::new((10, 10));
+        let start = Instant::now();
+        let at_ms = |ms| start + Duration::from_millis(ms);
+        let mut show = |there, motion, now| {
+            let (items, there) = scene(there);
+            let areas = canvas.show(items, there, Some(area(5, 5, 1, 1)), motion, now);
+            let grey = |x| {
+                let mut p = [Texel::default()];
+                canvas.show_row(x, x, &mut p);
+                p[0][0]
+            };
+            (areas, grey(3), grey(5), canvas.is_fading())
+        };
+        let whole = [area(2, 2, 4, 4)];
+        let desk = EMPTY.to_le_bytes()[0];
+        // The first picture is there at once.
+        assert!(!show(false, true, start).3);
+        assert_eq!(show(true, true, start), (whole.to_vec(), desk, 0xff, true));
+        let (areas, some, _, _) = show(true, true, at_ms(30));
+        assert_eq!(areas, whole);
+        let (_, more, _, _) = show(true, true, at_ms(90));
+        assert!(desk < some && some < more && more < 0xff, "{some} {more}");
+        assert_eq!(
+            show(true, true, at_ms(150)),
+            (whole.to_vec(), 0xff, 0xff, false)
+        );
+        assert!(show(true, true, at_ms(170)).0.is_empty());
+
+        // It goes, and comes back before it is gone: from what is seen then.
+        assert_eq!(show(false, true, at_ms(200)).1, 0xff);
+        let (_, going, _, _) = show(false, true, at_ms(260));
+        assert!(desk < going && going < 0xff, "{going}");
+        let (_, back, _, _) = show(true, true, at_ms(260));
+        assert!(back.abs_diff(going) <= 1, "{back} {going}");
+
+        // Reduced motion ends it, and starts none.
+        assert_eq!(
+            show(true, false, at_ms(270)),
+            (whole.to_vec(), 0xff, 0xff, false)
+        );
+        assert_eq!(
+            show(false, false, at_ms(280)),
+            (whole.to_vec(), desk, desk, false)
+        );
     }
 
     fn area(x: i32, y: i32, w: i32, h: i32) -> Area {

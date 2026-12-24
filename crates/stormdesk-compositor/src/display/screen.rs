@@ -114,6 +114,11 @@ impl Screen {
         Ok(())
     }
 
+    /// Whether another frame is due whatever happens (COMP-013).
+    pub(crate) fn is_fading(&self) -> bool {
+        self.canvas.is_fading()
+    }
+
     /// Someone else had the display: take it as it is now and show everything again.
     pub(crate) fn reset(&mut self) -> Result<(), CardError> {
         // Nothing is counted on to be as it was, neither what the buffers hold nor what is shown.

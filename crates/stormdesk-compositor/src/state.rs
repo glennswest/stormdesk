@@ -118,7 +118,7 @@ use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
-use crate::scene::{SceneItem, popup_place};
+use crate::scene::{Animated, SceneItem, popup_place};
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
 
 /// Linux input event codes (`linux/input-event-codes.h`) the compositor acts on.
@@ -625,6 +625,8 @@ pub struct State {
     painter: RefCell<Option<Option<Painter>>>,
     /// The colour scheme, as the shell said (COMP-024).
     dark: bool,
+    /// COMP-013: nothing fades.
+    reduce_motion: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
     /// other token marks its window urgent instead (WLIST-006).
     good_tokens: HashSet<XdgActivationToken>,
@@ -756,6 +758,7 @@ impl State {
             last_title_click: None,
             painter: RefCell::new(None),
             dark: false,
+            reduce_motion: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
             super_alone: false,
@@ -1049,6 +1052,7 @@ impl State {
                 }
             }
             &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
+            &ShellToCompositor::SetReduceMotion { on } => self.reduce_motion = on,
             _ => return false,
         }
         true
@@ -1093,6 +1097,7 @@ impl State {
     /// The next one says anew when the colour scheme is dark.
     pub fn shell_ended(&mut self) {
         self.dark = false;
+        self.reduce_motion = false;
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3192,6 +3197,35 @@ impl State {
         layers(&mut items, Layer::Background);
         items.push(SceneItem::Background { dark: self.dark });
         items
+    }
+
+    /// Whether what comes and goes fades (COMP-013). A window that is being moved does not: it may
+    /// be coming to another output.
+    pub(crate) fn motion(&self) -> bool {
+        !self.reduce_motion && self.grab.is_none()
+    }
+
+    /// The windows and menus on the output called `name`, from its top left.
+    pub(crate) fn animated(&self, name: &str) -> Vec<(Animated, Rect)> {
+        let Some(output) = self.output_named(name) else {
+            return Vec::new();
+        };
+        let area = self.space.output_geometry(&output).unwrap_or_default();
+        let windows = self.space.elements().filter_map(|w| {
+            let r = self.window_rect(w)?;
+            let r = Rect::new(r.x - area.loc.x, r.y - area.loc.y, r.w, r.h);
+            let here = r.x < area.size.w && r.y < area.size.h && r.x + r.w > 0 && r.y + r.h > 0;
+            here.then(|| (Animated::Window(with_wm(w, |d| d.id)), r))
+        });
+        let map = layer_map_for_output(&output);
+        let menus = map
+            .layers_on(Layer::Overlay)
+            .filter(|l| has_buffer(l.wl_surface()))
+            .filter_map(|l| {
+                let id = Animated::Overlay(l.wl_surface().id());
+                Some((id, to_rect(map.layer_geometry(l)?)))
+            });
+        windows.chain(menus).collect()
     }
 
     /// The cursor and a drag's picture, where they are on the output at `area`.

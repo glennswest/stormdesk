@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use smithay::input::pointer::CursorIcon;
+use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point};
 
@@ -44,6 +45,15 @@ pub enum SceneItem {
         icon: CursorIcon,
         at: Point<f64, Logical>,
     },
+}
+
+/// Something that fades in when it comes and out when it goes (COMP-013).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Animated {
+    /// A window, by its id.
+    Window(u64),
+    /// A surface above everything: a menu.
+    Overlay(ObjectId),
 }
 
 /// Where an input method's popup of `size` goes for a text cursor at `cursor`, on an output of

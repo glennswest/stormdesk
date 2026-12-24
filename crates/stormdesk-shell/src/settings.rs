@@ -2,6 +2,7 @@
 //! followed through its `Changed` signal, so a change shows without a restart.
 //!
 //! - `appearance.color-scheme`: the panel's light or dark theme.
+//! - `appearance.reduce-motion`: passed on to the compositor, which animates (COMP-013).
 //! - `panel.height`: the panel's height and exclusive zone.
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
@@ -31,6 +32,7 @@ impl Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShellSettings {
     pub dark: bool,
+    pub reduce_motion: bool,
     pub panel_height: u32,
     pub edge: Edge,
     pub all_workspaces: bool,
@@ -39,6 +41,7 @@ pub struct ShellSettings {
 /// The keys [`ShellSettings`] follows.
 pub const KEYS: &[&str] = &[
     "appearance.color-scheme",
+    "appearance.reduce-motion",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",
@@ -48,6 +51,7 @@ impl Default for ShellSettings {
     fn default() -> Self {
         let mut s = Self {
             dark: false,
+            reduce_motion: false,
             panel_height: stormdesk_theme::PANEL_HEIGHT,
             edge: Edge::Bottom,
             all_workspaces: false,
@@ -79,6 +83,7 @@ impl ShellSettings {
     fn set(&mut self, id: &str, v: &Value) {
         match (id, v) {
             ("appearance.color-scheme", Value::Str(s)) => self.dark = s == "dark",
+            ("appearance.reduce-motion", Value::Bool(b)) => self.reduce_motion = *b,
             ("panel.height", Value::Int(h)) => {
                 if let Ok(h) = u32::try_from(*h) {
                     self.panel_height = h;
@@ -156,6 +161,7 @@ mod tests {
             s,
             ShellSettings {
                 dark: false,
+                reduce_motion: false,
                 panel_height: 40,
                 edge: Edge::Bottom,
                 all_workspaces: false,

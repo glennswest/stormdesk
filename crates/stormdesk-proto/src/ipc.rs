@@ -77,6 +77,10 @@ pub enum ShellToCompositor {
     SetColorScheme {
         dark: bool,
     },
+    /// COMP-013: whether windows and menus come and go at once, without fading.
+    SetReduceMotion {
+        on: bool,
+    },
 }
 
 /// A toplevel as the shell's window list sees it.

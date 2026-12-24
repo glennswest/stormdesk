@@ -80,6 +80,13 @@ pub const KEYS: &[Key] = &[
         default: || Value::Str("light".into()),
         description: "Light or dark appearance",
     },
+    // COMP-013; applied by the compositor, which hears of it from the shell.
+    Key {
+        id: "appearance.reduce-motion",
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        description: "Reduce motion: windows and menus come and go at once",
+    },
     // PANEL-006; applied by the shell's panel.
     Key {
         id: "panel.height",
