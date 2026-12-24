@@ -637,6 +637,27 @@ fn comp_005_click_focuses_and_raises() {
     c.finish();
 }
 
+/// COMP-005: when a window closes, a click reaches the window that was under it, although the
+/// pointer has not moved since; the keyboard goes to it only with that click.
+#[test]
+fn comp_005_a_click_after_a_window_closed() {
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let (a, b) = two_windows(&mut comp);
+    // On both windows, B on top.
+    click(&mut comp, (900.0, 500.0));
+    b.wait(&mut comp, |r| matches!(r, Report::Pressed));
+    b.finish();
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    settle(&mut comp);
+    assert_eq!(comp.state().focused(), None, "A took focus by itself");
+    let s = comp.state_mut();
+    s.pointer_button(BTN_LEFT, true, 10);
+    s.pointer_button(BTN_LEFT, false, 11);
+    a.wait(&mut comp, |r| matches!(r, Report::Pressed));
+    assert_eq!(comp.state().focused(), Some(id(&comp, "org.stormdesk.A")));
+    a.finish();
+}
+
 /// COMP-005: focus moves without a click only with an activation token the user's latest input
 /// made good.
 #[test]

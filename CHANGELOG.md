@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### 2026-12-23 (licence)
+- **fix:** after a window closed, a click did not reach the window under it until the pointer moved.
 - **fix:** only the first stormdesk client had a working keyboard: the compositor gives all clients
   the same open keymap file, and the first read it to its end. Each now reads it from the start.
 - **change:** Slint is used under its royalty-free licence instead of GPL-3.0-only, so stormdesk's
