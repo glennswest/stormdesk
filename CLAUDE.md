@@ -121,7 +121,6 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   to be built).
 - In progress: #80, publishing the packages.
 - In progress: #81, the first usable desktop. Left: a finished look in our own design (background,
-  one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, after
-  #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa, so after #83; then
-  the proof on a pve VM with screenshots: greeter, login, terminal, logout. #83 has its own lane,
-  `wip/rustlibs-83`: leave the compositor's hardware layer and drawing alone until it is merged.
+  one colour scheme, the menu #26 to #28; shadows and animations #34 in `display/compose.rs`, now
+  that #83 is on main); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
+  on a pve VM with screenshots: greeter, login, terminal, logout.

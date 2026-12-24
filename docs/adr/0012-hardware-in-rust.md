@@ -45,7 +45,10 @@ machine, and later stormgpu. What the libraries do is a thin layer over kernel i
 - The compositor builds without development files of any C library, and `--backend drm` runs with
   none but the C runtime.
 - **Drawing costs CPU** in proportion to what changes, and applications have no hardware 3D, until
-  stormgpu brings both.
+  stormgpu brings both. Redrawing a whole 3840x2160 output with one layer took 2.7 ms opaque, 3.0 ms
+  translucent and 7.5 ms stretched to twice its size (median of 20, release build, 8 threads on a
+  build VM, 2026-12-23; the ignored test `speed` in `display/compose.rs`). The copy to the display's
+  buffer comes on top and was not measured. A frame at 60 Hz is 16.7 ms.
 - **Device rights are the user's, not the session's.** A user in `input` can read the keyboards from
   any of their processes, also while another session is shown; logind hands out devices to the
   session shown and revokes them. On an image with one user this is accepted. A machine with several
