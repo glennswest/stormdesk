@@ -38,6 +38,8 @@ REPOS = {
 CHECKS = (
     ("install", "yum -y " + " ".join(f"--repo {r}" for r in REPOS) + f" install {PACKAGES}"),
     ("listed", "yum list >/tmp/list && for p in " + PACKAGES + "; do grep \"^$p-0\" /tmp/list || exit 1; done"),
+    # The live system has no C library (ADR-0016), and neither our packages nor what they need bring one.
+    ("no-c", "if grep -E '^(glibc|musl|libgcc|libstdc|dbus-daemon)' /tmp/list; then exit 1; fi"),
     ("session", "stormdesk-session --help"),
     ("static", "for p in /usr/bin/stormdesk-*; do if grep -q ld-linux $p; then exit 1; fi; done"),
     ("files", "test -f /usr/share/wayland-sessions/stormdesk.desktop && test -x /usr/bin/stormdesk-login"
