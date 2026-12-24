@@ -302,7 +302,8 @@ Name=New Window
     /// MENU-013-a.
     #[test]
     fn menu_013_a_a_program_in_a_terminal() {
-        let text = "[Desktop Entry]\nType=Application\nName=Monitor\nExec=/usr/bin/monitor --all %f\n";
+        let text =
+            "[Desktop Entry]\nType=Application\nName=Monitor\nExec=/usr/bin/monitor --all %f\n";
         let command = |extra: &str| {
             let e = DesktopEntry::parse("m.desktop", &format!("{text}{extra}"), None).unwrap();
             assert_eq!(e.exec_basename().as_deref(), Some("monitor"));
