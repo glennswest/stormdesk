@@ -23,7 +23,7 @@ use anyhow::Context as _;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 use stormdesk_platform::settings::{Values, spawn_follower, spawn_store};
 use stormdesk_proto::displays;
-use stormdesk_proto::settings::{KEYS, Value, key};
+use stormdesk_proto::settings::{KEYS, Key, Kind, Value, key};
 use tracing::warn;
 
 const PAGES: &[&str] = &[
@@ -46,11 +46,59 @@ const PAGES: &[&str] = &[
     "About",
 ];
 
-fn show(v: &Value) -> String {
+/// The page the settings of `id` are on.
+fn page_of(id: &str) -> &'static str {
+    match id.split('.').next() {
+        Some("panel" | "window-list") => "Panel",
+        _ => "Appearance",
+    }
+}
+
+/// The values a page offers for a key (SET-009). A number is offered in steps of 8, with the one in
+/// use where it is another.
+fn choices(k: &Key, now: &Value) -> Vec<Value> {
+    match &k.kind {
+        Kind::Bool => vec![Value::Bool(false), Value::Bool(true)],
+        Kind::Choice(all) => all.iter().map(|c| Value::Str((*c).into())).collect(),
+        Kind::Int { min, max } => {
+            let mut all: Vec<i64> = (*min..=*max).step_by(8).collect();
+            if let Value::Int(now) = now {
+                all.push(*now);
+            }
+            all.sort_unstable();
+            all.dedup();
+            all.into_iter().map(Value::Int).collect()
+        }
+        Kind::Str => vec![now.clone()],
+    }
+}
+
+/// How a value is written on a page: `bottom` is "Bottom".
+fn show(v: &Value) -> SharedString {
     match v {
         Value::Bool(b) => if *b { "On" } else { "Off" }.into(),
-        Value::Int(i) => i.to_string(),
-        Value::Str(s) => s.clone(),
+        Value::Int(i) => i.to_string().into(),
+        Value::Str(s) => {
+            let mut c = s.chars();
+            let first = c.next().map(|c| c.to_uppercase().to_string());
+            (first.unwrap_or_default() + c.as_str()).into()
+        }
+    }
+}
+
+/// The row of `k`, whose value is `now`.
+fn row(k: &Key, now: &Value) -> KeyRow {
+    let all = choices(k, now);
+    KeyRow {
+        id: k.id.into(),
+        description: k.description.into(),
+        page: page_of(k.id).into(),
+        index: all
+            .iter()
+            .position(|c| c == now)
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1),
+        choices: ModelRc::new(VecModel::from_iter(all.iter().map(show))),
     }
 }
 
@@ -60,13 +108,11 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
     w.set_dark(dark);
     let pages: Vec<SharedString> = PAGES.iter().map(|p| (*p).into()).collect();
     w.set_pages(ModelRc::from(std::rc::Rc::new(VecModel::from(pages))));
+    // The scheme has buttons of its own.
     let rows: Vec<KeyRow> = KEYS
         .iter()
-        .map(|k| KeyRow {
-            id: k.id.into(),
-            description: k.description.into(),
-            value: show(&(k.default)()).into(),
-        })
+        .filter(|k| k.id != COLOR_SCHEME)
+        .map(|k| row(k, &(k.default)()))
         .collect();
     w.set_keys(ModelRc::from(std::rc::Rc::new(VecModel::from(rows))));
     w.set_version(env!("CARGO_PKG_VERSION").into());
@@ -96,36 +142,59 @@ const FOLLOWED: &[&str] = &[
 fn show_values(w: &SettingsWindow, values: &Values) {
     let rows = w.get_keys();
     for (id, raw) in values {
-        let Some(value) = key(id).and_then(|k| k.parse(raw)) else {
+        let Some((k, value)) = key(id).and_then(|k| Some((k, k.parse(raw)?))) else {
             continue;
         };
+        w.set_appearance_status(SharedString::default());
         if id == COLOR_SCHEME {
             w.set_dark(raw == "dark");
-            w.set_appearance_status(SharedString::default());
         }
         if let Some(i) = rows.iter().position(|r| r.id == id.as_str())
-            && let Some(mut row) = rows.row_data(i)
         {
-            row.value = show(&value).into();
-            rows.set_row_data(i, row);
+            rows.set_row_data(i, row(k, &value));
         }
     }
 }
 
-/// Follow settingsd, and store the scheme chosen on the Appearance page (SET-008).
+/// Store `value` for `id`; the page says so where that fails.
+fn change(weak: &slint::Weak<SettingsWindow>, id: &'static str, value: String) {
+    let weak = weak.clone();
+    let failed = move |why: String| {
+        // An error means the window is gone.
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            w.set_appearance_status(format!("Not changed: {why}").into());
+        });
+    };
+    if let Err(e) = spawn_store(id, value, failed) {
+        warn!(%e, "no thread to store a setting");
+    }
+}
+
+/// The key of row `r` and the value of its choice `i`.
+fn chosen(w: &SettingsWindow, r: i32, i: i32) -> Option<(&'static str, String)> {
+    let row = w.get_keys().row_data(usize::try_from(r).ok()?)?;
+    let k = key(&row.id)?;
+    let label = row.choices.row_data(usize::try_from(i).ok()?)?;
+    // As shown, so that a number not in steps of 8 is still offered at its place.
+    let value = match k.kind {
+        Kind::Bool => (label == "On").to_string(),
+        _ => label.to_lowercase(),
+    };
+    k.parse(&value)?;
+    Some((k.id, value))
+}
+
+/// Follow settingsd, and store what is chosen on the pages (SET-008, SET-009).
 fn connect_settings(w: &SettingsWindow) -> std::io::Result<()> {
     let weak = w.as_weak();
     w.on_scheme_chosen(move |dark| {
-        let weak = weak.clone();
-        let failed = move |why: String| {
-            // An error means the window is gone.
-            let _ = weak.upgrade_in_event_loop(move |w| {
-                w.set_appearance_status(format!("Not changed: {why}").into());
-            });
-        };
         let value = if dark { "dark" } else { "light" };
-        if let Err(e) = spawn_store(COLOR_SCHEME, value, failed) {
-            warn!(%e, "no thread to store a setting");
+        change(&weak, COLOR_SCHEME, value.into());
+    });
+    let weak = w.as_weak();
+    w.on_value_chosen(move |r, i| {
+        if let Some((id, value)) = weak.upgrade().and_then(|w| chosen(&w, r, i)) {
+            change(&weak, id, value);
         }
     });
     let weak = w.as_weak();
@@ -285,11 +354,21 @@ mod tests {
             show_values(&w, &is("panel.height", "48"));
             show_values(&w, &is("panel.height", "4800"));
             assert!(w.get_dark());
-            assert!(
-                w.get_keys()
-                    .iter()
-                    .any(|r| r.id == "panel.height" && r.value == "48")
-            );
+            // SET-009: a row offers its values with the one in use, and gives back what is chosen.
+            let height = w.get_keys().iter().position(|r| r.id == "panel.height");
+            let height = i32::try_from(height.unwrap()).unwrap();
+            let shown = w.get_keys().row_data(height as usize).unwrap();
+            let labels: Vec<_> = shown.choices.iter().collect();
+            assert_eq!(labels, ["24", "32", "40", "48", "56", "64"]);
+            assert_eq!((shown.index, shown.page.as_str()), (3, "Panel"));
+            assert_eq!(chosen(&w, height, 1), Some(("panel.height", "32".into())));
+            let edge = w.get_keys().iter().position(|r| r.id == "panel.edge");
+            let edge = i32::try_from(edge.unwrap()).unwrap();
+            let of_edge = w.get_keys().row_data(edge as usize).unwrap().choices;
+            assert!(of_edge.iter().any(|c| c == "Bottom"));
+            for i in 0..of_edge.row_count() {
+                assert!(chosen(&w, edge, i32::try_from(i).unwrap()).is_some());
+            }
             show_values(&w, &is(COLOR_SCHEME, "light"));
             assert!(!w.get_dark());
             // Report the page and what the Displays page shows whenever they change; press

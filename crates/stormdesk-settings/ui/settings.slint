@@ -7,7 +7,11 @@ import { AboutView, Licence } from "about.slint";
 export struct KeyRow {
     id: string,
     description: string,
-    value: string,
+    // The page it is on.
+    page: string,
+    choices: [string],
+    // The choice in use.
+    index: int,
 }
 
 // A monitor on the Displays page's canvas (SET-006), in canvas coordinates.
@@ -25,6 +29,9 @@ export component SettingsWindow inherits Window {
     in property <bool> dark;
     // The Appearance page (SET-008): dark or not, and why it could not be stored.
     callback scheme-chosen(bool);
+    // A key's choice, by its row and place in the choices (SET-009).
+    callback value-chosen(int, int);
+    property <bool> on-panel: root.pages[root.current-page] == "Panel";
     in property <string> appearance-status;
     property <bool> on-appearance: root.pages[root.current-page] == "Appearance";
     in property <[string]> pages;
@@ -122,15 +129,41 @@ export component SettingsWindow inherits Window {
                         clicked => { root.scheme-chosen(true); }
                     }
                 }
-                if root.on-appearance && root.appearance-status != "": Text {
+                if root.appearance-status != "": Text {
                     text: root.appearance-status;
                     color: Tokens.error;
                     wrap: word-wrap;
                 }
-                for k in root.keys: HorizontalLayout {
-                    spacing: Tokens.space-4;
-                    Text { text: k.description; color: Tokens.text-primary; horizontal-stretch: 1; }
-                    Text { text: k.value; color: Tokens.text-secondary; }
+                if !root.on-appearance && !root.on-panel: Text {
+                    text: "There is nothing to set here yet.";
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-1;
+                }
+                VerticalLayout {
+                    for k[r] in root.keys: Rectangle {
+                        visible: k.page == root.pages[root.current-page];
+                        height: self.visible ? Tokens.panel-height : 0px;
+                        HorizontalLayout {
+                            padding-top: Tokens.space-1;
+                            padding-bottom: Tokens.space-1;
+                            Text {
+                                text: k.description;
+                                color: Tokens.text-primary;
+                                font-size: Tokens.font-1;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            ComboBox {
+                                // A choice made here ends a binding, so the value in use is set by hand.
+                                property <int> in-use: k.index;
+                                model: k.choices;
+                                enabled: parent.parent.visible;
+                                init => { self.current-index = self.in-use; }
+                                changed in-use => { self.current-index = self.in-use; }
+                                selected(i) => { root.value-chosen(r, i); }
+                            }
+                        }
+                    }
                 }
                 Rectangle { vertical-stretch: 1; }
             }

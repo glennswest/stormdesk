@@ -34,6 +34,9 @@
   `packaging/build-and-publish.sh` does both; `packaging/prove_install.py` tests the installation.
 - **feat:** the application menu (#26, #27, #28): type to search, favourites, categories and apps, by
   pointer or keyboard; apps that are installed or removed are noticed within 2 s (`specs/app-menu.md`).
+- **feat:** the panel's edge, height and window list are set on the Panel page; each settings page shows
+  only its own settings (#81, SET-009).
+- **change:** window-list buttons are wider, and share the panel where there are many (WLIST-011).
 - **feat:** the Appearance page switches the whole desktop between light and dark; the settings app and
   the terminal follow the scheme while they run (#81, SET-008, THEME-009, TERM-010).
 - **feat:** apps show with their icons in the menu and on the panel, from our own theme or the one apps

@@ -113,17 +113,17 @@ pub fn spawn_follower(
 /// where it is not stored.
 pub fn spawn_store(
     id: &'static str,
-    value: &'static str,
+    value: String,
     failed: impl FnOnce(String) + Send + 'static,
 ) -> std::io::Result<()> {
     on_a_thread(move || async move {
         let result = async {
             let conn = zbus::Connection::session().await?;
-            store(&conn, id, value).await
+            store(&conn, id, &value).await
         }
         .await;
         if let Err(e) = result {
-            warn!(%e, id, value, "not stored");
+            warn!(%e, id, %value, "not stored");
             failed(e.to_string());
         }
     })

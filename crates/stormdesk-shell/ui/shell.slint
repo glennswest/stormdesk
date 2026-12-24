@@ -24,7 +24,7 @@ export struct GroupItem {
 component PanelButton inherits Rectangle {
     in property <string> label;
     in property <image> icon;
-    // Only the icon, where there is no room for the label (a vertical panel).
+    // Only the icon, where there is no room for the label (a vertical panel, or many apps).
     in property <bool> narrow;
     property <bool> has-icon: root.icon.width > 0;
     property <bool> icon-only: root.narrow && root.has-icon;
@@ -176,7 +176,10 @@ export component Panel inherits Window {
     // Fixed sizes along the panel, so a button's place follows from its index (WLIST-008).
     out property <length> gap: Tokens.space-1;
     out property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2;
-    property <length> button-size: root.vertical ? root.panel-height : root.panel-height * 3;
+    // WLIST-011: as wide as four times the panel's height, less where they would not all fit.
+    property <length> button-size: root.vertical ? root.panel-height
+        : clamp((root.width - 2 * root.menu-size - 3 * root.gap) / max(1, root.groups.length) - root.gap,
+            root.panel-height, root.panel-height * 4);
     out property <length> across: root.panel-height - 2 * root.gap;
     property <int> last-index: root.groups.length + 1;
 
@@ -276,6 +279,7 @@ export component Panel inherits Window {
             urgent: g.urgent;
             running: g.running;
             count: g.count;
+            narrow: root.button-size < 2 * root.panel-height;
             draggable: true;
             keyboard-focus: root.keyboard-active && root.focus-index == i + 1;
             clicked => { root.activate-group(i); }

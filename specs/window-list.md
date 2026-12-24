@@ -18,6 +18,7 @@ Show running applications in the panel, grouped by app, and let the user switch,
 | WLIST-008 | MUST | M1 | Drag to reorder pinned and running buttons; order persists. |
 | WLIST-009 | MUST | M1 | Only windows on the current workspace are shown by default (setting: all workspaces). |
 | WLIST-010 | MUST | M1 | App-id → icon/name resolved from XDG desktop entries; unknown app-ids get a generic icon and the window title. |
+| WLIST-011 | MUST | M1 | A button is as wide as four times the panel's height. Where not all fit, they get narrower alike, down to the panel's height; one with no room for its label shows only its icon. (#81) |
 
 Logic for WLIST-001…006, 008, 009 lives in `stormdesk-model::windows`, WLIST-010 in
 `stormdesk-model::apps`, with unit tests.

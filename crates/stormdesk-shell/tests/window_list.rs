@@ -32,10 +32,10 @@ const BTN_MIDDLE: u32 = 0x112;
 const KEY_A: u32 = 30;
 
 /// The panel on a 1920×1080 output: 40 px at the bottom, so its buttons are at y 1044–1076.
-/// The menu button takes 4–84; window-list button `i` starts at 88 + 124 i and is 120 wide.
+/// The menu button takes 4–84; window-list button `i` starts at 88 + 164 i and is 160 wide.
 const BUTTON_Y: f64 = 1060.0;
 fn button_x(i: u32) -> f64 {
-    f64::from(88 + 124 * i + 60)
+    f64::from(88 + 164 * i + 80)
 }
 
 struct Shell {
@@ -305,7 +305,7 @@ fn wlist_008_drag_reorders_and_keeps() {
     shell.comp.state_mut().pointer_button(BTN_LEFT, true, t);
     for step in 1..=12 {
         let t = shell.tick();
-        let x = button_x(0) + 124.0 * f64::from(step) / 12.0;
+        let x = button_x(0) + 164.0 * f64::from(step) / 12.0;
         shell.comp.state_mut().pointer_motion((x, BUTTON_Y), t);
         shell.comp.dispatch(Duration::from_millis(10)).unwrap();
     }
@@ -508,6 +508,42 @@ fn comp_010_b_a_click_without_a_movement_reaches_the_menu() {
         assert_eq!(shell.request(), ShellToCompositor::RequestLaunchToken);
         let id = "org.example.A.desktop";
         assert_eq!(saved_menu(&dir).launches.get(id), Some(&started));
+    }
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// WLIST-011: with more apps than fit at their full width, the last one's button is still on the
+/// panel, before the clock.
+#[test]
+fn wlist_011_many_apps_all_fit() {
+    let dir = scratch("wl-many");
+    let mut shell = with_two_apps(&dir);
+    let windows = (1..=20)
+        .map(|i| window(i, &format!("app{i}"), &format!("Window {i}")))
+        .collect();
+    shell
+        .feed
+        .send(CompositorToShell::Windows {
+            windows,
+            focused: None,
+        })
+        .unwrap();
+    // 1920 less the menu, the clock and three gaps, by 20, less a gap.
+    let pitch = f64::from(1920 - 160 - 12) / 20.0;
+    let last = 88.0 + pitch * 19.5;
+    let end = Instant::now() + LIMIT;
+    loop {
+        shell.settle();
+        shell.button((last, BUTTON_Y), BTN_LEFT);
+        let want = ShellToCompositor::ActivateWindow {
+            window: WindowId(20),
+        };
+        // The first clicks may come before the shell has the windows.
+        if shell.requests.try_iter().any(|r| r == want) {
+            break;
+        }
+        assert!(Instant::now() < end, "the last button is under the click");
     }
     shell.finish();
     std::fs::remove_dir_all(&dir).unwrap();
