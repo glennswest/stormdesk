@@ -45,6 +45,7 @@ and libGLESv2 when it runs.
 
 The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and runs
 `cargo xtask ci`. stormcentral runs it on a fresh build VM (`sc-build scripts/build.sh`).
+`packaging/build-and-publish.sh` builds the same way and publishes the RPMs when everything passed.
 
 ```
 cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
