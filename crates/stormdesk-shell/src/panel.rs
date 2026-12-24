@@ -39,8 +39,8 @@ use stormdesk_proto::window_list::WindowListFile;
 use tracing::{debug, info, warn};
 
 use crate::ipc::Requests;
-use crate::settings::ShellSettings;
 use crate::menu::MenuView;
+use crate::settings::ShellSettings;
 use crate::ui::{GroupItem, Panel};
 
 /// How the panel starts.
@@ -1080,7 +1080,10 @@ mod tests {
         index.insert("stormdesk-terminal.desktop", entry, None);
         tx.send(index).unwrap();
         shared.poll_apps();
-        let terminal = [("stormdesk-terminal.desktop".to_owned(), "Terminal".to_owned())];
+        let terminal = [(
+            "stormdesk-terminal.desktop".to_owned(),
+            "Terminal".to_owned(),
+        )];
         assert_eq!(shared.menu_favourites(), terminal);
         assert_eq!(shared.menu_categories(), [Category::System]);
         assert_eq!(shared.menu_apps(Some(Category::System)), terminal);

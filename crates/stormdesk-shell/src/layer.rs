@@ -510,9 +510,15 @@ impl Panels {
         let done = Rc::new(Cell::new(false));
         let d = done.clone();
         let edge = edge_name(self.settings.edge);
-        let menu = MenuView::new(&self.shared, &req, self.settings.dark, Some(edge), move || {
-            d.set(true);
-        });
+        let menu = MenuView::new(
+            &self.shared,
+            &req,
+            self.settings.dark,
+            Some(edge),
+            move || {
+                d.set(true);
+            },
+        );
         let menu = match menu {
             Ok(m) => m,
             Err(e) => {

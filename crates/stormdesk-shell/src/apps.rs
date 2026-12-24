@@ -6,8 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rustix::fs::inotify::{self, WatchFlags};
 use rustix::fd::OwnedFd;
+use rustix::fs::inotify::{self, WatchFlags};
 use stormdesk_model::apps::{AppIndex, applications_dirs, desktop_file_id};
 use tracing::{debug, warn};
 

@@ -520,7 +520,7 @@ export component AppMenu inherits Window {
     background: root.overlay ? transparent : Tokens.surface-1;
 
     property <length> pad: Tokens.space-2;
-    property <length> row: Tokens.panel-height - Tokens.space-3;
+    property <length> row-h: Tokens.panel-height - Tokens.space-3;
     property <length> card-w: Tokens.panel-height * 16;
     property <length> card-h: root.overlay ? min(Tokens.panel-height * 12, root.height - Tokens.panel-height * 2) : Tokens.panel-height * 12;
     property <length> button-h: Tokens.panel-height - Tokens.space-2;
@@ -538,10 +538,10 @@ export component AppMenu inherits Window {
 
     function show-app(i: int) {
         root.app-index = i;
-        if i * root.row < -list.viewport-y {
-            list.viewport-y = -i * root.row;
-        } else if (i + 1) * root.row > list.height - list.viewport-y {
-            list.viewport-y = list.height - (i + 1) * root.row;
+        if i * root.row-h < -list.content-y {
+            list.content-y = -i * root.row-h;
+        } else if (i + 1) * root.row-h > list.height - list.content-y {
+            list.content-y = list.height - (i + 1) * root.row-h;
         }
     }
 
@@ -667,12 +667,12 @@ export component AppMenu inherits Window {
                 y: root.body-y;
                 width: root.column-w;
                 height: root.body-h;
-                viewport-width: self.width;
-                viewport-height: max(self.height, root.favourites.length * root.row);
+                content-width: self.width;
+                content-height: max(self.height, root.favourites.length * root.row-h);
                 for f[i] in root.favourites: MenuRow {
-                    y: i * root.row;
+                    y: i * root.row-h;
                     width: root.column-w;
-                    height: root.row;
+                    height: root.row-h;
                     label: f.label;
                     selected: root.pane == 2 && i == root.favourite-index;
                     active: true;
@@ -694,12 +694,12 @@ export component AppMenu inherits Window {
                 y: root.body-y;
                 width: root.column-w;
                 height: root.body-h;
-                viewport-width: self.width;
-                viewport-height: max(self.height, root.categories.length * root.row);
+                content-width: self.width;
+                content-height: max(self.height, root.categories.length * root.row-h);
                 for c[i] in root.categories: MenuRow {
-                    y: i * root.row;
+                    y: i * root.row-h;
                     width: root.column-w;
-                    height: root.row;
+                    height: root.row-h;
                     label: c;
                     selected: root.query == "" && i == root.category;
                     active: root.pane == 1;
@@ -707,8 +707,8 @@ export component AppMenu inherits Window {
                     clicked => { root.category-chosen(i); }
                 }
                 over := TouchArea {
-                    property <int> index: floor(self.mouse-y / root.row);
-                    height: root.categories.length * root.row;
+                    property <int> index: floor(self.mouse-y / root.row-h);
+                    height: root.categories.length * root.row-h;
                     pointer-event(ev) => {
                         if ev.kind == PointerEventKind.move && self.index >= 0 && self.index < root.categories.length {
                             root.category-hovered(self.index, self.mouse-x, self.mouse-y, root.column-w + root.pad, self.height);
@@ -733,12 +733,12 @@ export component AppMenu inherits Window {
                 y: root.body-y;
                 width: root.card-w - 4 * root.pad - 2 * root.column-w;
                 height: root.body-h;
-                viewport-width: self.width;
-                viewport-height: max(self.height, root.apps.length * root.row);
+                content-width: self.width;
+                content-height: max(self.height, root.apps.length * root.row-h);
                 for a[i] in root.apps: MenuRow {
-                    y: i * root.row;
+                    y: i * root.row-h;
                     width: list.width;
-                    height: root.row;
+                    height: root.row-h;
                     label: a.label;
                     selected: root.pane == 0 && i == root.app-index;
                     active: true;
@@ -749,7 +749,7 @@ export component AppMenu inherits Window {
             if root.apps.length == 0: Text {
                 x: list.x + Tokens.space-2;
                 y: root.body-y;
-                height: root.row;
+                height: root.row-h;
                 text: "No apps found";
                 color: Tokens.text-secondary;
                 font-size: Tokens.font-1;

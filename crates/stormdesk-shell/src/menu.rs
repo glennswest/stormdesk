@@ -157,7 +157,10 @@ impl Open {
 
     /// The pointer is over a category (MENU-004).
     fn hovered(self: &Rc<Self>, index: usize, at: (f32, f32), edge: (f32, f32)) {
-        let searching = self.menu.upgrade().is_none_or(|m| !m.get_query().is_empty());
+        let searching = self
+            .menu
+            .upgrade()
+            .is_none_or(|m| !m.get_query().is_empty());
         if searching {
             return;
         }
