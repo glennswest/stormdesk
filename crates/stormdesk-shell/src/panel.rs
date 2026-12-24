@@ -979,8 +979,8 @@ mod tests {
             asked
         };
         let stay = ShellToCompositor::CancelLogOut;
-        assert_eq!(asked(&|s| s.dismiss()), [stay.clone()]);
-        assert_eq!(asked(&|s| s.choose(2)), [stay.clone()]);
+        assert_eq!(asked(&|s| s.dismiss()), std::slice::from_ref(&stay));
+        assert_eq!(asked(&|s| s.choose(2)), std::slice::from_ref(&stay));
         assert_eq!(
             asked(&|s| s.choose(1)),
             [ShellToCompositor::LogOut { force: true }]
