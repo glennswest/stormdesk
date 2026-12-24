@@ -186,7 +186,9 @@ fn check_colours() -> Result<()> {
         }
     }
     if hits > 0 {
-        bail!("{hits} literal colour(s), toolkit widget import(s) or window(s) without the theme's font in .slint files (THEME-003)");
+        bail!(
+            "{hits} literal colour(s), toolkit widget import(s) or window(s) without the theme's font in .slint files (THEME-003)"
+        );
     }
     println!("check-colours: ok");
     Ok(())
