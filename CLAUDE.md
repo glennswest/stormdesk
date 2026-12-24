@@ -131,13 +131,13 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - In progress: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
-- In progress: #80. Published (2026-12-24): the RPMs of 698debb are in stream `dev` of forge's `stormdesk` channel,
+- In progress: #80. Published (2026-12-24): the RPMs of 89d5542 are in stream `dev` of forge's `stormdesk` channel,
   checked by metadata, checksum and signature. Left: the StormCOS Lite session runs
   `packaging/prove_install.py` on its Linux live ISO; #80 closes when that passes. Then the `desktop` image.
 - Done (2026-12-24): the unit in the greeter's package (BOOT-008), `Terminal=true` (MENU-013), the image's
-  recipe (`docs/image.md`), all in the RPMs of 698debb.
-- Done (2026-12-24): #97 (login leaves the runtime directory of the user's other sessions alone). Open from it:
-  #100, where an absolute pointer shows before it first moves.
+  recipe (`docs/image.md`), all in the RPMs of 89d5542.
+- Done (2026-12-24): #97 (login leaves the runtime directory of the user's other sessions alone).
+- Done (2026-12-24): #98 (the theme's typeface in every window), #100 (the pointer where it is from the start).
 - Owner, 2026-12-24: no C in the base image, the browser or the desktop. What is left here: `libc.so.6` (#102),
   `libm.so.6` (#103), `libgcc_s.so.1` (#104) and the loader (#105), which every packaged program or most of them
   link; `dbus-daemon` with its six libraries (#106); and, not shipped, the compositor's `c-*` features (#107).
