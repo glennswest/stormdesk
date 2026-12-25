@@ -144,7 +144,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   linked with stormrt, the C library in Rust (ADR-0017, `scripts/stormrt.version`; #102 to #105 done). What is left
   here: a message bus in Rust in place of `dbus-daemon`, without which settings cannot be changed (#106); and, not
   shipped, the compositor's `c-*` features (#107).
-- Code complete (2026-12-25), not proven on StormKernel yet: #108, clock reads on a kernel whose vDSO has no clock
+- Done (2026-12-25), also seen on StormKernel in QEMU: #108, clock reads on a kernel whose vDSO has no clock
   (COMP-001-c): rustix makes the system call, by a feature in the workspace's `Cargo.toml`. Do not use `rustix::param`.
 - Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
   devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
