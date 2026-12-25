@@ -58,7 +58,7 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 i-slint-core = { version = "=1.19.1", default-features = false, features = ["std", "image-decoders", "svg"] }
 # ADR-0006: the peer credentials (SO_PEERCRED) of a process connecting to the private socket.
 # ADR-0012: device files, their ioctls and the kernel's messages about them.
-rustix = { version = "1", features = ["fs", "net", "process", "time"] }
+rustix = { workspace = true, features = ["fs", "net", "process", "time"] }
 
 # The nested backend (COMP-001, ADR-0010): a client of the host compositor, on the Rust Wayland
 # client as the apps are (ADR-0009), drawing into wl_shm buffers.

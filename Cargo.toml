@@ -65,6 +65,11 @@ sha2 = "0.10"
 walkdir = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde_json = "1"
+# #108: rustix ends the program at a clock read if the kernel's vDSO has no clock in it. This feature is
+# for programs that hand rustix what the kernel gave them; nobody does, so it knows of no vDSO and makes
+# the system call. It holds for every crate on rustix 1, Smithay too. `rustix::param` knows nothing then:
+# do not use it. rustix calls the feature experimental; the compositor's `tests/clock.rs` watches it.
+rustix = { version = "1", features = ["use-explicitly-provided-auxv"] }
 # Wayland client side: the shell's layer-shell panel (PANEL-001) and the compositor's test clients.
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop"] }
 wayland-client = "0.31"

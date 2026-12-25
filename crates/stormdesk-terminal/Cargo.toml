@@ -26,7 +26,7 @@ tracing-subscriber.workspace = true
 # The system's monospace family: Slint takes families by name only. The vendored copy (#65).
 fontique = "0.12"
 # TERM-001: the pseudo-terminal, without unsafe code of ours.
-rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "termios"] }
+rustix = { workspace = true, features = ["fs", "process", "pty", "stdio", "termios"] }
 
 [dev-dependencies]
 stormdesk-compositor.workspace = true

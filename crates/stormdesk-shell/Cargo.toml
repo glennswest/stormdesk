@@ -35,7 +35,7 @@ zbus.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
 # MENU-009: hear of desktop entries that come and go (inotify).
-rustix = { version = "1", features = ["fs"] }
+rustix = { workspace = true, features = ["fs"] }
 
 [build-dependencies]
 slint-build.workspace = true

@@ -21,7 +21,7 @@ slint.workspace = true
 i-slint-core = { version = "=1.19.1", default-features = false, features = ["std"] }
 fontique = { version = "0.12", default-features = false, features = ["std"] }
 anyhow.workspace = true
-rustix = { version = "1", features = ["fs", "net"] }
+rustix = { workspace = true, features = ["fs", "net"] }
 
 [lints]
 workspace = true

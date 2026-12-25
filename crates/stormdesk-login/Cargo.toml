@@ -16,7 +16,7 @@ tracing-subscriber.workspace = true
 # Becoming the user, the runtime directory's owner and the peer's user ID, without unsafe code.
 nix = { version = "0.31", features = ["fs", "hostname", "process", "signal", "socket", "user"] }
 # The session's controlling terminal.
-rustix = { version = "1", features = ["process", "stdio"] }
+rustix = { workspace = true, features = ["process", "stdio"] }
 # The boot stages and the journal (BOOT).
 serde_json.workspace = true
 # LOGIN-003 (ADR-0013). Checking only: neither needs its random number source.

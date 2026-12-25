@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (a kernel without a clock in its vDSO)
+- **fix:** the compositor no longer ends at its first clock read, for input or at the start of a drag, on a kernel whose
+  vDSO has no clock in it, as StormKernel's with its random module (#108, COMP-001-c). It asks the kernel instead.
+
 ### 2026-12-25 (no C in the programs)
 - **change:** what we ship is linked with stormrt, the C library in Rust, in place of musl (ADR-0017): no C library,
   C maths or C unwinder is in the programs any more (#102 to #104). `scripts/stormrt.version` pins it.

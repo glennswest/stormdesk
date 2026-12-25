@@ -70,6 +70,8 @@ and background are dark; when the shell ends, they are light until it says so ag
 **COMP-023-a** — Given the panel and a window, when the window asks to be fullscreen, then it has the
 output's size at its corner and covers the panel, and a click at the bottom reaches it; when it stops,
 it is where it was.
+**COMP-001-c** — Given a kernel whose vDSO has no clock in it, when the compositor reads the time, for
+input or for a drag, then it gets it by the system call and keeps running (#108).
 **COMP-021-a** — Given Ctrl and Alt held, when F2 is pressed, then the compositor asks the seat for
 virtual terminal 2 and no client sees the key; F2 alone goes to the focused client.
 **COMP-021-b** — Given the compositor on a virtual terminal, when the user switches to another and
