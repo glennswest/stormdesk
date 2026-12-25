@@ -314,14 +314,12 @@ impl Displays {
     pub fn look(&mut self) {
         let news = std::iter::from_fn(|| self.news.as_ref()?.next());
         // All are read, so that none is left for the next look.
-        let changed = news.fold(false, |changed, event| {
-            changed
-                || match event {
-                    DeviceEvent::Changed(d) => d.kind == Kind::Display,
-                    DeviceEvent::Lost => true,
-                    DeviceEvent::Added(_) | DeviceEvent::Removed(_) => false,
-                }
+        let ours = news.filter(|event| match event {
+            DeviceEvent::Changed(d) => d.kind == Kind::Display,
+            DeviceEvent::Lost => true,
+            DeviceEvent::Added(_) | DeviceEvent::Removed(_) => false,
         });
+        let changed = ours.count() > 0;
         let names = self.card_names();
         self.cards.retain(|c| names.contains(&c.name));
         for name in names {
