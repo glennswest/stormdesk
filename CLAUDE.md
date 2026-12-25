@@ -128,11 +128,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-24): `drm-test` goes from the greeter into a session and back as #81's proof does
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
   The `desktop` image needs `dbus-daemon` for its settings.
-- Code complete, not proven on a pve VM: #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
+- Code complete, not proven on a pve VM (every monitor, also late ones, since 3d98ed0): #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
-- Code complete, install not proven (label `code-complete`): #80. Published (2026-12-24): the RPMs of 4df788f, the first static ones that ask for no C library
-  (ADR-0016), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
+- Code complete, install not proven (label `code-complete`): #80. Published (2026-12-25): the RPMs of 3d98ed0, static and asking for no C library (ADR-0016), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
   Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
   (stormcos-lite#50). That waits for stormdnf#24 (it refuses `xkeyboard-config`'s Lua script); #80 closes when it
   passes. Then the `desktop` image. A plain `yum install stormdesk` also needs the fonts and keyboard data in a
