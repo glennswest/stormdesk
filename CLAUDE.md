@@ -143,12 +143,12 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   linked with stormrt, the C library in Rust (ADR-0017, `scripts/stormrt.version`; #102 to #105 done), without link-time
   optimisation, as no panic could be caught with it (stormrt#12). What is left
   here is not shipped: the compositor's `c-*` features (#107).
-- Done (2026-12-25), not published: #106, the message bus in Rust: `stormdesk-bus`, busd in a program of ours (ADR-0018),
+- Done and published (2026-12-25, ab36380): #106, the message bus in Rust: `stormdesk-bus`, busd in a program of ours (ADR-0018),
   started by a session that is given no bus. It starts no services by name.
 - Done (2026-12-25), also seen on StormKernel in QEMU: #108, clock reads on a kernel whose vDSO has no clock
   (COMP-001-c): rustix makes the system call, by a feature in the workspace's `Cargo.toml`. Do not use `rustix::param`.
 - Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
   devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
-- Owner, 2026-12-25: everything but the working screen (#81) is paused. The channel stays at ad167ec, which
-  stormcos-lite's proof uses; publish a later commit (with #106) when work goes on.
+- Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
+  goes into StormCOS Lite: the RPMs of ab36380 are in stream `dev`.
