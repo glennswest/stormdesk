@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (panics are caught again)
+- **fix:** a panic in one task or thread no longer ends the whole program. It did in the packages of 6c4ee5b and
+  a7ccde3, where stormrt met link-time optimisation, which is off now (#104).
+- **test:** the release build runs a program that panics, built as what ships, before it packages.
+
 ### 2026-12-25 (a kernel without a clock in its vDSO)
 - **fix:** the compositor no longer ends at its first clock read, for input or at the start of a drag, on a kernel whose
   vDSO has no clock in it, as StormKernel's with its random module (#108, COMP-001-c). It asks the kernel instead.

@@ -85,7 +85,9 @@ unwrap_used = "warn"
 expect_used = "warn"
 
 [profile.release]
-lto = "thin"
+# #104: with stormrt v0.3.2 no panic can be caught in a program made with link-time optimisation.
+# `scripts/release.sh` checks it.
+lto = "off"
 codegen-units = 1
 
 # #65: fontique, which Slint uses for fonts, with its Linux backend reading the system's font

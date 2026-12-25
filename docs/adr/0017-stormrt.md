@@ -24,4 +24,6 @@ and its calls end in Rust.
 - The runtime needs a nightly compiler, which stormrt pins. Our own code stays on stable.
 - `setuid` and its relatives fail in a process with more than one thread. `stormdesk-login` calls them in a
   process that it has just started for that (ADR-0013), before any thread.
+- No link-time optimisation: with it, stormrt v0.3.2 cannot unwind, and any panic ends the program (#104).
+  `scripts/release.sh` runs a program that panics, built as what ships, before it packages.
 - Unit tests run on glibc. What differs shows in `drm-test` only.

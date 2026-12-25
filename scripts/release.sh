@@ -15,6 +15,8 @@ shipped=$(uname -m)-unknown-linux-gnu
 stormrt=$(scripts/stormrt.sh)
 cargo --config "$stormrt/config.toml" build --locked --release --workspace --exclude xtask --bins --target "$shipped"
 cargo xtask check-static "$target/$shipped/release"
+# A panic in one task must not end the program (#104).
+cargo --config "$stormrt/config.toml" run --locked --release -p stormdesk-notifyd --example panics --target "$shipped"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 packaging/build-rpm.sh "$target/$shipped/release" "$out"
