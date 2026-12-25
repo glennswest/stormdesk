@@ -131,7 +131,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Code complete, not proven on a pve VM (every monitor, also late ones, since 3d98ed0): #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
-- Code complete, install not proven (label `code-complete`): #80. Published (2026-12-25): the RPMs of a7ccde3 (with #108's fix), static and without C (ADR-0016, ADR-0017), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
+- Code complete, install not proven (label `code-complete`): #80. Published (2026-12-25): the RPMs of ad167ec (with the fixes of #108 and #104), static and without C (ADR-0016, ADR-0017), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
   Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
   (stormcos-lite#50). That waits for stormdnf#24 (it refuses `xkeyboard-config`'s Lua script); #80 closes when it
   passes. Then the `desktop` image. A plain `yum install stormdesk` also needs the fonts and keyboard data in a
@@ -141,7 +141,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Done (2026-12-24): #97 (login leaves the runtime directory of the user's other sessions alone).
 - Done (2026-12-24): #98 (the theme's typeface in every window), #100 (the pointer where it is from the start).
 - Owner, 2026-12-24: no C in the base image, the browser or the desktop. The packaged programs are static and
-  linked with stormrt, the C library in Rust (ADR-0017, `scripts/stormrt.version`; #102 to #105 done). What is left
+  linked with stormrt, the C library in Rust (ADR-0017, `scripts/stormrt.version`; #102 to #105 done), without link-time
+  optimisation, as no panic could be caught with it (stormrt#12). What is left
   here: a message bus in Rust in place of `dbus-daemon`, without which settings cannot be changed (#106); and, not
   shipped, the compositor's `c-*` features (#107).
 - Done (2026-12-25), also seen on StormKernel in QEMU: #108, clock reads on a kernel whose vDSO has no clock
