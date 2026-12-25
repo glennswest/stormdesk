@@ -16,7 +16,10 @@ const NAMES: [&[u8]; 2] = [b"clock_gettime", b"getcpu"];
 
 fn places(image: &[u8], name: &[u8]) -> Vec<usize> {
     let windows = image.windows(name.len()).enumerate();
-    windows.filter(|(_, w)| *w == name).map(|(i, _)| i).collect()
+    windows
+        .filter(|(_, w)| *w == name)
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The vDSO's address and what is in it.
