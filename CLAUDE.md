@@ -133,7 +133,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
 - Code complete, install not proven (label `code-complete`): #80. Published (2026-12-25): the RPMs of ad167ec (with the fixes of #108 and #104), static and without C (ADR-0016, ADR-0017), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
   Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
-  (stormcos-lite#50). That waits for stormdnf#24 (it refuses `xkeyboard-config`'s Lua script); #80 closes when it
+  (stormcos-lite#50). stormdnf#24, which it waited for, is done (28ba805); #80 closes when it
   passes. Then the `desktop` image. A plain `yum install stormdesk` also needs the fonts and keyboard data in a
   channel that is on by default (stormstar#32).
 - Done (2026-12-24): the unit in the greeter's package (BOOT-008), `Terminal=true` (MENU-013), the image's

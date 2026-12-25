@@ -1,6 +1,8 @@
 # The `desktop` image of StormCOS Lite
 
-What stormcos-lite needs for it (#81, stormcos-lite#40). Nobody has composed or booted this yet.
+What stormcos-lite needs for it (#81, stormcos-lite#40). stormcos-lite writes the image itself, on StormKernel, on its
+branch `work/desktop-51` (stormcos-lite#51); its first try is under way (2026-12-25). What follows is what our packages
+need on either kernel, and an example.
 
 ## Packages
 
@@ -31,9 +33,10 @@ arch = "x86_64"
 ```
 
 - `stormdesk-dev` is stream `dev` of forge's `stormdesk` channel.
-- The programs are static (ADR-0016), so they bring no C library.
+- The programs are static and without C (ADR-0016, ADR-0017), so they bring no C library.
 - There is no message bus in it: `dbus-daemon` is C. Settings cannot be changed until #106 has one in Rust.
-- The keymaps and fonts come as requirements, from Fedora. There is no Mesa.
+- The keymaps and fonts come as requirements, from Fedora. There is no Mesa. Fedora's `xkeyboard-config` needs stormdnf
+  from 28ba805 on (stormdnf#24). Without keymaps the compositor ends at its start.
 
 ## The machine
 
@@ -41,7 +44,7 @@ arch = "x86_64"
   that target, with rustysd (stormcos-lite#44). An init without units runs `/usr/bin/stormdesk-login --tabs` as
   root and starts it again when it ends.
 - **No console login on tty1 to tty6.** The one on the serial console stays.
-- **Kernel, Linux for now:** a DRM driver with dumb buffers (`virtio-gpu` or `bochs` on a VM), `evdev`, and the
+- **Kernel:** a DRM driver with dumb buffers (`virtio-gpu` or `bochs` on a VM), `evdev`, and the
   keyboard's and mouse's drivers (`atkbd`, `psmouse`, `usbhid`, `virtio_input`), loaded before the login starts.
 - **Mounted:** `/dev`, `/dev/pts`, `/proc`, `/sys`, and a writable `/run` and `/tmp`.
 - **The devices' groups:** `/etc/group` has `video` and `input`, `/dev/dri/*` belongs to `video` and
