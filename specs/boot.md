@@ -24,7 +24,7 @@ the log one key away.
 | BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. |
 | BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
 | BOOT-008 | MUST | M1 | The greeter's package has a unit for init that starts `stormdesk-login --tabs` with `graphical.target`, in the stage *Desktop*, so that a machine with the package boots to the boot screen and the login. No other login is started on the terminals of the tabs. |
-| BOOT-009 | MUST | M1 | `stormdesk-early` shows the boot screen from the initramfs on, before `stormdesk-login` runs, without the bar and the buttons. It draws on every monitor of every display device, in the mode the compositor chooses, and on the firmware's framebuffer while there is no device; it goes on when a driver takes the display over and when the root directory changes. |
+| BOOT-009 | MUST | M1 | `stormdesk-early` shows the boot screen from the initramfs on, before `stormdesk-login` runs, without the bar and the buttons. It draws on every monitor of every display device, in the mode the compositor chooses, also on one that is connected later, and on the firmware's framebuffer while there is no device; it goes on when a driver takes the display over and when the root directory changes. |
 | BOOT-010 | MUST | M1 | `stormdesk-login --tabs` takes the display over from it. The picture stays until the first tab's is there: the monitor is not turned off and nothing else is shown between. |
 
 ## Acceptance tests
@@ -41,6 +41,12 @@ the lines that are both show; given it is scrolled up when a line comes, then th
 **BOOT-007-a** — Given a line with an escape sequence, then it has none when it is shown.
 **BOOT-009-a** — Given an initramfs that starts `stormdesk-early`, then the boot screen shows before the root
 file system is mounted, and a stage that fails after the change of the root directory shows on it.
+**BOOT-009-b** — Given two display devices, then the boot screen shows on both.
+**BOOT-009-c** — Given a display device with one of two monitors connected, when the other is connected, taken
+away and connected again, then the boot screen is drawn on it each time.
+**BOOT-009-d** — Given a machine that UEFI firmware started, with no display device at first, then the boot
+screen shows on the firmware's framebuffer; when the kernel's simple driver comes, and then the display's own,
+then it shows with each.
 **BOOT-010-a** — Given that screen, when `stormdesk-login --tabs` starts, then every picture taken of the
 display until the tabs are there has the boot screen on it.
 

@@ -17,6 +17,7 @@ use slint::platform::software_renderer::{
 };
 use slint::platform::{Platform, WindowAdapter};
 use slint::{PhysicalSize, PlatformError};
+use stormdesk_compositor::devices::{self, DeviceEvent, Kind};
 use stormdesk_compositor::drm::{FirstMode, heads};
 use stormdesk_compositor::reexports::drm::Device as DrmDevice;
 use stormdesk_compositor::reexports::drm::buffer::{Buffer as _, DrmFourcc};
@@ -24,6 +25,9 @@ use stormdesk_compositor::reexports::drm::control::dumbbuffer::DumbBuffer;
 use stormdesk_compositor::reexports::drm::control::{ClipRect, Device, framebuffer};
 use stormdesk_greeter::boot::BootView;
 use stormdesk_proto::login::Stage;
+
+/// Between two tries to light a monitor that could not be.
+const AGAIN: Duration = Duration::from_secs(1);
 
 type Next = Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>;
 
@@ -181,6 +185,69 @@ struct Used {
     name: String,
     card: Card,
     monitors: Vec<Monitor>,
+    /// Off the display, or about to be: their memory is given back once the others are drawn.
+    old: Vec<Monitor>,
+    /// How many monitors there were at the last look, and when that was.
+    looked: Option<(usize, Instant)>,
+}
+
+impl Used {
+    /// Have a picture for each monitor there is now, and none for others. A monitor is asked what
+    /// it is each time, which takes a while: only when the kernel says that something `changed`, or
+    /// one is still dark.
+    fn look(&mut self, changed: bool, stages: &[Stage]) {
+        let dark = |wanted: usize| self.monitors.is_empty() || self.monitors.len() < wanted;
+        if self
+            .looked
+            .is_some_and(|(wanted, at)| !changed && !(dark(wanted) && at.elapsed() >= AGAIN))
+        {
+            return;
+        }
+        let heads = heads(&self.card).unwrap_or_default();
+        self.looked = Some((heads.len(), Instant::now()));
+        let same = |a: &FirstMode, b: &FirstMode| {
+            (a.connector, a.crtc) == (b.connector, b.crtc) && a.mode == b.mode
+        };
+        let (stay, gone) = std::mem::take(&mut self.monitors)
+            .into_iter()
+            .partition(|m| heads.iter().any(|h| same(h, &m.head)));
+        self.monitors = stay;
+        self.old.extend::<Vec<_>>(gone);
+        for head in heads {
+            if self.monitors.iter().any(|m| same(&m.head, &head)) {
+                continue;
+            }
+            match Monitor::new(&self.card, head) {
+                Ok(m) => {
+                    m.picture.view.update(stages, false);
+                    self.monitors.push(m);
+                }
+                Err(e) => eprintln!("stormdesk-early: a monitor: {e:#}"),
+            }
+        }
+    }
+
+    fn draw(&mut self) {
+        for mut m in std::mem::take(&mut self.monitors) {
+            let new = !m.lit;
+            match m.draw(&self.card) {
+                Ok(()) => {
+                    if new {
+                        let (w, h) = m.picture.size;
+                        eprintln!("stormdesk-early: drawing on {}, {w}x{h}", self.name);
+                    }
+                    self.monitors.push(m);
+                }
+                // It is gone, or another program's: looked for anew.
+                Err(_) => self.old.push(m),
+            }
+        }
+        // An error means that they went with their device.
+        for m in self.old.drain(..) {
+            let _ = self.card.destroy_framebuffer(m.frame);
+            let _ = self.card.destroy_dumb_buffer(m.buffer);
+        }
+    }
 }
 
 /// The firmware's framebuffer.
@@ -222,6 +289,8 @@ fn rgb565([b, g, r, _]: [u8; 4]) -> [u8; 2] {
 pub struct Displays {
     dev: OwnedFd,
     sys: OwnedFd,
+    /// The kernel's messages, `None` where it has none.
+    news: Option<devices::Monitor>,
     cards: Vec<Used>,
     firmware: Option<Firmware>,
     stages: Vec<Stage>,
@@ -232,6 +301,9 @@ impl Displays {
         Self {
             dev,
             sys,
+            news: devices::Monitor::new()
+                .inspect_err(|e| eprintln!("stormdesk-early: no news of monitors: {e}"))
+                .ok(),
             cards: Vec::new(),
             firmware: None,
             stages: Vec::new(),
@@ -240,6 +312,16 @@ impl Displays {
 
     /// Use what display devices have come, and forget those that went.
     pub fn look(&mut self) {
+        let news = std::iter::from_fn(|| self.news.as_ref()?.next());
+        // All are read, so that none is left for the next look.
+        let changed = news.fold(false, |changed, event| {
+            changed
+                || match event {
+                    DeviceEvent::Changed(d) => d.kind == Kind::Display,
+                    DeviceEvent::Lost => true,
+                    DeviceEvent::Added(_) | DeviceEvent::Removed(_) => false,
+                }
+        });
         let names = self.card_names();
         self.cards.retain(|c| names.contains(&c.name));
         for name in names {
@@ -250,19 +332,13 @@ impl Displays {
                     name,
                     card: Card(card),
                     monitors: Vec::new(),
+                    old: Vec::new(),
+                    looked: None,
                 });
             }
         }
-        for used in self.cards.iter_mut().filter(|c| c.monitors.is_empty()) {
-            for head in heads(&used.card).unwrap_or_default() {
-                match Monitor::new(&used.card, head) {
-                    Ok(m) => {
-                        m.picture.view.update(&self.stages, false);
-                        used.monitors.push(m);
-                    }
-                    Err(e) => eprintln!("stormdesk-early: a monitor: {e:#}"),
-                }
-            }
+        for used in &mut self.cards {
+            used.look(changed, &self.stages);
         }
         if !self.cards.is_empty() {
             // Its driver has the display, and the firmware's framebuffer with it.
@@ -270,6 +346,8 @@ impl Displays {
         } else if self.firmware.is_none() {
             self.firmware = self.open_firmware();
             if let Some(f) = &self.firmware {
+                let (w, h) = f.picture.size;
+                eprintln!("stormdesk-early: drawing on the firmware's framebuffer, {w}x{h}");
                 f.picture.view.update(&self.stages, false);
             }
         }
@@ -346,10 +424,8 @@ impl Displays {
 
     pub fn draw(&mut self) {
         slint::platform::update_timers_and_animations();
-        // A monitor that cannot be drawn on is gone, or another program's: looked for anew.
         for used in &mut self.cards {
-            let card = &used.card;
-            used.monitors.retain_mut(|m| m.draw(card).is_ok());
+            used.draw();
         }
         if self.firmware.as_mut().is_some_and(|f| f.draw().is_err()) {
             self.firmware = None;

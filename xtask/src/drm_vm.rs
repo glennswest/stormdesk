@@ -59,7 +59,7 @@ const STEP: Duration = Duration::from_secs(20);
 /// What the root file system needs before udev can load the rest.
 const EARLY_MODULES: [&str; 4] = ["virtio_pci", "9pnet_virtio", "9p", "overlay"];
 /// What the early boot screen needs beside those.
-const DISPLAY_MODULES: [&str; 1] = ["virtio_gpu"];
+const DISPLAY_MODULES: [&str; 2] = ["virtio_gpu", "bochs"];
 
 const INIT: &str = "#!/bin/busybox sh
 /bin/busybox mkdir -p /proc /sys /dev /root
@@ -71,13 +71,26 @@ early=
 case $(/bin/busybox cat /proc/cmdline) in *drm-test-early*) early=1 ;; esac
 if [ $early ]; then
   # The boot screen from here on (BOOT-009), with the stages as an init reports them.
-  while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/display
+  firmware=
+  case $(/bin/busybox cat /proc/cmdline) in *display=firmware*) firmware=1 ;; esac
+  if [ $firmware ]; then
+    # As where the kernel has only the firmware's framebuffer; the display's own driver comes later.
+    /bin/busybox mkdir -p /dev/dri
+    /bin/busybox mount -t tmpfs none /dev/dri
+  else
+    while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/display
+  fi
   /bin/busybox mkdir -p /run
   /bin/busybox mount -t tmpfs run /run
   echo '{\"stage\":\"Hardware\",\"state\":\"done\"}
 {\"stage\":\"Storage\",\"state\":\"working\"}' > /run/boot-status
   /usr/bin/stormdesk-early &
   /bin/busybox sleep 4
+  if [ $firmware ]; then
+    # Then the kernel's simple driver for it.
+    /bin/busybox umount -l /dev/dri
+    /bin/busybox sleep 3
+  fi
 fi
 /bin/busybox mkdir -p /host /rw
 /bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /host
@@ -257,6 +270,8 @@ const COMMANDS: &str = "card=/sys/kernel/config/vkms/second
         systemctl status -n 20 --no-pager $unit
     done
 ) &
+exec < /dev/ttyS1
+echo \"guest: ready\"
 while read -r command; do
     echo \"guest: $command\"
     case $command in
@@ -273,6 +288,23 @@ while read -r command; do
     monitor-out) echo 2 > $card/connectors/k/status ;;
     monitor-in) echo 1 > $card/connectors/k/status ;;
     unplug) echo 0 > $card/enabled ;;
+    plug-two)
+        # One with two monitors, of which one is not connected yet.
+        modprobe vkms create_default_dev=0
+        mountpoint -q /sys/kernel/config || mount -t configfs config /sys/kernel/config
+        mkdir $card
+        for n in 1 2; do
+            mkdir $card/planes/p$n $card/crtcs/c$n $card/encoders/e$n $card/connectors/k$n
+            echo 1 > $card/planes/p$n/type
+            ln -s $card/crtcs/c$n $card/planes/p$n/possible_crtcs/c
+            ln -s $card/crtcs/c$n $card/encoders/e$n/possible_crtcs/c
+            ln -s $card/encoders/e$n $card/connectors/k$n/possible_encoders/e
+        done
+        echo 2 > $card/connectors/k2/status
+        echo 1 > $card/enabled ;;
+    late-out) echo 2 > $card/connectors/k2/status ;;
+    late-in) echo 1 > $card/connectors/k2/status ;;
+    go-on) touch /run/go-on ;;
     end)
         # The session, by the 15 characters the kernel keeps of its name.
         pkill -TERM -x stormdesk-sessi ;;
@@ -296,7 +328,7 @@ while read -r command; do
         until [ \"$(cat /sys/class/tty/tty0/active)\" = tty2 ]; do sleep 0.1; done
         echo \"guest: tty2 is shown\" ;;
     esac
-done < /dev/ttyS1
+done
 ";
 
 /// Whether this machine can run the test.
@@ -359,7 +391,12 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     let initrd = initramfs(root, &bin, &dir, &kernel_release, &fill)?;
     for (display, end) in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
-        let mut vm = Vm::start(&dir, display, display, "drm-test", &kernel_release, &initrd)?;
+        let machine = Machine {
+            name: display,
+            displays: &[display],
+            firmware: false,
+        };
+        let mut vm = Vm::start(&dir, &machine, "drm-test", &kernel_release, &initrd)?;
         let checked = check(&mut vm, libraries, end);
         told(&mut vm, checked)
             .with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
@@ -368,16 +405,10 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     if libraries == Libraries::Ours {
         let programs = dir.join("programs");
         login::install(&bin, &programs)?;
-        for (name, target, check) in login::CHECKS {
+        for (machine, target, check) in login::CHECKS {
+            let name = machine.name;
             println!("==> drm-test, {name}");
-            let mut vm = Vm::start(
-                &dir,
-                name,
-                "virtio-gpu-pci",
-                target,
-                &kernel_release,
-                &initrd,
-            )?;
+            let mut vm = Vm::start(&dir, &machine, target, &kernel_release, &initrd)?;
             let checked = check(&mut vm);
             told(&mut vm, checked).with_context(|| format!("the {name} check"))?;
         }
@@ -673,6 +704,22 @@ impl Screen {
     }
 }
 
+/// What a guest is started as.
+struct Machine<'a> {
+    /// What its log and pictures are called.
+    name: &'a str,
+    /// Its display devices. The first is the one looked at, the others are `display1` and so on.
+    displays: &'a [&'a str],
+    /// Started by UEFI firmware, which leaves a framebuffer. The display's driver comes late.
+    firmware: bool,
+}
+
+/// The UEFI firmware's code, where distributions put it.
+const FIRMWARE: [&str; 2] = [
+    "/usr/share/edk2/ovmf/OVMF_CODE.fd",
+    "/usr/share/OVMF/OVMF_CODE.fd",
+];
+
 struct Vm {
     qemu: Child,
     qmp: BufReader<UnixStream>,
@@ -682,15 +729,15 @@ struct Vm {
 }
 
 impl Vm {
-    /// Boot to `<target>.target`; the log and pictures are called `name`.
+    /// Boot `machine` to `<target>.target`.
     fn start(
         dir: &Path,
-        name: &str,
-        display: &str,
+        machine: &Machine,
         target: &str,
         release: &str,
         initrd: &Path,
     ) -> Result<Self> {
+        let name = machine.name;
         let log = dir.join(format!("{name}.log"));
         let picture = dir.join(format!("{name}.ppm"));
         // Socket paths are short of room, and the target directory may be deep.
@@ -708,17 +755,40 @@ impl Vm {
         .into_iter()
         .find(|k| std::fs::File::open(k).is_ok())
         .context("this machine's kernel cannot be read")?;
+        let mut devices: Vec<String> = Vec::new();
+        for (n, display) in machine.displays.iter().enumerate() {
+            devices.extend(["-device".into(), format!("{display},id=display{n}")]);
+        }
+        if machine.firmware {
+            let code = FIRMWARE.into_iter().find(|f| Path::new(f).exists());
+            let code = code.context("no UEFI firmware (OVMF) here")?;
+            // What it remembers, which it writes to.
+            let memory = dir.join("firmware-variables.fd");
+            std::fs::write(&memory, std::fs::read(code.replace("_CODE", "_VARS"))?)?;
+            devices.extend([
+                "-drive".into(),
+                format!("if=pflash,format=raw,readonly=on,file={code}"),
+                "-drive".into(),
+                format!("if=pflash,format=raw,file={}", memory.display()),
+            ]);
+        }
+        let shown = if machine.firmware {
+            " display=firmware"
+        } else {
+            ""
+        };
         let mut qemu = Command::new("qemu-system-x86_64")
             .args(["-machine", "q35,accel=kvm", "-cpu", "host"])
             .args(["-m", "2048", "-smp", "4", "-nodefaults", "-no-reboot"])
-            .args(["-display", "none", "-device", display])
+            .args(["-display", "none"])
+            .args(devices)
             .args(["-device", "virtio-tablet-pci"])
             .args(["-device", "virtio-keyboard-pci"])
             .args(["-kernel", &kernel, "-initrd"])
             .arg(initrd)
             .arg("-append")
             .arg(format!(
-                "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit={target}.target"
+                "console=ttyS0 quiet selinux=0 panic=-1 systemd.unit={target}.target{shown}"
             ))
             .arg("-serial")
             .arg(format!("file:{}", log.display()))
@@ -862,8 +932,20 @@ impl Vm {
         Ok(())
     }
 
+    /// Wait until the first display shows this.
     fn wait_for(
         &mut self,
+        what: &str,
+        limit: Duration,
+        seen: impl Fn(&Screen) -> bool,
+    ) -> Result<Screen> {
+        self.wait_for_on("display0", what, limit, seen)
+    }
+
+    /// Wait until the display device called `display` shows this.
+    fn wait_for_on(
+        &mut self,
+        display: &str,
         what: &str,
         limit: Duration,
         seen: impl Fn(&Screen) -> bool,
@@ -874,7 +956,8 @@ impl Vm {
                 bail!("the guest ended ({status}) before {what} was seen");
             }
             // Before the guest has set a mode there may be no picture to take.
-            let taken = self.qmp("screendump", json!({"filename": self.picture}));
+            let arguments = json!({"filename": self.picture, "device": display});
+            let taken = self.qmp("screendump", arguments);
             if taken.is_ok()
                 && let Ok(screen) = Screen::parse(&std::fs::read(&self.picture)?)
                 && seen(&screen)

@@ -11,12 +11,35 @@ const PASSWORD: &str = "storm";
 
 type Check = fn(&mut Vm) -> Result<()>;
 
+const fn on(name: &'static str, displays: &'static [&'static str]) -> Machine<'static> {
+    Machine {
+        name,
+        displays,
+        firmware: false,
+    }
+}
+
+const VIRTIO: &[&str] = &["virtio-gpu-pci"];
+
 /// Each in a guest of its own, with the target it boots to.
-pub(super) const CHECKS: [(&str, &str, Check); 4] = [
-    ("login", "drm-test-login", check),
-    ("tabs", "drm-test-tabs", check_tabs),
-    ("good-boot", "drm-test-tabs", check_good_boot),
-    ("early", "drm-test-early", check_early),
+pub(super) const CHECKS: [(Machine, &str, Check); 6] = [
+    (on("login", VIRTIO), "drm-test-login", check),
+    (on("tabs", VIRTIO), "drm-test-tabs", check_tabs),
+    (on("good-boot", VIRTIO), "drm-test-tabs", check_good_boot),
+    (on("early", VIRTIO), "drm-test-early", check_early),
+    (
+        on("early-two", &["virtio-gpu-pci", "bochs-display"]),
+        "drm-test-early",
+        check_early_two,
+    ),
+    (
+        Machine {
+            firmware: true,
+            ..on("early-firmware", &["VGA"])
+        },
+        "drm-test-early",
+        check_early_firmware,
+    ),
 ];
 
 const PROGRAMS: [&str; 9] = [
@@ -57,7 +80,7 @@ echo '{\"stage\":\"Network\",\"state\":\"working\"}' > /run/boot-status
 if grep -q drm-test-early /proc/cmdline; then
   # The early boot screen still shows what init reports, on the new root directory.
   echo '{\"stage\":\"Network\",\"state\":\"failed\",\"reason\":\"no DHCP answer on eth0\"}' > /run/boot-status
-  sleep 5
+  until [ -e /run/go-on ]; do sleep 0.2; done
 fi
 exec /run/programs/stormdesk-login \"$@\"
 ";
@@ -202,26 +225,89 @@ fn check_tabs(vm: &mut Vm) -> Result<()> {
     Ok(())
 }
 
-/// BOOT-009-a, BOOT-010-a: the boot screen from the initramfs on, and what follows takes its place.
+/// What the early boot screen says when it has a picture on a display.
+const DRAWS: &str = "stormdesk-early: drawing on ";
+
+/// BOOT-009-a, BOOT-009-c, BOOT-010-a: the boot screen from the initramfs on, on monitors that come
+/// later too, and what follows takes its place.
 fn check_early(vm: &mut Vm) -> Result<()> {
-    let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
-    let bar = |s: &Screen| is(s, 48, 38, DARK.accent);
-    // The mark, the progress bar and the ticks are in the middle.
-    let middle = |s: &Screen, colour: Rgb| {
-        (60..s.height).any(|y| (s.width / 4..s.width * 3 / 4).any(|x| is(s, x, y, colour)))
-    };
-    vm.wait_for("the early boot screen", BOOT, |s| {
-        !bar(s) && middle(s, DARK.accent)
+    early_to_failure(vm)?;
+    // A device with one monitor connected; the other comes, goes and comes again.
+    let second = format!("{DRAWS}card1,");
+    vm.wait_for_log("guest: ready", 1)?;
+    vm.tell("plug-two")?;
+    vm.wait_for_log(&second, 1)?;
+    vm.tell("late-in")?;
+    vm.wait_for_log(&second, 2)?;
+    vm.tell("late-out")?;
+    // Longer than between two looks.
+    std::thread::sleep(Duration::from_secs(1));
+    vm.tell("late-in")?;
+    vm.wait_for_log(&second, 3)?;
+    vm.tell("unplug")?;
+    std::thread::sleep(Duration::from_secs(1));
+    println!("    boot screen on a monitor that comes later: seen");
+    early_to_login(vm)
+}
+
+/// BOOT-009-b: on every display device.
+fn check_early_two(vm: &mut Vm) -> Result<()> {
+    for display in ["display0", "display1"] {
+        vm.wait_for_on(display, "the early boot screen", BOOT, |s| {
+            early(s, DARK.accent)
+        })?;
+    }
+    println!("    boot screen on two display devices: seen");
+    Ok(())
+}
+
+/// BOOT-009-d: on the firmware's framebuffer, then with the kernel's simple driver for it, then with
+/// the display's own.
+fn check_early_firmware(vm: &mut Vm) -> Result<()> {
+    early_to_failure(vm)?;
+    vm.wait_for_log(&format!("{DRAWS}the firmware's framebuffer"), 1)?;
+    vm.wait_for_log(&format!("{DRAWS}card"), 2)?;
+    vm.wait_for("the boot screen with the display's own driver", STEP, |s| {
+        early(s, DARK.error)
     })?;
+    picture(vm, "driver")?;
+    vm.wait_for_log("guest: ready", 1)?;
+    println!("    boot screen on the firmware's framebuffer and two drivers: seen");
+    early_to_login(vm)
+}
+
+/// Whether the early boot screen shows, with something in this colour in its middle: the mark, the
+/// progress bar and the ticks are there.
+fn early(s: &Screen, colour: Rgb) -> bool {
+    !is(s, 48, 38, DARK.accent) && middle(s, colour)
+}
+
+fn is(s: &Screen, x: usize, y: usize, Rgb(r, g, b): Rgb) -> bool {
+    s.at(x, y) == [r, g, b]
+}
+
+fn middle(s: &Screen, colour: Rgb) -> bool {
+    (60..s.height).any(|y| (s.width / 4..s.width * 3 / 4).any(|x| is(s, x, y, colour)))
+}
+
+/// From the start to a failure on the new root directory.
+fn early_to_failure(vm: &mut Vm) -> Result<()> {
+    vm.wait_for("the early boot screen", BOOT, |s| early(s, DARK.accent))?;
     ensure!(
         !vm.log().contains("systemd["),
         "the first picture came after the initramfs"
     );
     picture(vm, "first")?;
     vm.wait_for("a failure on the early boot screen", BOOT, |s| {
-        !bar(s) && middle(s, DARK.error)
+        early(s, DARK.error)
     })?;
-    picture(vm, "failed")?;
+    picture(vm, "failed")
+}
+
+/// From there to the login.
+fn early_to_login(vm: &mut Vm) -> Result<()> {
+    let bar = |s: &Screen| is(s, 48, 38, DARK.accent);
+    vm.tell("go-on")?;
     // As often as pictures can be taken, there is a boot screen on the display.
     let (looks, dark) = (Cell::new(0), Cell::new(0));
     vm.wait_for("the boot screen with its tabs", STEP, |s| {

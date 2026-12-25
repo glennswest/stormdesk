@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (the early boot screen on every monitor)
+- **fix:** `stormdesk-early` draws on a monitor that is connected after the first one, and stops for one that is taken
+  away; before, it looked for monitors only while a display device had none (BOOT-009, #82).
+- **test:** `drm-test` runs it on two display devices, and on UEFI firmware's framebuffer with two drivers after it.
+
 ### 2026-12-24 (no C library needed)
 - **change:** the packaged programs are static, for images without a C library (ADR-0016). `drm-test` runs them so, and
   `cargo xtask check-static` refuses a program that needs a library or a loader.
