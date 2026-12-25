@@ -456,6 +456,57 @@ impl Displays {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stormdesk_proto::login::Progress;
+
+    /// BOOT-009-e, with files in place of the kernel's.
+    #[test]
+    fn boot_009_e_the_firmwares_framebuffer() {
+        install(crate::font::load().unwrap()).unwrap();
+        const SIZE: (usize, usize) = (640, 480);
+        const ROOM: usize = 64;
+        let root = std::env::temp_dir().join(format!("stormdesk-early-{}", std::process::id()));
+        for bytes in [4, 2] {
+            let (dev, sys) = (root.join("dev"), root.join("sys"));
+            let about = sys.join("class/graphics/fb0");
+            std::fs::create_dir_all(&about).unwrap();
+            std::fs::create_dir_all(&dev).unwrap();
+            let stride = SIZE.0 * bytes + ROOM;
+            for (name, value) in [
+                ("bits_per_pixel", format!("{}\n", bytes * 8)),
+                ("virtual_size", format!("{},{}\n", SIZE.0, SIZE.1)),
+                ("stride", format!("{stride}\n")),
+            ] {
+                std::fs::write(about.join(name), value).unwrap();
+            }
+            std::fs::write(dev.join("fb0"), vec![0x55; stride * SIZE.1]).unwrap();
+
+            let open = |path| OwnedFd::from(File::open(path).unwrap());
+            let mut displays = Displays::new(open(&dev), open(&sys));
+            displays.look();
+            displays.draw();
+            let first = std::fs::read(dev.join("fb0")).unwrap();
+            assert_eq!(first.len(), stride * SIZE.1);
+            let colours: std::collections::HashSet<&[u8]> = first
+                .chunks(stride)
+                .flat_map(|row| row[..stride - ROOM].chunks(bytes))
+                .collect();
+            assert!(colours.len() > 10, "{} colours", colours.len());
+            assert!(
+                first
+                    .chunks(stride)
+                    .all(|row| row[stride - ROOM..].iter().all(|b| *b == 0x55))
+            );
+
+            displays.update(&[Stage {
+                name: "Network".into(),
+                progress: Progress::Failed,
+                reason: "no answer".into(),
+            }]);
+            displays.draw();
+            assert!(first != std::fs::read(dev.join("fb0")).unwrap());
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
 
     #[test]
     fn sixteen_bits() {

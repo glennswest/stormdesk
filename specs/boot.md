@@ -44,9 +44,10 @@ file system is mounted, and a stage that fails after the change of the root dire
 **BOOT-009-b** — Given two display devices, then the boot screen shows on both.
 **BOOT-009-c** — Given a display device with one of two monitors connected, when the other is connected, taken
 away and connected again, then the boot screen is drawn on it each time.
-**BOOT-009-d** — Given a machine that UEFI firmware started, with no display device at first, then the boot
-screen shows on the firmware's framebuffer; when the kernel's simple driver comes, and then the display's own,
-then it shows with each.
+**BOOT-009-d** — Given a machine that UEFI firmware started, where the kernel has only its simple driver for the
+firmware's framebuffer, then the boot screen shows; when the display's own driver comes, then it still shows.
+**BOOT-009-e** — Given no display device and a framebuffer of 32 or 16 bits a pixel with room after each row, then
+the boot screen is in it and the room is left alone; when a stage fails, then the picture changes.
 **BOOT-010-a** — Given that screen, when `stormdesk-login --tabs` starts, then every picture taken of the
 display until the tabs are there has the boot screen on it.
 

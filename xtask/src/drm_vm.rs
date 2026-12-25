@@ -73,11 +73,9 @@ if [ $early ]; then
   # The boot screen from here on (BOOT-009), with the stages as an init reports them.
   firmware=
   case $(/bin/busybox cat /proc/cmdline) in *display=firmware*) firmware=1 ;; esac
-  if [ $firmware ]; then
-    # As where the kernel has only the firmware's framebuffer; the display's own driver comes later.
-    /bin/busybox mkdir -p /dev/dri
-    /bin/busybox mount -t tmpfs none /dev/dri
-  else
+  # Where the firmware left a framebuffer, the kernel has its simple driver for that; the display's own
+  # comes later.
+  if [ -z $firmware ]; then
     while read -r m; do /bin/busybox insmod /modules/$m; done < /modules/display
   fi
   /bin/busybox mkdir -p /run
@@ -86,11 +84,6 @@ if [ $early ]; then
 {\"stage\":\"Storage\",\"state\":\"working\"}' > /run/boot-status
   /usr/bin/stormdesk-early &
   /bin/busybox sleep 4
-  if [ $firmware ]; then
-    # Then the kernel's simple driver for it.
-    /bin/busybox umount -l /dev/dri
-    /bin/busybox sleep 3
-  fi
 fi
 /bin/busybox mkdir -p /host /rw
 /bin/busybox mount -t 9p -o trans=virtio,version=9p2000.L,ro,cache=loose,msize=262144 host /host

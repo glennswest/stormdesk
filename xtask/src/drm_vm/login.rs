@@ -261,18 +261,17 @@ fn check_early_two(vm: &mut Vm) -> Result<()> {
     Ok(())
 }
 
-/// BOOT-009-d: on the firmware's framebuffer, then with the kernel's simple driver for it, then with
-/// the display's own.
+/// BOOT-009-d: with the kernel's simple driver for the firmware's framebuffer, then with the display's
+/// own.
 fn check_early_firmware(vm: &mut Vm) -> Result<()> {
     early_to_failure(vm)?;
-    vm.wait_for_log(&format!("{DRAWS}the firmware's framebuffer"), 1)?;
     vm.wait_for_log(&format!("{DRAWS}card"), 2)?;
     vm.wait_for("the boot screen with the display's own driver", STEP, |s| {
         early(s, DARK.error)
     })?;
     picture(vm, "driver")?;
     vm.wait_for_log("guest: ready", 1)?;
-    println!("    boot screen on the firmware's framebuffer and two drivers: seen");
+    println!("    boot screen with the simple driver, then the display's own: seen");
     early_to_login(vm)
 }
 
