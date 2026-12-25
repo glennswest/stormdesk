@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod autostart;
+pub mod bus;
 pub mod units;
 
 use std::ffi::{OsStr, OsString};
@@ -28,7 +29,7 @@ const BUS_WAIT: Duration = Duration::from_secs(5);
 /// What the session is made of, by program.
 #[derive(Debug, Clone)]
 pub struct Programs {
-    /// Started when there is no message bus; `None` when it is not installed.
+    /// Started when there is no message bus (SESS-008); `None` to go without.
     pub bus: Option<PathBuf>,
     pub settingsd: PathBuf,
     pub compositor: PathBuf,
@@ -83,6 +84,9 @@ pub struct Session {
     env: Vec<(OsString, OsString)>,
     running: Vec<Running>,
     has_bus: bool,
+    /// The address of the bus the session was given. It may start services; one that the session
+    /// starts itself does not.
+    given_bus: Option<String>,
     units: Option<Units>,
     /// Set when the session is asked to end from outside.
     ended: Arc<AtomicBool>,
@@ -97,6 +101,7 @@ impl Session {
                 .collect(),
             running: Vec::new(),
             has_bus: false,
+            given_bus: None,
             units: None,
             ended: Arc::new(AtomicBool::new(false)),
         }
@@ -204,8 +209,9 @@ impl Session {
 
     /// SESS-002: use the bus at `given`, else start one of our own in `runtime`.
     fn start_bus(&mut self, given: Option<OsString>, runtime: &Path, bus: Option<&Path>) {
-        if given.is_some() {
+        if let Some(given) = given {
             self.has_bus = true;
+            self.given_bus = given.into_string().ok();
             return;
         }
         let socket = runtime.join("bus");
@@ -219,17 +225,13 @@ impl Session {
                 return;
             };
             let mut command = self.command(bus.as_os_str());
-            let mut arg = OsString::from("--address=");
-            arg.push(&address);
-            command
-                .args(["--session", "--nofork", "--nopidfile"])
-                .arg(arg);
+            command.arg("--socket").arg(&socket);
             if let Err(e) = self.start(bus, command) {
                 warn!(%e, "no message bus");
                 return;
             }
             let end = Instant::now() + BUS_WAIT;
-            while !socket.exists() {
+            while UnixStream::connect(&socket).is_err() {
                 if Instant::now() > end {
                     warn!("the message bus does not listen");
                     return;
@@ -320,18 +322,15 @@ impl Session {
 
     /// SESS-003: programs that the bus or the user's systemd starts get the environment too.
     fn share_environment(&mut self) {
-        let mut names: Vec<OsString> = self.env.iter().map(|(k, _)| k.clone()).collect();
-        names.dedup();
         if let Some(units) = &self.units
             && let Err(e) = units.import(&self.env)
         {
             warn!(%e, "the environment of the user's systemd");
         }
-        let mut c = self.command(OsStr::new("dbus-update-activation-environment"));
-        match c.args(names).status() {
-            Ok(s) if s.success() => {}
-            Ok(s) => warn!(%s, "the bus's activation environment"),
-            Err(e) => info!(%e, "the bus's activation environment stays as it is"),
+        if let Some(address) = &self.given_bus
+            && let Err(e) = bus::share(address, &self.env)
+        {
+            warn!(%e, "the environment of the bus's services");
         }
     }
 

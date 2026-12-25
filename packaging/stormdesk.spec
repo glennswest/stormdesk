@@ -16,8 +16,7 @@ Requires: filesystem
 Requires: xkeyboard-config
 Requires: default-fonts-core-sans
 Recommends: stormdesk-terminal
-# No message bus is asked for: dbus-daemon is C, which no image has (ADR-0016), and ours is still to be
-# written (#106). Where there is none the desktop runs, but its settings cannot be changed (SESS-002).
+# No message bus is asked for: a session that is given none starts stormdesk-bus (ADR-0018).
 
 %description
 A desktop for Wayland: windows with a panel, a settings app and a session.
@@ -49,6 +48,7 @@ cp -a %{STAGE}/. %{buildroot}/
 %attr(0755,root,root) /usr/bin/stormdesk-settings
 %attr(0755,root,root) /usr/bin/stormdesk-settingsd
 %attr(0755,root,root) /usr/bin/stormdesk-notifyd
+%attr(0755,root,root) /usr/bin/stormdesk-bus
 %attr(0755,root,root) /usr/bin/stormdesk-session
 /usr/share/wayland-sessions/stormdesk.desktop
 /usr/lib/systemd/user/stormdesk-*

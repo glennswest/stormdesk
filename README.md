@@ -31,7 +31,8 @@ list above is the design; what the code does today is below. See [PLAN.md](PLAN.
 | `stormdesk-terminal` | A shell in a window: pseudo-terminal, scrollback, colours, selection, copy and paste, following the light and dark scheme (`specs/terminal.md`) | |
 | `stormdesk-greeter`, `stormdesk-login` | Boot to a user's session and back (`specs/login.md`, `specs/boot.md`, ADR-0013, ADR-0014): `stormdesk-login` (root) checks passwords in Rust against `/etc/shadow` (yescrypt, SHA-512, SHA-256), waits after wrong ones (5 in a row: 30 s, doubling up to 15 min), starts the session as the user with its runtime directory, and brings the greeter back when it ends; the greeter runs as its own user, shows the accounts, a keyboard layout choice, restart and shut down. `--tabs`: the boot screen with init's stages, the log, and four logins on virtual terminals 1 to 6, one session per user | the system log before login (#95) |
 | `stormdesk-early` | The boot screen from the initramfs on, handed to `stormdesk-login` without the display going dark (BOOT-009, ADR-0015) | proof in an image's initramfs |
-| `stormdesk-session` | Starts the desktop (settingsd, compositor, notifyd, autostart), as systemd user units where the user has a manager, otherwise itself, with the user's message bus or one it starts (`dbus-daemon`); ends it on Log out or SIGTERM (SESS-001 to SESS-004) | lock, idle, power (#44) |
+| `stormdesk-session` | Starts the desktop (settingsd, compositor, notifyd, autostart), as systemd user units where the user has a manager, otherwise itself, with the user's message bus or its own, `stormdesk-bus`; ends it on Log out or SIGTERM (SESS-001 to SESS-004) | lock, idle, power (#44) |
+| `stormdesk-bus` | The message bus of a session that is given none: busd in a program of ours (SESS-008, ADR-0018) | starting services by name |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the
@@ -42,7 +43,7 @@ for what gets built), `docs/adr/` the decisions and `backlog/` the list the issu
 ## How it ships
 
 Three RPMs of static programs without C (ADR-0016, ADR-0017), made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
-`stormdesk` (compositor, shell, settings, settingsd, notifyd, session, the `stormdesk.desktop`
+`stormdesk` (compositor, shell, settings, settingsd, notifyd, bus, session, the `stormdesk.desktop`
 session file, user units, icons; recommends `stormdesk-terminal`),
 `stormdesk-greeter` (`stormdesk-login`, the greeter, `stormdesk-early`, `stormdesk-login.service`,
 started with `graphical.target`) and `stormdesk-terminal`. `packaging/publish.sh` uploads them to
@@ -68,7 +69,7 @@ The build is `scripts/build.sh`: it installs the pinned cargo-deny (0.22.3) and 
 ```
 cargo xtask ci            # stubs, names, colours, Slint licence exceptions, fmt, clippy, tests, deny
 cargo xtask run-nested    # the panel with sample windows, in a window of your current session
-cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm and dbus-daemon; part of ci)
+cargo xtask drm-test      # the compositor on a display, in a QEMU guest (needs /dev/kvm; part of ci)
 cargo xtask licences      # rewrite the licence list the About views show, after a dependency change
 cargo xtask help          # every task
 ```

@@ -42,7 +42,9 @@ pub(super) const CHECKS: [(Machine, &str, Check); 6] = [
     ),
 ];
 
-const PROGRAMS: [&str; 9] = [
+const PROGRAMS: [&str; 10] = [
+    // The session starts its own message bus (SESS-002).
+    "stormdesk-bus",
     "stormdesk-compositor",
     "stormdesk-greeter",
     "stormdesk-login",
@@ -94,14 +96,9 @@ pub(super) fn install(bin: &Path, to: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir_all(to)?;
     std::fs::set_permissions(to, open())?;
-    // The session starts its own message bus (SESS-002).
-    let bus = std::env::var_os("DBUS_DAEMON")
-        .map_or_else(|| PathBuf::from("/usr/bin/dbus-daemon"), PathBuf::from);
-    let ours = PROGRAMS.map(|name| (name, bin.join(name)));
-    for (name, from) in ours.into_iter().chain([("dbus-daemon", bus)]) {
+    for name in PROGRAMS {
         let program = to.join(name);
-        std::fs::copy(&from, &program)
-            .with_context(|| format!("copying {} (scripts/dbus-daemon.sh)", from.display()))?;
+        std::fs::copy(bin.join(name), &program).with_context(|| format!("copying {name}"))?;
         std::fs::set_permissions(&program, open())?;
     }
     Ok(())

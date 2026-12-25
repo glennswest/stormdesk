@@ -1,0 +1,28 @@
+[package]
+name = "stormdesk-bus"
+description = "The session's message bus for stormdesk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# ADR-0018: the bus itself. Its library promises no stable API, so the version is exact.
+busd = { version = "=0.9.0", default-features = false, features = ["tracing"] }
+futures-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# What busd runs on.
+zruntime = { version = "0.2.5", default-features = false, features = ["signal", "unix"] }
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["process"] }
+stormdesk-session = { path = "../stormdesk-session" }
+tokio.workspace = true
+zbus.workspace = true
+
+[lints]
+workspace = true

@@ -13,7 +13,7 @@ library alone.
   without a loader or a library. `cargo xtask check-static` checks it before anything is packaged.
 - **`drm-test` runs those programs** when it tests what ships. Its other run, with the C libraries (ADR-0012),
   the unit tests and the checks stay on the ordinary target.
-- **No package asks for a C program.** `dbus-daemon` is no longer recommended; a message bus in Rust is #106.
+- **No package asks for a C program.** `dbus-daemon` is no longer recommended; ours in Rust is ADR-0018.
 
 ## Consequences
 - The packages install on an image without a C library, and the early boot screen brings no library along.
@@ -21,4 +21,4 @@ library alone.
   #104 stay open for them.
 - musl's memory allocator is slower than glibc's with many threads. Not measured here yet.
 - A program cannot load a library while it runs. None of ours does.
-- Where no message bus is installed, settings cannot be changed until #106.
+- Where no message bus is installed, settings cannot be changed. (Until ADR-0018.)

@@ -10,7 +10,4 @@ if ! cargo deny --version 2>/dev/null | grep -qx "cargo-deny $CARGO_DENY_VERSION
   # From $HOME, so this repo's toolchain file does not apply to the tool's own build.
   (cd "$HOME" && cargo install --quiet --locked "cargo-deny@$CARGO_DENY_VERSION")
 fi
-# For the login test. Nothing can be installed on the VM.
-DBUS_DAEMON=$(scripts/dbus-daemon.sh "${CARGO_TARGET_DIR:-target}/dbus-daemon")
-export DBUS_DAEMON
 exec cargo xtask ci

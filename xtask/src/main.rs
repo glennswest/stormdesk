@@ -431,6 +431,8 @@ fn drm_test() -> Result<()> {
             "-p",
             "stormdesk-notifyd",
             "-p",
+            "stormdesk-bus",
+            "-p",
             "stormdesk-settings",
             "-p",
             "stormdesk-login",

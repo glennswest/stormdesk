@@ -34,7 +34,7 @@ arch = "x86_64"
 
 - `stormdesk-dev` is stream `dev` of forge's `stormdesk` channel.
 - The programs are static and without C (ADR-0016, ADR-0017), so they bring no C library.
-- There is no message bus in it: `dbus-daemon` is C. Settings cannot be changed until #106 has one in Rust.
+- The session brings its own message bus, `stormdesk-bus` (ADR-0018). It starts no services by name.
 - The keymaps and fonts come as requirements, from Fedora. There is no Mesa. Fedora's `xkeyboard-config` needs stormdnf
   from 28ba805 on (stormdnf#24). Without keymaps the compositor ends at its start.
 

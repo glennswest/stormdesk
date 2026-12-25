@@ -58,7 +58,7 @@ fn main() -> Result<()> {
         .init();
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?;
     let programs = Programs {
-        bus: on_path("dbus-daemon"),
+        bus: Some(own("stormdesk-bus")),
         // The directory is there while the user's own systemd runs.
         systemctl: on_path("systemctl")
             .filter(|_| Path::new(&runtime).join("systemd/private").exists()),

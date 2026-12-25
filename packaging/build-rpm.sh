@@ -16,7 +16,7 @@ release=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y%m%d%H%M%S).g${commit:0:12}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 stage=$work/stage
-for p in compositor shell settings settingsd notifyd session greeter login early terminal; do
+for p in compositor shell settings settingsd notifyd bus session greeter login early terminal; do
   install -D -m 755 "$programs/stormdesk-$p" "$stage/usr/bin/stormdesk-$p"
 done
 install -D -m 644 data/wayland-sessions/stormdesk.desktop "$stage/usr/share/wayland-sessions/stormdesk.desktop"

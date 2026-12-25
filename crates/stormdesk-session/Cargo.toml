@@ -23,6 +23,9 @@ tracing-subscriber.workspace = true
 signal-hook = { version = "0.4", default-features = false }
 # Asking the session's programs to end.
 nix = { version = "0.31", features = ["signal"] }
+# Telling a message bus the session's environment.
+tokio.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true

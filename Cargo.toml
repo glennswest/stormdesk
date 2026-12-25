@@ -10,6 +10,7 @@ members = [
     "crates/stormdesk-settings",
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
+    "crates/stormdesk-bus",
     "crates/stormdesk-ext-host",
     "crates/stormdesk-early",
     "crates/stormdesk-greeter",

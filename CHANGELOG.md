@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (a message bus in Rust)
+- **feat:** `stormdesk-bus`, the message bus of a session that is given none, in place of `dbus-daemon`, which is C. So
+  settings can be changed on images without C (#106, SESS-008, ADR-0018). It is in the package `stormdesk`.
+- **change:** the session tells a bus it was given about its environment itself, without
+  `dbus-update-activation-environment`.
+
 ### 2026-12-25 (panics are caught again)
 - **fix:** a panic in one task or thread no longer ends the whole program. It did in the packages of 6c4ee5b and
   a7ccde3, where stormrt met link-time optimisation, which is off now (#104).

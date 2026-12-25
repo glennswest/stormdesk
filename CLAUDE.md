@@ -127,7 +127,6 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   are done. So are the fades (#34, COMP-013); workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down.
 - Done (2026-12-24): `drm-test` goes from the greeter into a session and back as #81's proof does
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
-  The `desktop` image needs `dbus-daemon` for its settings.
 - Code complete, not proven on a pve VM (every monitor, also late ones, since 3d98ed0): #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
   tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
   Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
@@ -143,8 +142,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Owner, 2026-12-24: no C in the base image, the browser or the desktop. The packaged programs are static and
   linked with stormrt, the C library in Rust (ADR-0017, `scripts/stormrt.version`; #102 to #105 done), without link-time
   optimisation, as no panic could be caught with it (stormrt#12). What is left
-  here: a message bus in Rust in place of `dbus-daemon`, without which settings cannot be changed (#106); and, not
-  shipped, the compositor's `c-*` features (#107).
+  here is not shipped: the compositor's `c-*` features (#107).
+- Code complete (2026-12-25): #106, the message bus in Rust: `stormdesk-bus`, busd in a program of ours (ADR-0018),
+  started by a session that is given no bus. It starts no services by name.
 - Done (2026-12-25), also seen on StormKernel in QEMU: #108, clock reads on a kernel whose vDSO has no clock
   (COMP-001-c): rustix makes the system call, by a feature in the workspace's `Cargo.toml`. Do not use `rustix::param`.
 - Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
