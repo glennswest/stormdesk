@@ -10,10 +10,10 @@ cd "$(dirname "$0")/.."
 scripts/build.sh
 command -v rpmbuild >/dev/null || sudo -n dnf -y -q install rpm-build
 target=${CARGO_TARGET_DIR:-target}
-# Static, so that they bring no C library into an image (ADR-0016).
-shipped=$(uname -m)-unknown-linux-musl
-rustup target add "$shipped"
-cargo build --locked --release --workspace --exclude xtask --bins --target "$shipped"
+# Static and without C (ADR-0016, ADR-0017).
+shipped=$(uname -m)-unknown-linux-gnu
+stormrt=$(scripts/stormrt.sh)
+cargo --config "$stormrt/config.toml" build --locked --release --workspace --exclude xtask --bins --target "$shipped"
 cargo xtask check-static "$target/$shipped/release"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT

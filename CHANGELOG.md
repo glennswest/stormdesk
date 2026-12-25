@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (no C in the programs)
+- **change:** what we ship is linked with stormrt, the C library in Rust, in place of musl (ADR-0017): no C library,
+  C maths or C unwinder is in the programs any more (#102 to #104). `scripts/stormrt.version` pins it.
+- **perf:** the desktop's background is drawn without an exponential for each pixel (#103).
+- **test:** `cargo run --release -p stormdesk-greeter --example draw_time` measures drawing a 4K screen.
+- **change:** the list of third-party crates has those of stormrt, as they are in every program.
+
 ### 2026-12-25 (the early boot screen on every monitor)
 - **fix:** `stormdesk-early` draws on a monitor that is connected after the first one, and stops for one that is taken
   away; before, it looked for monitors only while a display device had none (BOOT-009, #82).

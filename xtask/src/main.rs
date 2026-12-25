@@ -33,7 +33,7 @@ usage: cargo xtask <task>
   check-deny-slint     deny.toml's exceptions are Slint's royalty-free licence, for Slint only (ADR-0002)
   licences             write the licences of what stormdesk links, for its About views
   check-licences       the written licences match the dependencies
-  check-static <dir>   the programs in <dir> need no library and no loader (ADR-0016)
+  check-static <dir>   the programs in <dir> are static and without C (ADR-0016, ADR-0017)
   drm-test             the DRM/KMS backend on a display, in a QEMU guest (COMP-001-b): with the
                        C libraries, and in Rust as it ships (ADR-0012), static (ADR-0016)
   run-nested           run the panel with sample windows in a window of the current session
@@ -444,11 +444,11 @@ fn drm_test() -> Result<()> {
             "--examples",
         ];
         let feature = format!("stormdesk-compositor/{C_LIBRARIES}");
-        let shipped = statics::target();
+        let shipped = statics::arguments(&statics::stormrt(&root())?);
         if libraries == drm_vm::Libraries::C {
             build.extend(["--features", &feature]);
         } else {
-            build.extend(["--target", &shipped]);
+            build.extend(shipped.iter().map(String::as_str));
         }
         cargo(&build)?;
         drm_vm::run(&root(), libraries)?;
@@ -476,7 +476,7 @@ fn main() -> Result<()> {
             let dir = std::env::args()
                 .nth(2)
                 .context("check-static needs a directory")?;
-            statics::check(Path::new(&dir))
+            statics::check(&root(), Path::new(&dir))
         }
         "drm-test" => drm_test(),
         "licences" => licences::write(&root()),

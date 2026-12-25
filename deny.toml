@@ -5,12 +5,7 @@
 # compositor's C-library features (ADR-0012) too, which the bans below keep out of this graph.
 all-features = false
 # We ship for Linux only; other platforms' dependencies are not ours to vet.
-targets = [
-    "x86_64-unknown-linux-gnu",
-    "aarch64-unknown-linux-gnu",
-    "x86_64-unknown-linux-musl",
-    "aarch64-unknown-linux-musl",
-]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
 [advisories]
 version = 2

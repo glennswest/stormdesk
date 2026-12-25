@@ -65,8 +65,17 @@ pub struct Background {
     top: [f32; 3],
     bottom: [f32; 3],
     crest: [f32; 3],
-    /// Each column's crests, in pixels from the top.
-    crests: Vec<[f32; 3]>,
+    /// Each column's crests, in pixels from the top, and how much each has faded there for one that
+    /// was whole at the top.
+    crests: Vec<[(f32, f32); 3]>,
+    /// The same fading for each row: a pixel's is the row's divided by the crest's. An exponential
+    /// for each pixel and wave would be most of the work.
+    faded: Vec<f32>,
+}
+
+/// `v` without its whole part, for one that is not negative.
+fn part(v: f32) -> f32 {
+    v - (v as u32) as f32
 }
 
 fn channels(c: Rgb) -> [f32; 3] {
@@ -80,12 +89,14 @@ impl Background {
             Variant::Light => LIGHT,
             Variant::Dark => DARK,
         };
+        let faded = |line: f32| (-FADE * line / size.1 as f32).exp();
         let crests = (0..size.0)
             .map(|x| {
                 let across = x as f32 / size.0 as f32;
                 WAVES.each_ref().map(|w| {
                     let turn = std::f32::consts::TAU * (across * w.times + w.start);
-                    (w.rest + w.swell * turn.sin()) * size.1 as f32
+                    let line = (w.rest + w.swell * turn.sin()) * size.1 as f32;
+                    (line, 1.0 / faded(line))
                 })
             })
             .collect();
@@ -95,6 +106,7 @@ impl Background {
             bottom: channels(colours.bottom),
             crest: channels(colours.crest),
             crests,
+            faded: (0..size.1).map(|y| faded(y as f32)).collect(),
         }
     }
 
@@ -111,21 +123,22 @@ impl Background {
         for (c, (top, bottom)) in c.iter_mut().zip(self.top.iter().zip(&self.bottom)) {
             *c = top + (bottom - top) * fall;
         }
-        for (wave, line) in WAVES.iter().zip(&self.crests[x as usize]) {
+        let faded = self.faded[y as usize];
+        for (wave, (line, whole)) in WAVES.iter().zip(&self.crests[x as usize]) {
             let below = y as f32 - line;
             if below <= 0.0 {
                 continue;
             }
             // Its edge is two pixels soft.
             let edge = (below / 2.0).min(1.0);
-            let part = wave.strength * edge * (-FADE * below / self.size.1 as f32).exp();
+            let share = wave.strength * edge * faded * whole;
             for (c, crest) in c.iter_mut().zip(&self.crest) {
-                *c += (crest - *c) * part;
+                *c += (crest - *c) * share;
             }
         }
         // Rounded up or down by the place, so that slow changes of colour show no bands.
         let place = 0.06711 * x as f32 + 0.005837 * y as f32;
-        let dither = (52.98 * place.fract()).fract();
+        let dither = part(52.98 * part(place));
         let [r, g, b] = c.map(|c| (c + dither).clamp(0.0, 255.0) as u8);
         Rgb(r, g, b)
     }
@@ -152,7 +165,7 @@ mod tests {
             for b in [&light, &dark] {
                 for y in 1..size.1 {
                     for x in 0..size.0 {
-                        let near = |line: &f32| (y as f32 - line).abs() < 4.0;
+                        let near = |(line, _): &(f32, f32)| (y as f32 - line).abs() < 4.0;
                         if b.crests[x as usize].iter().any(near) {
                             continue;
                         }

@@ -1,6 +1,6 @@
 # ADR-0016: The packaged programs are static
 
-Status: Accepted
+Status: Accepted; its choice of musl is replaced by ADR-0017
 
 ## Context
 Owner, 2026-12-24: "No C or C related in base image. We are working to make the browser and desktop also

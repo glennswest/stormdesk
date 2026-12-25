@@ -342,13 +342,13 @@ pub fn available() -> bool {
 pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
-    // As it ships, it is static (ADR-0016); the C libraries are only there as shared ones.
+    // As it ships, it is linked with stormrt (ADR-0017); the C libraries are only there as shared ones.
     let bin = match libraries {
         Libraries::C => target.join("debug"),
         Libraries::Ours => target.join(statics::target()).join("debug"),
     };
     if libraries == Libraries::Ours {
-        statics::check(&bin)?;
+        statics::check(root, &bin)?;
     }
     let dir = target.join("drm-test");
     std::fs::create_dir_all(&dir)?;

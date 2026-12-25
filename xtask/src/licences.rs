@@ -13,9 +13,11 @@ const FILE: &str = "crates/stormdesk-theme/third-party.txt";
 const HEADER: &str = "# Written by `cargo xtask licences`: name, version and licence of every crate \
                       stormdesk links.\n";
 
-fn metadata(root: &Path) -> Result<Value> {
+fn metadata(root: &Path, manifest: &Path) -> Result<Value> {
     let out = Command::new(env!("CARGO"))
         .args(["metadata", "--locked", "--format-version", "1"])
+        .arg("--manifest-path")
+        .arg(manifest)
         .args(["--filter-platform", "x86_64-unknown-linux-gnu"])
         .current_dir(root)
         .output()
@@ -30,7 +32,7 @@ fn metadata(root: &Path) -> Result<Value> {
 
 /// One line per crate from outside the workspace that a program of ours links: reached through
 /// normal dependencies, not through build scripts or tests.
-fn list(metadata: &Value) -> Result<String> {
+fn list(metadata: &Value) -> Result<BTreeSet<String>> {
     let array = |v: &Value| v.as_array().cloned().unwrap_or_default();
     let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
     let packages: HashMap<String, Value> = array(&metadata["packages"])
@@ -58,9 +60,11 @@ fn list(metadata: &Value) -> Result<String> {
                 .get(&id)
                 .with_context(|| format!("no package {id}"))?;
             let (name, version) = (text(&p["name"]), text(&p["version"]));
-            let licence = p["license"]
-                .as_str()
-                .with_context(|| format!("{name} {version} states no licence"))?;
+            let licence = match p["license"].as_str() {
+                // Ours, whose licence is in its repository.
+                None if name == "stormrt" => "MIT",
+                stated => stated.with_context(|| format!("{name} {version} states no licence"))?,
+            };
             // Slint offers a choice; this is ours (ADR-0002).
             let licence = if licence.contains(crate::SLINT_LICENCE) {
                 crate::SLINT_LICENCE
@@ -81,20 +85,25 @@ fn list(metadata: &Value) -> Result<String> {
             }
         }
     }
-    let mut out = String::from(HEADER);
-    for l in lines {
-        out.push_str(&l);
-        out.push('\n');
-    }
-    Ok(out)
+    Ok(lines)
+}
+
+/// The file: what our programs link, and what stormrt does, which is in each of them (ADR-0017).
+fn text(root: &Path) -> Result<String> {
+    let mut lines = list(&metadata(root, &root.join("Cargo.toml"))?)?;
+    let mut stormrt = crate::statics::stormrt(root)?.into_os_string();
+    stormrt.push(".src/rt/Cargo.toml");
+    lines.append(&mut list(&metadata(root, Path::new(&stormrt))?)?);
+    let lines: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    Ok(format!("{HEADER}{lines}"))
 }
 
 pub fn write(root: &Path) -> Result<()> {
-    std::fs::write(root.join(FILE), list(&metadata(root)?)?).context(FILE)
+    std::fs::write(root.join(FILE), text(root)?).context(FILE)
 }
 
 pub fn check(root: &Path) -> Result<()> {
-    if std::fs::read_to_string(root.join(FILE)).context(FILE)? != list(&metadata(root)?)? {
+    if std::fs::read_to_string(root.join(FILE)).context(FILE)? != text(root)? {
         bail!("{FILE} does not match the dependencies: run `cargo xtask licences`");
     }
     println!("check-licences: ok");
@@ -123,9 +132,14 @@ mod tests {
                 {"id": "xtask", "deps": [dep("tool", Value::Null)]},
             ]},
         });
-        let expected =
-            format!("{HEADER}slint\t1.0.0\tLicenseRef-Slint-Royalty-free-2.0\nused\t1.0.0\tMIT\n");
-        assert_eq!(list(&m)?, expected);
+        let lines: Vec<String> = list(&m)?.into_iter().collect();
+        assert_eq!(
+            lines,
+            [
+                "slint\t1.0.0\tLicenseRef-Slint-Royalty-free-2.0",
+                "used\t1.0.0\tMIT"
+            ]
+        );
         Ok(())
     }
 }

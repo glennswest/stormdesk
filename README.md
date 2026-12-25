@@ -41,7 +41,7 @@ for what gets built), `docs/adr/` the decisions and `backlog/` the list the issu
 
 ## How it ships
 
-Three RPMs of static programs (ADR-0016), made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
+Three RPMs of static programs without C (ADR-0016, ADR-0017), made by `packaging/build-rpm.sh` after every check has passed (`scripts/release.sh`):
 `stormdesk` (compositor, shell, settings, settingsd, notifyd, session, the `stormdesk.desktop`
 session file, user units, icons; recommends `stormdesk-terminal`),
 `stormdesk-greeter` (`stormdesk-login`, the greeter, `stormdesk-early`, `stormdesk-login.service`,
