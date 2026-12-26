@@ -235,7 +235,9 @@ fn displays_page(
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     // The settings app runs on a Wayland compositor; there is no X11 path (ADR-0009).
     let _quit = stormdesk_platform::install_from_env(APP_ID)
