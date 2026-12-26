@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-25 (the login fits a display that comes late)
+- **fix:** a window that asked to be fullscreen or maximized before there was a monitor fills the one that comes. The
+  login stayed at 1280 × 800 on a smaller or larger display whose driver was ready after it (#81, COMP-023-b).
+
 ### 2026-12-25 (a message bus in Rust)
 - **feat:** `stormdesk-bus`, the message bus of a session that is given none, in place of `dbus-daemon`, which is C. So
   settings can be changed on images without C (#106, SESS-008, ADR-0018). It is in the package `stormdesk`.

@@ -21,11 +21,14 @@ const fn on(name: &'static str, displays: &'static [&'static str]) -> Machine<'s
 
 const VIRTIO: &[&str] = &["virtio-gpu-pci"];
 
+/// What a server without a known monitor shows, and not the size the greeter's windows start with.
+const SMALL: &[&str] = &["virtio-gpu-pci,xres=1024,yres=768"];
+
 /// Each in a guest of its own, with the target it boots to.
 pub(super) const CHECKS: [(Machine, &str, Check); 6] = [
     (on("login", VIRTIO), "drm-test-login", check),
     (on("tabs", VIRTIO), "drm-test-tabs", check_tabs),
-    (on("good-boot", VIRTIO), "drm-test-tabs", check_good_boot),
+    (on("good-boot", SMALL), "drm-test-tabs", check_good_boot),
     (on("early", VIRTIO), "drm-test-early", check_early),
     (
         on("early-two", &["virtio-gpu-pci", "bochs-display"]),
@@ -332,6 +335,9 @@ fn check_good_boot(vm: &mut Vm) -> Result<()> {
     vm.wait_for("the boot screen", BOOT, on(1))?;
     vm.tell("network-done")?;
     vm.wait_for("the login by itself", STEP, on(3))?;
+    let Rgb(r, g, b) = DARK.surface[1];
+    let card = |s: &Screen| [-170, 170].map(|x| s.at_centre(x, 0)) == [[r, g, b]; 2];
+    vm.wait_for("the login in the middle of the display", STEP, card)?;
     std::thread::sleep(Duration::from_secs(1));
     log_in(vm, 1)?;
     println!("    a good boot leads to the login: seen");

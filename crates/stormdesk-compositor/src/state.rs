@@ -1236,7 +1236,8 @@ impl State {
         let th = title_height(window);
         toplevel.with_pending_state(|s| {
             s.states.set(xdg_toplevel::State::Maximized);
-            s.size = Some((usable.w, usable.h - th).into());
+            // Without an output there is no area to fill yet.
+            s.size = (usable.h > th).then(|| (usable.w, usable.h - th).into());
         });
         toplevel.send_pending_configure();
         self.place_at(window, (usable.x, usable.y));
@@ -1247,12 +1248,10 @@ impl State {
         let (Some(current), Some(toplevel)) = (self.window_rect(window), window.toplevel()) else {
             return;
         };
-        let Some(area) = on
+        // Without an output it is fullscreen all the same, and gets its size when one comes.
+        let area = on
             .or_else(|| self.output_of_rect(current))
-            .and_then(|o| self.space.output_geometry(&o))
-        else {
-            return;
-        };
+            .and_then(|o| self.space.output_geometry(&o));
         with_wm(window, |d| {
             d.fullscreen.get_or_insert(current);
             d.resize = None;
@@ -1263,10 +1262,12 @@ impl State {
         toplevel.with_pending_state(|s| {
             s.states.set(xdg_toplevel::State::Fullscreen);
             s.states.unset(xdg_toplevel::State::Resizing);
-            s.size = Some(area.size);
+            s.size = area.map(|a| a.size);
         });
         toplevel.send_pending_configure();
-        self.place_at(window, (area.loc.x, area.loc.y));
+        if let Some(area) = area {
+            self.place_at(window, (area.loc.x, area.loc.y));
+        }
     }
 
     /// COMP-023: back to the frame it had, maximized if it was.

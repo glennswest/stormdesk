@@ -1667,6 +1667,35 @@ fn comp_023_a_fullscreen() {
     panel.finish();
 }
 
+/// COMP-023-b: windows that asked to be fullscreen or maximized before there was a monitor, as the
+/// greeter does where the display's driver comes late, fill the one that comes, and the next.
+#[test]
+fn comp_023_b_fullscreen_before_a_monitor() {
+    for cmd in [Cmd::Fullscreen, Cmd::Maximize] {
+        let mut comp = Headless::without_outputs().unwrap();
+        let a = start(&mut comp, toplevel("org.stormdesk.A", 1280, 800));
+        assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+        a.request(&mut comp, cmd);
+        settle(&mut comp);
+        for (n, size) in [(1, (1024, 768)), (2, (1920, 1080))] {
+            let monitor = monitor(n, size);
+            let connector = monitor.connector.clone();
+            comp.state_mut().add_output(monitor);
+            assert!(
+                geometry_is(
+                    &mut comp,
+                    "org.stormdesk.A",
+                    Rect::new(0, 0, size.0, size.1)
+                ),
+                "on {connector}: {:?}",
+                window(comp.state(), "org.stormdesk.A").unwrap().geometry
+            );
+            comp.state_mut().remove_output(&connector);
+        }
+        a.finish();
+    }
+}
+
 /// COMP-005: a program started from the shell takes focus with the token the shell was given.
 #[test]
 fn comp_005_launch_token() {
