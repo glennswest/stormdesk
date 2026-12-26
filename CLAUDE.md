@@ -151,4 +151,5 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
-  goes into StormCOS Lite: the RPMs of ab36380 are in stream `dev`.
+  goes into StormCOS Lite: the RPMs of cec65d9, with
+  the login's size on a display that comes late (COMP-023-b), are in stream `dev`.
