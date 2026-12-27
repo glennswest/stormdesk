@@ -10,6 +10,7 @@ export component Button inherits Rectangle {
     in property <bool> primary;
     out property <bool> has-focus: focus.has-focus;
     callback clicked();
+    forward-focus: focus;
 
     min-width: max(72px, label.preferred-width + 2 * Tokens.space-4);
     min-height: 32px;
@@ -154,6 +155,97 @@ export component ComboBox inherits Rectangle {
                     }
                     item := TouchArea {
                         clicked => { root.choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Asked before the machine ends (LOGIN-010, SESS-005), over what it is laid on. `ask()` opens it;
+// Esc, Cancel and a click beside it close it with nothing done.
+export component PowerDialog inherits Rectangle {
+    // What the user should know first.
+    in property <string> detail;
+    out property <bool> open;
+    callback cancelled();
+    callback restart();
+    callback shut-down();
+
+    public function ask() {
+        root.open = true;
+        shut-down-button.focus();
+    }
+    function cancel() {
+        root.open = false;
+        root.cancelled();
+    }
+
+    visible: root.open;
+    background: Tokens.surface-0.with-alpha(70%);
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        TouchArea { clicked => { root.cancel(); } }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 2 * Tokens.space-4, Tokens.panel-height * 9);
+            height: content.preferred-height;
+            background: Tokens.surface-1;
+            border-radius: Tokens.radius-2;
+            border-width: 1px;
+            border-color: Tokens.surface-3;
+            drop-shadow-offset-y: Tokens.shadow-offset-3;
+            drop-shadow-blur: Tokens.shadow-blur-3;
+            drop-shadow-color: Tokens.shadow-color-3;
+            // A click in the dialog is not a click beside it.
+            TouchArea { }
+            content := VerticalLayout {
+                padding: Tokens.space-5;
+                spacing: Tokens.space-4;
+                Text {
+                    text: "Shut down this computer?";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                    font-family: Tokens.font-family;
+                    horizontal-alignment: center;
+                }
+                if root.detail != "": Text {
+                    text: root.detail;
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-1;
+                    font-family: Tokens.font-family;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: Tokens.space-3;
+                    Button {
+                        text: "Cancel";
+                        clicked => { root.cancel(); }
+                    }
+                    Button {
+                        text: "Restart";
+                        clicked => {
+                            root.open = false;
+                            root.restart();
+                        }
+                    }
+                    shut-down-button := Button {
+                        text: "Shut down";
+                        primary: true;
+                        clicked => {
+                            root.open = false;
+                            root.shut-down();
+                        }
                     }
                 }
             }

@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
+use stormdesk_proto::ipc::After;
 use stormdesk_session::{Programs, Session};
 
 /// A program that writes when it starts and ends to `log`, and does `body` between.
@@ -85,12 +86,14 @@ fn a_session_without_a_bus() {
         bus: None,
         systemctl: None,
         settingsd: stand_in(&dir, "settingsd", WAIT),
-        compositor: stand_in(&dir, "compositor", "echo WAYLAND_DISPLAY=wl-8"),
+        // SESS-005: it ends with the code for shutting down.
+        compositor: stand_in(&dir, "compositor", "echo WAYLAND_DISPLAY=wl-8\nexit 81"),
         shell: "shell".into(),
         notifyd: stand_in(&dir, "notifyd", WAIT),
         backend: "headless".into(),
     };
-    Session::new().run(&programs, &dir, None, &[]).unwrap();
+    let after = Session::new().run(&programs, &dir, None, &[]).unwrap();
+    assert_eq!(after, After::ShutDown);
     let log = fs::read_to_string(dir.join("log")).unwrap();
     assert_eq!(log.trim(), "start compositor  wayland");
     fs::remove_dir_all(dir).unwrap();

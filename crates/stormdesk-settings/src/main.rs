@@ -1,4 +1,4 @@
-//! stormdesk settings app: the page list (SET-001), the schema's keys with their defaults
+//! stormdesk settings app: the pages (SET-001), the schema's keys with their defaults
 //! (SET-002), and the Displays page (SET-006), which arranges the monitors through the
 //! compositor's output management and saves the arrangement for the compositor to use.
 
@@ -26,25 +26,7 @@ use stormdesk_proto::displays;
 use stormdesk_proto::settings::{KEYS, Key, Kind, Value, key};
 use tracing::warn;
 
-const PAGES: &[&str] = &[
-    "Appearance",
-    "Panel",
-    "Displays",
-    "Keyboard",
-    "Mouse & Touchpad",
-    "Shortcuts",
-    "Sound",
-    "Network",
-    "Power",
-    "Notifications",
-    "Workspaces",
-    "Windows",
-    "Hot Corners",
-    "Default Apps",
-    "Users",
-    "Extensions",
-    "About",
-];
+const PAGES: &[&str] = &["Appearance", "Panel", "Displays", "About"];
 
 /// The page the settings of `id` are on.
 fn page_of(id: &str) -> &'static str {
@@ -266,8 +248,8 @@ const TEST_REVERT_AFTER: std::time::Duration = std::time::Duration::from_secs(2)
 #[cfg(test)]
 mod tests {
     //! The settings app on stormdesk-platform (#65, ADR-0009), against the headless compositor:
-    //! it opens as a toplevel at its preferred size, draws, and a click in the sidebar changes the
-    //! page; on the Displays page (SET-006) a monitor dragged and applied moves in the
+    //! it opens as a toplevel at its preferred size, draws, and a click on a tile opens its page;
+    //! on the Displays page (SET-006) a monitor dragged and applied moves in the
     //! compositor, is reverted when not kept, and once kept is saved and used. Slint takes one
     //! platform per process, so one test covers it.
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -377,7 +359,7 @@ mod tests {
             // Report the page and what the Displays page shows whenever they change; press
             // what the test asks.
             let weak = w.as_weak();
-            let mut last = -1;
+            let mut last = -2;
             let mut last_snap = None;
             let poll = Timer::default();
             poll.start(TimerMode::Repeated, Duration::from_millis(20), move || {
@@ -451,8 +433,8 @@ mod tests {
             .unwrap();
         assert_eq!(w.title.as_deref(), Some("Settings"), "the window's title");
 
-        // The sidebar's rows are a panel height (40 px) tall: the second row is "Panel". The
-        // compositor draws the window's title bar above its content (COMP-003).
+        // The tiles are 168 by 120, 16 apart, from (24, 72) on: the second is "Panel". The compositor
+        // draws the window's title bar above its content (COMP-003).
         assert!(w.decorated, "the compositor decorates the window");
         let wait_page = |comp: &mut Headless, want: i32| {
             let end = Instant::now() + LIMIT;
@@ -464,24 +446,22 @@ mod tests {
                 comp.dispatch(Duration::from_millis(10)).unwrap();
             }
         };
-        wait_page(&mut comp, 0);
-        let row = (
-            f64::from(w.geometry.x) + 100.0,
-            f64::from(w.geometry.y + TITLE_BAR) + 60.0,
-        );
-        comp.state_mut().pointer_motion(row, 10);
-        comp.state_mut().pointer_button(BTN_LEFT, true, 20);
-        comp.state_mut().pointer_button(BTN_LEFT, false, 30);
-        wait_page(&mut comp, 1);
-
-        // SET-006: the Displays page (the third row) shows both monitors, side by side.
+        wait_page(&mut comp, -1);
         let origin = (f64::from(w.geometry.x), f64::from(w.geometry.y + TITLE_BAR));
         let click = |comp: &mut Headless, at: (f64, f64), t: u32| {
             comp.state_mut().pointer_motion(at, t);
             comp.state_mut().pointer_button(BTN_LEFT, true, t + 1);
             comp.state_mut().pointer_button(BTN_LEFT, false, t + 2);
         };
-        click(&mut comp, (origin.0 + 100.0, origin.1 + 100.0), 40);
+        let tile = |i: f64| (origin.0 + 24.0 + 184.0 * i + 84.0, origin.1 + 132.0);
+        click(&mut comp, tile(1.0), 10);
+        wait_page(&mut comp, 1);
+        // Back, with the button at the page's top left.
+        click(&mut comp, (origin.0 + 50.0, origin.1 + 40.0), 20);
+        wait_page(&mut comp, -1);
+
+        // SET-006: the Displays page (the third tile) shows both monitors, side by side.
+        click(&mut comp, tile(2.0), 40);
         wait_page(&mut comp, 2);
         let mut seen: Option<Snap> = None;
         let mut wait_snap = |comp: &mut Headless, what: &str, ok: &dyn Fn(&Snap) -> bool| {

@@ -16,8 +16,10 @@ use stormdesk_login::log::{self, Log};
 use stormdesk_login::run::{self, RuntimeDir, Terminal};
 use stormdesk_login::serve::{self, Boot, Files, Login, Outcome};
 use stormdesk_login::stages;
+use stormdesk_proto::ENDS_MACHINE_ENV;
+use stormdesk_proto::ipc::After;
 use stormdesk_proto::login::{
-    BOOT_TAB, EARLY_SOCKET, KEEP_ENV, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, TABS_ENV,
+    BOOT_TAB, EARLY_SOCKET, KEEP_ENV, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, LoginReply, TABS_ENV,
 };
 use tracing::{info, warn};
 
@@ -35,6 +37,8 @@ const GREETER_BASE: &str = "/run/stormdesk-greeter";
 const BOOT_WAIT: Duration = Duration::from_secs(60);
 /// Between looks at which tab is shown and how far the boot is.
 const LOOK: Duration = Duration::from_millis(200);
+/// SESS-005: how long the machine may take to end this program before the login is back.
+const ENDING: Duration = Duration::from_secs(30);
 /// A run shorter than this has failed.
 const SHORT: Duration = Duration::from_secs(3);
 
@@ -138,7 +142,8 @@ fn serve_terminal(login: &Login, files: &Files, terminal: Terminal, mut keep: bo
             who.map_or(Ok(()), |account| {
                 let ended = session(&account, files, terminal);
                 login.left(account.uid);
-                ended
+                follow(ended?);
+                Ok(())
             })
         });
         if let Err(e) = ended {
@@ -151,6 +156,19 @@ fn serve_terminal(login: &Login, files: &Files, terminal: Terminal, mut keep: bo
             0
         };
         std::thread::sleep(run::delay(short));
+    }
+}
+
+/// SESS-005: do what was asked for when the session ended.
+fn follow(after: After) {
+    let command = match after {
+        After::LogIn => return,
+        After::Restart => "reboot",
+        After::ShutDown => "poweroff",
+    };
+    match serve::end_machine(command) {
+        LoginReply::Failed { message } => warn!(message, "the machine does not end"),
+        _ => std::thread::sleep(ENDING),
     }
 }
 
@@ -229,11 +247,12 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
     Ok(who)
 }
 
-/// Run `account`'s session to its end.
-fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<()> {
+/// Run `account`'s session to its end, and say what follows it.
+fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<After> {
     let runtime = RuntimeDir::of_user(Path::new(RUNTIME_BASE), account.uid, account.gid)
         .context("the user's runtime directory")?;
     let mut env = run::environment(account, runtime.path(), terminal, "user", lang());
+    env.push((ENDS_MACHINE_ENV, "1".into()));
     env.extend(layout());
     let mut child = run::start(
         account,
@@ -250,7 +269,7 @@ fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<()> {
         info!(name = account.name, removed, "the runtime directory");
         Ok(())
     });
-    Ok(())
+    Ok(After::from_exit_code(status.ok().and_then(|s| s.code())))
 }
 
 fn finish(

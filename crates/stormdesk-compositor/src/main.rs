@@ -1,6 +1,7 @@
 //! stormdesk compositor binary (ADR-0003, specs/compositor.md).
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use stormdesk_compositor::arrangement::Monitor;
@@ -8,6 +9,7 @@ use stormdesk_compositor::drm::Drm;
 use stormdesk_compositor::headless::{ARRANGEMENTS_POLL, DEFAULT_SIZE, Headless};
 use stormdesk_compositor::nested::Nested;
 use stormdesk_proto::displays;
+use stormdesk_proto::ipc::After;
 use tracing::info;
 
 const USAGE: &str = "stormdesk-compositor --backend drm|headless|nested [--socket NAME] \
@@ -118,7 +120,7 @@ fn user_arrangements_path() -> Option<PathBuf> {
     Some(displays::user_file(&config))
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -126,23 +128,26 @@ fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let Some(args) = parse_args(std::env::args().skip(1))? else {
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
     info!(
         ?args,
         proto = stormdesk_proto::PROTO_VERSION,
         "starting stormdesk-compositor"
     );
-    match args.backend {
+    // SESS-005: by its exit code the session knows what the machine does next.
+    let after = match args.backend {
         Backend::Drm => {
             let mut drm = Drm::new(Headless::without_outputs()?)?;
             serve(drm.compositor_mut(), &args)?;
             drm.run()?;
+            drm.compositor().state().after()
         }
         Backend::Headless => {
             let mut comp = virtual_outputs(&args)?;
             serve(&mut comp, &args)?;
             comp.run()?;
+            comp.state().after()
         }
         Backend::Nested => {
             // The host is the session this was started in: connect before this compositor's own
@@ -152,9 +157,10 @@ fn main() -> Result<()> {
             let mut comp = virtual_outputs(&args)?;
             serve(&mut comp, &args)?;
             Nested::new(comp, host)?.run()?;
+            After::LogIn
         }
-    }
-    Ok(())
+    };
+    Ok(after.exit_code().into())
 }
 
 /// A compositor with the virtual outputs `--size` asks for.

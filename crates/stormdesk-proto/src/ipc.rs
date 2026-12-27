@@ -26,6 +26,35 @@ pub enum SnapTarget {
     BottomRight,
 }
 
+/// What the machine does once a session has ended (SESS-005). The compositor, and the session after
+/// it, end with [`exit_code`](Self::exit_code), by which `stormdesk-login` knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum After {
+    /// The login is back.
+    #[default]
+    LogIn,
+    Restart,
+    ShutDown,
+}
+
+impl After {
+    pub fn exit_code(self) -> u8 {
+        match self {
+            Self::LogIn => 0,
+            Self::Restart => 80,
+            Self::ShutDown => 81,
+        }
+    }
+
+    /// What a program that ended with `code` asks for. Any other end leads to the login.
+    pub fn from_exit_code(code: Option<i32>) -> Self {
+        [Self::Restart, Self::ShutDown]
+            .into_iter()
+            .find(|a| code == Some(i32::from(a.exit_code())))
+            .unwrap_or_default()
+    }
+}
+
 /// Messages sent by the shell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ShellToCompositor {
@@ -63,9 +92,10 @@ pub enum ShellToCompositor {
     /// COMP-005: the user is starting a program; answered with [`CompositorToShell::LaunchToken`].
     RequestLaunchToken,
     /// SESS-004: ask every window to close, and end the session once they have. With `force`,
-    /// end it now.
+    /// end it now. `after` is what the machine does then (SESS-005).
     LogOut {
         force: bool,
+        after: After,
     },
     /// SESS-004: the user stays; windows that closed stay closed.
     CancelLogOut,
@@ -230,6 +260,20 @@ mod tests {
             take_frame::<ShellToCompositor>(&mut big),
             Err(FrameError::TooLarge(_))
         ));
+    }
+
+    /// SESS-005: only the two codes end the machine, not a crash or a signal.
+    #[test]
+    fn what_follows_a_session() {
+        for after in [After::LogIn, After::Restart, After::ShutDown] {
+            assert_eq!(
+                After::from_exit_code(Some(after.exit_code().into())),
+                after
+            );
+        }
+        for code in [None, Some(1), Some(101), Some(-1)] {
+            assert_eq!(After::from_exit_code(code), After::LogIn);
+        }
     }
 
     #[test]

@@ -18,7 +18,7 @@ use stormdesk_compositor::state::codes::{
 use stormdesk_model::apps::AppIndex;
 use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{
-    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId, read_frame,
+    After, CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId, read_frame,
 };
 use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
@@ -48,7 +48,7 @@ struct Shell {
 }
 
 impl Shell {
-    fn start(dir: &Path) -> Self {
+    fn start(dir: &Path, ends_machine: bool) -> Self {
         let mut comp = Headless::new((1920, 1080)).unwrap();
         let stream = comp.connect().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
@@ -85,6 +85,7 @@ impl Shell {
                     apps,
                     file: Some(file),
                     menu_file: Some(menu_file),
+                    ends_machine,
                     ..Wiring::default()
                 };
                 layer::run_wired(
@@ -198,7 +199,10 @@ fn scratch(name: &str) -> PathBuf {
 
 /// Two apps on the panel, A and B, one window each, none focused.
 fn with_two_apps(dir: &Path) -> Shell {
-    let mut shell = Shell::start(dir);
+    two_apps(Shell::start(dir, false))
+}
+
+fn two_apps(mut shell: Shell) -> Shell {
     shell
         .feed
         .send(CompositorToShell::Windows {
@@ -398,6 +402,38 @@ fn saved_menu(dir: &Path) -> MenuFile {
         .ok()
         .and_then(|t| MenuFile::parse(&t).ok())
         .unwrap_or_default()
+}
+
+/// SESS-005-a: the last row at the menu's left asks whether to shut down. Esc closes it all with
+/// nothing asked of the compositor; Enter asks it to end the session and then the machine.
+#[test]
+fn sess_005_a_shut_down_asks_once_more() {
+    let dir = scratch("menu-shut-down");
+    let mut shell = two_apps(Shell::start(&dir, true));
+    let last_row = (80.0, 1016.0);
+    for code in [KEY_ESC, KEY_ENTER] {
+        shell.button(MENU_BUTTON, BTN_LEFT);
+        shell.until("the menu", |s| {
+            s.has_layer(MENU_NAMESPACE)
+                && s.comp.state().keyboard_layer().as_deref() == Some(MENU_NAMESPACE)
+        });
+        shell.settle();
+        shell.button(last_row, BTN_LEFT);
+        assert!(shell.has_layer(MENU_NAMESPACE), "it asks first");
+        shell.no_request();
+        shell.key(code);
+        shell.until("the menu closes", |s| !s.has_layer(MENU_NAMESPACE));
+    }
+    assert_eq!(
+        shell.request(),
+        ShellToCompositor::LogOut {
+            force: false,
+            after: After::ShutDown,
+        }
+    );
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// MENU-001-a, MENU-007: type to search, Enter starts the first result, Esc closes.

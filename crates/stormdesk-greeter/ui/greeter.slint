@@ -1,11 +1,11 @@
-// The greeter (specs/login.md): the machine, the time, who is there, and the password. Colours and
-// measures are from the theme's tokens (THEME-003); it is always dark.
+// The greeter (specs/login.md): who is there, the password, and along the foot what else is of use: the
+// keyboard, the time and the power button. Behind it is the desktop's own background, which the
+// compositor draws. Colours and measures are from the theme's tokens (THEME-003); it is always dark.
 
 import { Tokens } from "tokens.slint";
-import { Button } from "widgets.slint";
+import { Button, PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
 import { Field } from "field.slint";
-import { TabBar } from "tabs.slint";
 import { BootWindow, StageRow } from "boot.slint";
 import { LogWindow, LogRow } from "log.slint";
 export { BootWindow, StageRow, LogWindow, LogRow }
@@ -17,6 +17,22 @@ export struct Someone {
     initial: string,
 }
 
+// A user's picture: the first letter of the name.
+component Avatar inherits Rectangle {
+    in property <string> initial;
+    in property <length> font-size;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: Tokens.accent;
+    Text {
+        text: root.initial;
+        color: Tokens.accent-text;
+        font-size: root.font-size;
+        font-family: Tokens.font-family;
+        font-weight: 600;
+    }
+}
+
 component PersonRow inherits Rectangle {
     in property <Someone> person;
     in property <bool> selected;
@@ -25,26 +41,16 @@ component PersonRow inherits Rectangle {
     height: Tokens.space-6 + Tokens.space-4;
     border-radius: Tokens.radius-1;
     background: root.selected ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2 : transparent;
-    border-width: focus.has-focus ? 2px : 0px;
-    border-color: Tokens.focus-ring;
     animate background { duration: Tokens.motion-0; }
     accessible-role: button;
     accessible-label: root.person.shown;
     accessible-action-default => { root.chosen(); }
 
-    Rectangle {
+    Avatar {
         x: Tokens.space-2;
         width: Tokens.space-6;
-        height: Tokens.space-6;
-        border-radius: self.width / 2;
-        background: Tokens.accent;
-        Text {
-            text: root.person.initial;
-            color: Tokens.accent-text;
-            font-size: Tokens.font-2;
-            font-family: Tokens.font-family;
-            font-weight: 600;
-        }
+        initial: root.person.initial;
+        font-size: Tokens.font-2;
     }
     Text {
         x: Tokens.space-6 + Tokens.space-5;
@@ -57,10 +63,59 @@ component PersonRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+// A button without a frame: in the bar along the foot, and below the password.
+component FlatButton inherits Rectangle {
+    in property <string> text;
+    // With the sign for power before the text.
+    in property <bool> power;
+    callback clicked();
+
+    min-width: content.preferred-width;
+    min-height: Tokens.space-6;
+    horizontal-stretch: 0;
+    border-radius: Tokens.radius-1;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Tokens.focus-ring;
+    background: touch.pressed ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2 : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    content := HorizontalLayout {
+        padding-left: Tokens.space-3;
+        padding-right: Tokens.space-3;
+        spacing: Tokens.space-2;
+        alignment: center;
+        if root.power: Rectangle {
+            width: Tokens.space-4;
+            Path {
+                width: Tokens.space-4;
+                height: Tokens.space-4;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: "M 8 1.5 L 8 7.5 M 4.5 3.6 A 6 6 0 1 0 11.5 3.6";
+                stroke: Tokens.text-primary;
+                stroke-width: 2px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-1;
+            font-family: Tokens.font-family;
+            vertical-alignment: center;
+        }
+    }
     focus := FocusScope {
         key-pressed(e) => {
             if e.text == " " || e.text == Key.Return {
-                root.chosen();
+                root.clicked();
                 return accept;
             }
             reject
@@ -68,51 +123,58 @@ component PersonRow inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.chosen(); }
+        clicked => { root.clicked(); }
     }
 }
 
 export component GreeterWindow inherits Window {
     in property <string> host;
+    // The date and the time.
     in property <string> clock;
-    in property <string> date;
     in property <[Someone]> people;
-    in property <string> layout;
+    in property <[string]> layouts;
+    in-out property <int> layout;
     in property <string> version;
     in property <[Licence]> licences;
     // What went wrong, if something did.
-    in property <string> message;
+    in-out property <string> message;
     in property <bool> busy;
     // LOGIN-005: seconds until another try.
     in property <int> wait;
-    // Who logs in; -1 for a name typed in.
+    // Who logs in; -1 for a name typed in, or nobody yet.
     in-out property <int> selected: -1;
     in-out property <bool> about-open;
-    // "restart" or "shut-down" while the user is asked about it.
-    in-out property <string> confirm;
-    // BOOT-001: the tab it is on, from 1; 0 where there are none.
-    in property <int> tab;
+    property <bool> layouts-open;
+    // Somebody who is not listed types a name.
+    property <bool> typing;
     property <bool> ready: !root.busy && root.wait == 0;
+    // 0 asks for the password of who is chosen, 1 who it is, 2 for a name and a password.
+    property <int> view: root.selected >= 0 ? 0 : root.typing || root.people.length == 0 ? 2 : 1;
+    // The row the keyboard is on in the list of people.
+    property <int> pointed;
+    property <length> bar-height: Tokens.panel-height;
+    property <length> row-height: Tokens.space-6 + Tokens.space-4;
 
     callback login(string, string);
-    callback next-layout();
+    callback layout-chosen(int);
     callback restart();
     callback shut-down();
-    callback switch-to(int);
 
     title: "Log in";
     no-frame: true;
     full-screen: true;
     preferred-width: 1280px;
     preferred-height: 800px;
-    background: @linear-gradient(160deg, Tokens.surface-0 0%, Tokens.accent.darker(1.6) 60%, Tokens.surface-0 100%);
+    background: transparent;
     default-font-family: Tokens.font-family;
 
     init => { Tokens.dark = true; }
 
     public function start() {
-        if root.selected >= 0 {
+        if root.view == 0 {
             password.take-focus();
+        } else if root.view == 1 {
+            people-keys.focus();
         } else {
             name.take-focus();
         }
@@ -127,32 +189,52 @@ export component GreeterWindow inherits Window {
             root.login(root.selected >= 0 ? root.people[root.selected].name : name.text, password.text);
         }
     }
-
-    VerticalLayout {
-        x: 0px;
-        y: root.height * 10%;
-        width: 100%;
-        height: self.preferred-height;
-        spacing: Tokens.space-1;
-        Text {
-            text: root.clock;
-            color: Tokens.text-primary;
-            font-size: Tokens.font-4 * 2.6;
-            font-weight: 300;
-            horizontal-alignment: center;
+    // The person in row `i`; the row after the last is for somebody who is not listed.
+    function choose(i: int) {
+        root.message = "";
+        password.text = "";
+        root.typing = i >= root.people.length;
+        root.selected = i < root.people.length ? i : -1;
+        root.start();
+    }
+    // To whom else there is: the list, or where one person is listed, to a name typed in and back.
+    function somebody-else() {
+        if root.people.length == 1 {
+            root.choose(root.view == 0 ? 1 : 0);
+        } else {
+            root.message = "";
+            password.text = "";
+            root.typing = false;
+            root.selected = -1;
+            root.start();
         }
-        Text {
-            text: root.date;
-            color: Tokens.text-primary;
-            font-size: Tokens.font-3;
-            horizontal-alignment: center;
+    }
+
+    people-keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow {
+                root.pointed = max(0, root.pointed - 1);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.pointed = min(root.people.length, root.pointed + 1);
+                return accept;
+            }
+            if e.text == Key.Return || e.text == " " {
+                root.choose(root.pointed);
+                return accept;
+            }
+            reject
         }
     }
 
     card := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: max(0px, (root.height - root.bar-height - self.height) / 2);
         width: min(root.width - 2 * Tokens.space-4, Tokens.panel-height * 9);
         height: box.preferred-height;
-        y: max(root.height * 32%, (root.height - self.height) / 2);
         background: Tokens.surface-1;
         border-radius: Tokens.radius-2;
         border-width: 1px;
@@ -164,50 +246,63 @@ export component GreeterWindow inherits Window {
         box := VerticalLayout {
             padding: Tokens.space-5;
             spacing: Tokens.space-3;
+            if root.view == 0: HorizontalLayout {
+                alignment: center;
+                Avatar {
+                    width: Tokens.panel-height * 2.4;
+                    initial: root.people[root.selected].initial;
+                    font-size: Tokens.font-4 * 1.4;
+                }
+            }
             Text {
-                text: root.host;
-                color: Tokens.text-secondary;
-                font-size: Tokens.font-2;
+                text: root.view == 0 ? root.people[root.selected].shown : root.view == 1 ? "Who is there?" : "Log in";
+                color: Tokens.text-primary;
+                font-size: Tokens.font-3;
                 horizontal-alignment: center;
                 overflow: elide;
             }
-            if root.people.length > 0: Flickable {
-                height: min(self.content-height, 5 * (Tokens.space-6 + Tokens.space-4));
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    for person[i] in root.people: PersonRow {
-                        person: person;
-                        selected: root.selected == i;
-                        chosen => {
-                            root.selected = i;
-                            root.again();
-                        }
-                    }
-                    PersonRow {
-                        person: { name: "", shown: "Somebody else", initial: "?" };
-                        selected: root.selected < 0;
-                        chosen => {
-                            root.selected = -1;
-                            password.text = "";
-                            name.take-focus();
-                        }
-                    }
+            if root.view == 1: Flickable {
+                height: min(self.content-height, 6 * root.row-height);
+                content-height: (root.people.length + 1) * root.row-height;
+                for person[i] in root.people: PersonRow {
+                    y: i * root.row-height;
+                    width: parent.width;
+                    person: person;
+                    selected: root.pointed == i;
+                    chosen => { root.choose(i); }
+                }
+                PersonRow {
+                    y: root.people.length * root.row-height;
+                    width: parent.width;
+                    person: { name: "", shown: "Somebody else", initial: "?" };
+                    selected: root.pointed == root.people.length;
+                    chosen => { root.choose(root.people.length); }
                 }
             }
             name := Field {
-                height: root.selected < 0 ? Tokens.panel-height : 0px;
-                visible: root.selected < 0;
+                height: root.view == 2 ? Tokens.panel-height : 0px;
+                visible: root.view == 2;
                 hint: "User name";
                 enabled: !root.busy;
                 accepted => { password.take-focus(); }
             }
             password := Field {
+                height: root.view == 1 ? 0px : Tokens.panel-height;
+                visible: root.view != 1;
                 hint: "Password";
                 secret: true;
                 enabled: !root.busy;
                 accepted => { root.submit(); }
             }
-            Text {
+            if root.view != 1: Button {
+                min-height: Tokens.panel-height;
+                text: root.busy ? "Logging in…" : "Log in";
+                primary: true;
+                enabled: root.ready;
+                clicked => { root.submit(); }
+            }
+            // Its room is there without it too, so that nothing moves when it comes.
+            if root.view != 1: Text {
                 height: Tokens.font-1 * 3;
                 text: root.wait > 0
                     ? "Too many wrong passwords. Try again in " + (root.wait >= 60
@@ -220,55 +315,65 @@ export component GreeterWindow inherits Window {
                 vertical-alignment: center;
                 accessible-role: text;
             }
-            Button {
-                text: root.busy ? "Logging in…" : "Log in";
-                primary: true;
-                enabled: root.ready;
-                clicked => { root.submit(); }
+            if root.view != 1 && root.people.length > 0: HorizontalLayout {
+                alignment: center;
+                FlatButton {
+                    text: root.view == 0 ? "Somebody else" : "Back";
+                    clicked => { root.somebody-else(); }
+                }
             }
         }
     }
 
-    HorizontalLayout {
+    // The bar along the foot.
+    Rectangle {
         x: 0px;
         y: root.height - self.height;
         width: 100%;
-        height: self.preferred-height;
-        padding: Tokens.space-4;
-        spacing: Tokens.space-2;
-        Button {
-            text: "Keyboard: " + root.layout;
-            clicked => {
-                root.next-layout();
-                root.start();
+        height: root.bar-height;
+        background: Tokens.surface-1;
+        HorizontalLayout {
+            padding: Tokens.space-1;
+            padding-left: Tokens.space-4;
+            spacing: Tokens.space-2;
+            Text {
+                text: root.host;
+                color: Tokens.text-secondary;
+                font-size: Tokens.font-1;
+                vertical-alignment: center;
+                overflow: elide;
             }
-        }
-        Button {
-            text: "About";
-            clicked => {
-                root.about-open = true;
-                overlay-keys.focus();
+            FlatButton {
+                text: "About";
+                clicked => {
+                    root.about-open = true;
+                    overlay-keys.focus();
+                }
             }
-        }
-        Rectangle { horizontal-stretch: 1; }
-        Button {
-            text: "Restart";
-            clicked => {
-                root.confirm = "restart";
-                overlay-keys.focus();
+            Rectangle { horizontal-stretch: 1; }
+            FlatButton {
+                text: "Keyboard: " + root.layouts[root.layout];
+                clicked => {
+                    root.layouts-open = true;
+                    overlay-keys.focus();
+                }
             }
-        }
-        Button {
-            text: "Shut down";
-            clicked => {
-                root.confirm = "shut-down";
-                overlay-keys.focus();
+            Text {
+                text: root.clock;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-1;
+                vertical-alignment: center;
+            }
+            FlatButton {
+                text: "Shut down";
+                power: true;
+                clicked => { power.ask(); }
             }
         }
     }
 
     function close-overlays() {
-        root.confirm = "";
+        root.layouts-open = false;
         root.about-open = false;
         root.start();
     }
@@ -280,60 +385,81 @@ export component GreeterWindow inherits Window {
                 root.close-overlays();
                 return accept;
             }
+            if root.layouts-open && e.text == Key.UpArrow && root.layout > 0 {
+                root.layout -= 1;
+                root.layout-chosen(root.layout);
+                return accept;
+            }
+            if root.layouts-open && e.text == Key.DownArrow && root.layout < root.layouts.length - 1 {
+                root.layout += 1;
+                root.layout-chosen(root.layout);
+                return accept;
+            }
+            if root.layouts-open && e.text == Key.Return {
+                root.close-overlays();
+                return accept;
+            }
             reject
         }
     }
 
-    if root.tab > 0: TabBar {
-        y: 0px;
-        width: 100%;
-        current: root.tab;
-        chosen(tab) => { root.switch-to(tab); }
-    }
-
-    // LOGIN-010: asked about once more.
-    if root.confirm != "": Rectangle {
-        background: Tokens.surface-0.with-alpha(70%);
-        TouchArea { clicked => { root.close-overlays(); } }
+    // LOGIN-011: the keyboard layouts, above the bar.
+    if root.layouts-open: TouchArea {
+        clicked => { root.close-overlays(); }
         Rectangle {
-            width: Tokens.panel-height * 9;
-            height: ask.preferred-height;
-            background: Tokens.surface-1;
+            x: parent.width - self.width - Tokens.space-2;
+            y: parent.height - root.bar-height - self.height - Tokens.space-1;
+            width: Tokens.panel-height * 6;
+            height: min(root.layouts.length * Tokens.space-6 + 2 * Tokens.space-1,
+                parent.height - root.bar-height - 2 * Tokens.space-1);
+            background: Tokens.surface-2;
             border-radius: Tokens.radius-2;
             border-width: 1px;
             border-color: Tokens.surface-3;
             TouchArea { }
-            ask := VerticalLayout {
-                padding: Tokens.space-5;
-                spacing: Tokens.space-4;
-                Text {
-                    text: root.confirm == "restart" ? "Restart this machine?" : "Shut this machine down?";
-                    color: Tokens.text-primary;
-                    font-size: Tokens.font-3;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: Tokens.space-3;
-                    Button {
-                        text: "Cancel";
-                        clicked => { root.close-overlays(); }
+            Flickable {
+                x: Tokens.space-1;
+                y: Tokens.space-1;
+                width: parent.width - 2 * Tokens.space-1;
+                height: parent.height - 2 * Tokens.space-1;
+                content-height: root.layouts.length * Tokens.space-6;
+                for l[i] in root.layouts: Rectangle {
+                    y: i * Tokens.space-6;
+                    width: parent.width;
+                    height: Tokens.space-6;
+                    border-radius: Tokens.radius-1;
+                    background: i == root.layout ? Tokens.accent : row.has-hover ? Tokens.surface-3 : transparent;
+                    Text {
+                        x: Tokens.space-3;
+                        text: l;
+                        color: i == root.layout ? Tokens.accent-text : Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        vertical-alignment: center;
                     }
-                    Button {
-                        text: root.confirm == "restart" ? "Restart" : "Shut down";
-                        primary: true;
+                    row := TouchArea {
                         clicked => {
-                            if root.confirm == "restart" {
-                                root.restart();
-                            } else {
-                                root.shut-down();
-                            }
+                            root.layout = i;
+                            root.layout-chosen(i);
                             root.close-overlays();
                         }
                     }
                 }
             }
+        }
+    }
+
+    // LOGIN-010: asked about once more.
+    power := PowerDialog {
+        width: 100%;
+        height: 100%;
+        cancelled => { root.start(); }
+        restart => {
+            root.restart();
+            root.start();
+        }
+        shut-down => {
+            root.shut-down();
+            root.start();
         }
     }
 

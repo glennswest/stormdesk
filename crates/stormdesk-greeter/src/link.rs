@@ -112,6 +112,14 @@ impl Compositor {
         }
     }
 
+    /// COMP-024: the background is dark, as the greeter is.
+    pub fn set_dark(&mut self) {
+        let request = ShellToCompositor::SetColorScheme { dark: true };
+        if let Err(e) = write_frame(&mut self.0, &request) {
+            warn!(%e, "the colour scheme");
+        }
+    }
+
     /// LOGIN-011.
     pub fn set_layout(&mut self, layout: &str) {
         let request = ShellToCompositor::SetKeyboardLayout {

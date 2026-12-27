@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
+use stormdesk_proto::ipc::After;
 use tracing::{info, warn};
 
 use crate::units::Units;
@@ -269,14 +270,15 @@ impl Session {
         Ok(())
     }
 
-    /// Run the session until the compositor ends (SESS-002, SESS-004).
+    /// Run the session until the compositor ends (SESS-002, SESS-004), and say what follows it
+    /// (SESS-005).
     pub fn run(
         &mut self,
         programs: &Programs,
         runtime: &Path,
         given_bus: Option<OsString>,
         autostart: &[Vec<String>],
-    ) -> io::Result<()> {
+    ) -> io::Result<After> {
         self.start_bus(given_bus, runtime, programs.bus.as_deref());
         // The user's systemd is reached, and its services are found, over the bus.
         self.units = programs
@@ -307,13 +309,13 @@ impl Session {
         loop {
             if self.ended.load(Ordering::Relaxed) {
                 info!("asked to end");
-                return Ok(());
+                return Ok(After::LogIn);
             }
             if let Kind::Program(child) = &mut self.running[compositor].kind
                 && let Some(status) = child.try_wait()?
             {
                 info!(%status, "the compositor ended");
-                return Ok(());
+                return Ok(After::from_exit_code(status.code()));
             }
             self.look_after_services()?;
             std::thread::sleep(LOOK);

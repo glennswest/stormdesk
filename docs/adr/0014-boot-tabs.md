@@ -18,7 +18,7 @@ compositor on one virtual terminal; COMP-021 lets compositors on several termina
   `journalctl` where there is one.
 - **Tabs that nobody looks at cost nothing**: the log's display and logins 4 to 6 start when first shown.
 - **A user is logged in once.** Two sessions of one user would share a runtime directory, so the second is
-  refused with the tab the first is on (LOGIN-012).
+  refused with the keys that lead to the first (LOGIN-012). The bar is only on the boot screen and the log (#109).
 
 ## Consequences
 - Whoever is at the display can read the log without logging in, as the owner asked for in #82. A machine

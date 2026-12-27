@@ -1,19 +1,34 @@
 //! The greeter's window.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use slint::{ComponentHandle as _, ModelRc, PlatformError, Timer, TimerMode, VecModel};
+use slint::{
+    ComponentHandle as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
+};
 use stormdesk_proto::login::{GreeterRequest, LoginReply, Person};
 
-use crate::link::{Login, Terminals, Welcome};
+use crate::link::{Compositor, Login, Terminals, Welcome};
 use crate::ui::{GreeterWindow, Licence, Someone};
 
-/// LOGIN-011: what the layout button steps through, after the machine's own.
-const LAYOUTS: [&str; 14] = [
-    "us", "gb", "de", "fr", "es", "it", "pt", "br", "ch", "se", "no", "dk", "fi", "pl",
+/// LOGIN-011: the layouts offered after the machine's own, and what they are called.
+const LAYOUTS: [(&str, &str); 14] = [
+    ("us", "English (US)"),
+    ("gb", "English (UK)"),
+    ("de", "German"),
+    ("fr", "French"),
+    ("es", "Spanish"),
+    ("it", "Italian"),
+    ("pt", "Portuguese"),
+    ("br", "Portuguese (Brazil)"),
+    ("ch", "Swiss"),
+    ("se", "Swedish"),
+    ("no", "Norwegian"),
+    ("dk", "Danish"),
+    ("fi", "Finnish"),
+    ("pl", "Polish"),
 ];
 
 /// LOGIN-004: the same whatever the reason.
@@ -41,12 +56,20 @@ fn someone(p: &Person) -> Someone {
 fn layouts(machine: &str) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     let own = machine.split(',').map(str::trim).filter(|l| !l.is_empty());
-    for l in own.chain(LAYOUTS) {
+    for l in own.chain(LAYOUTS.map(|(l, _)| l)) {
         if !all.iter().any(|a| a == l) {
             all.push(l.to_owned());
         }
     }
     all
+}
+
+/// What the layout `l` is called.
+fn layout_name(l: &str) -> SharedString {
+    LAYOUTS
+        .iter()
+        .find(|(id, _)| *id == l)
+        .map_or_else(|| l.to_uppercase().into(), |(_, name)| (*name).into())
 }
 
 /// The greeter on the screen.
@@ -97,13 +120,11 @@ impl View {
         welcome: &Welcome,
         terminals: Terminals,
         machine_layouts: &str,
-        tab: Option<u8>,
     ) -> anyhow::Result<Self> {
         let window = GreeterWindow::new()?;
         WINDOW.set(Some(window.as_weak()));
-        window.set_tab(tab.map_or(0, i32::from));
-        let to = terminals.clone();
-        window.on_switch_to(move |tab| to.go(tab));
+        // The desktop's background, which shows behind it, is dark as it is.
+        terminals.with(Compositor::set_dark);
         window.set_host(welcome.host.as_str().into());
         window.set_version(env!("CARGO_PKG_VERSION").into());
         let licences: Vec<Licence> = stormdesk_theme::third_party()
@@ -153,14 +174,11 @@ impl View {
         window.on_shut_down(move || ask(&tx, GreeterRequest::ShutDown));
 
         let layouts = layouts(machine_layouts);
-        window.set_layout(layouts[0].to_uppercase().into());
-        let (weak, at) = (window.as_weak(), Cell::new(0));
-        window.on_next_layout(move || {
-            at.set((at.get() + 1) % layouts.len());
-            let layout = &layouts[at.get()];
-            terminals.with(|c| c.set_layout(layout));
-            if let Some(w) = weak.upgrade() {
-                w.set_layout(layout.to_uppercase().into());
+        let names = layouts.iter().map(|l| layout_name(l));
+        window.set_layouts(ModelRc::new(VecModel::from_iter(names)));
+        window.on_layout_chosen(move |i| {
+            if let Some(layout) = usize::try_from(i).ok().and_then(|i| layouts.get(i)) {
+                terminals.with(|c| c.set_layout(layout));
             }
         });
 
@@ -169,8 +187,7 @@ impl View {
         let tick = Rc::new(move || {
             if let Some(w) = weak.upgrade() {
                 let now = chrono::Local::now();
-                w.set_clock(now.format("%H:%M").to_string().into());
-                w.set_date(now.format("%A, %-d %B").to_string().into());
+                w.set_clock(now.format("%A, %-d %B  %H:%M").to_string().into());
                 w.set_wait((w.get_wait() - 1).max(0));
             }
         });
@@ -212,5 +229,7 @@ mod tests {
         assert_eq!(l[..3], ["de", "us", "gb"]);
         assert_eq!(l.len(), LAYOUTS.len());
         assert_eq!(layouts("")[0], "us");
+        assert_eq!(layout_name("de"), "German");
+        assert_eq!(layout_name("cz"), "CZ");
     }
 }

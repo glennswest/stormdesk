@@ -13,7 +13,7 @@ A single bar along a screen edge that gives access to apps, running windows, sys
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | PANEL-001 | MUST | M1 | One panel per output (PANEL-010), bottom edge, 40 logical px, exclusive zone. |
-| PANEL-002 | MUST | M1 | Zones left→right: menu button, pinned launchers + window list, spacer, tray, status icons, clock. |
+| PANEL-002 | MUST | M1 | Zones left→right: menu button (stormdesk's mark and "Menu", the mark alone on a vertical panel, #109), pinned launchers + window list, spacer, tray, status icons, clock. |
 | PANEL-003 | MUST | M1 | Clock shows local time HH:MM per locale; updates on the minute boundary; click opens a calendar popup. |
 | PANEL-004 | MUST | M1 | Tray hosts StatusNotifierItems: icon, tooltip, left-click Activate, right-click menu (dbusmenu). |
 | PANEL-005 | MUST | M2 | Status icons: network, sound (scroll changes volume ±5%), battery when present, notifications count. |

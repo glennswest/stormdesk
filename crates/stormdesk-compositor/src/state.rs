@@ -107,7 +107,7 @@ use smithay::{
 };
 use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{
-    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
+    After, CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
 };
 use stormdesk_theme::Variant;
 use tracing::{debug, warn};
@@ -637,6 +637,8 @@ pub struct State {
     /// Super is down, and nothing else was pressed since (MENU-001).
     super_alone: bool,
     logout: Logout,
+    /// What the machine does after it (SESS-005).
+    after: After,
     /// While a layer surface has the keyboard (the panel, PANEL-009, or a menu that takes it),
     /// the window to give it back to.
     layer_focus_return: Option<Option<Window>>,
@@ -766,6 +768,7 @@ impl State {
             to_shell: Vec::new(),
             super_alone: false,
             logout: Logout::No,
+            after: After::LogIn,
             layer_focus_return: None,
         })
     }
@@ -1030,8 +1033,15 @@ impl State {
                 let token = self.launch_token();
                 self.to_shell.push(CompositorToShell::LaunchToken { token });
             }
-            ShellToCompositor::LogOut { force: true } => self.logout = Logout::Done,
-            ShellToCompositor::LogOut { force: false } => {
+            &ShellToCompositor::LogOut { force: true, after } => {
+                self.after = after;
+                self.logout = Logout::Done;
+            }
+            &ShellToCompositor::LogOut {
+                force: false,
+                after,
+            } => {
+                self.after = after;
                 self.logout = Logout::Asked(Instant::now());
                 for w in self.space.elements().chain(self.minimized.iter()) {
                     if let Some(t) = w.toplevel() {
@@ -1112,6 +1122,15 @@ impl State {
     /// Whether the user has logged out: the compositor is to end (SESS-004).
     pub fn logged_out(&self) -> bool {
         self.logout == Logout::Done
+    }
+
+    /// What the machine does once the user has logged out (SESS-005).
+    pub fn after(&self) -> After {
+        if self.logged_out() {
+            self.after
+        } else {
+            After::LogIn
+        }
     }
 
     /// The namespace of the layer surface with keyboard focus, if one has it (PANEL-009).

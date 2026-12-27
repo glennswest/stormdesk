@@ -456,7 +456,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.keys(&["a"])?;
     vm.wait_for("the key", STEP, |s| s.at_centre(-100, 60) == TYPED)?;
 
-    // The panel's menu leads to About (MENU-012): the button at the menu's bottom left.
+    // The panel's menu leads to About (MENU-012): the button at the menu's bottom right.
     vm.point(40, h - 20, (w, h))?;
     vm.click()?;
     // Its first app is in view, and selected: Enter starts it.
@@ -465,12 +465,12 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         // And Terminal, the first favourite, has its icon (THEME-005).
         !s.bare(150, h - 60)
             && s.at(600, h - 450) == [r, g, b]
-            && s.at(34, h - 455) == [0x1c, 0x1c, 0x1a]
+            && s.at(34, h - 501) == [0x1c, 0x1c, 0x1a]
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of the menu", STEP, |_| true)?;
     std::fs::copy(&vm.picture, vm.picture.with_extension("menu.ppm"))?;
-    vm.point(60, h - 64, (w, h))?;
+    vm.point(556, h - 64, (w, h))?;
     vm.click()?;
     vm.wait_for("the About window", STEP, |s| {
         // It is larger than the test's window and covers its left edge. The menu, which was there
@@ -532,9 +532,9 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         "another desktop's autostart entry was started"
     );
     if end == End::LogOut {
-        // SESS-004: Log out, at the bottom right of the panel's menu. The window does not close the first
+        // SESS-004: Log out, at the bottom left of the panel's menu. The window does not close the first
         // time it is asked, so after 10 s it is listed; Esc stays logged in.
-        log_out(vm, (w, h))?;
+        log_out(vm, (w, h), LAST_ROW)?;
         vm.wait_for("the menu closed", STEP, |s| s.bare(150, h - 60))?;
         vm.wait_for("the list of open windows", STEP, |s| !s.bare(150, h - 60))?;
         // Past its first frame.
@@ -545,7 +545,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         vm.wait_for("the list closed", STEP, |s| s.bare(150, h - 60))?;
         ensure!(!vm.log().contains("session over"), "Esc logged out");
         // The second time it closes, which ends the session and its units.
-        log_out(vm, (w, h))?;
+        log_out(vm, (w, h), LAST_ROW)?;
     } else {
         vm.tell("end")?;
     }
@@ -577,7 +577,7 @@ fn dark_and_light(
     let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
     vm.keys(&["meta_l"])?;
     vm.wait_for("the menu for Settings", STEP, |s| !s.bare(150, h - 60))?;
-    vm.point(80, h - 421, (w, h))?;
+    vm.point(80, h - 464, (w, h))?;
     vm.click()?;
     // 900 × 600 below its title bar, centred above the panel.
     let (left, top) = ((w - 900) / 2, (h - 40 - 632) / 2);
@@ -585,9 +585,17 @@ fn dark_and_light(
     vm.wait_for("Settings", STEP, |s| {
         is(s, page.0, page.1, LIGHT.surface[0])
     })?;
-    // Light and Dark are the first things on its first page.
-    let buttons = top + 32 + 79;
-    vm.point(left + 368, buttons, (w, h))?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.wait_for("a picture of every page's tile", STEP, |_| true)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("tiles.ppm"))?;
+    // Appearance is the first tile; Light and Dark are the first things on its page.
+    vm.point(left + 108, top + 32 + 132, (w, h))?;
+    vm.click()?;
+    let buttons = top + 32 + 84;
+    vm.wait_for("the Appearance page", STEP, |s| {
+        is(s, left + 30, buttons, LIGHT.accent)
+    })?;
+    vm.point(left + 148, buttons, (w, h))?;
     vm.click()?;
     vm.wait_for("a dark window and panel", STEP, |s| {
         is(s, page.0, page.1, DARK.surface[0]) && is(s, w / 2, h - 20, DARK.surface[1])
@@ -608,7 +616,7 @@ fn dark_and_light(
     vm.wait_for("the menu closed", STEP, |s| {
         !is(s, 600, h - 450, DARK.accent)
     })?;
-    vm.point(left + 280, buttons, (w, h))?;
+    vm.point(left + 60, buttons, (w, h))?;
     vm.click()?;
     vm.wait_for("a light desktop", STEP, |s| {
         is(s, page.0, page.1, LIGHT.surface[0])
@@ -627,12 +635,17 @@ fn dark_and_light(
     vm.point(w / 2, h / 2 + 100, (w, h))
 }
 
-/// Choose Log out in the panel's menu.
-fn log_out(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
+/// The last row at the left of the panel's menu, from the display's foot, and the one above it. Log
+/// out is the last where the session cannot shut down the machine, else Shut down is.
+const LAST_ROW: usize = 64;
+const ROW_ABOVE: usize = 96;
+
+/// Choose Log out, in this row of the panel's menu.
+fn log_out(vm: &mut Vm, (w, h): (usize, usize), row: usize) -> Result<()> {
     // Super alone opens it (MENU-001-b).
     vm.keys(&["meta_l"])?;
     vm.wait_for("the menu again", STEP, |s| !s.bare(150, h - 60))?;
-    vm.point(590, h - 64, (w, h))?;
+    vm.point(80, h - row, (w, h))?;
     vm.click()
 }
 

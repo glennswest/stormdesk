@@ -15,7 +15,7 @@ fn dir(root: &Path) -> PathBuf {
 }
 
 /// Icons the desktop's own windows and notifications name, which the theme must have.
-const REQUIRED: [&str; 8] = [
+const REQUIRED: [&str; 23] = [
     "window-close",
     "window-maximize",
     "window-minimize",
@@ -24,6 +24,22 @@ const REQUIRED: [&str; 8] = [
     "dialog-warning",
     "dialog-error",
     "preferences-desktop-display",
+    // The application menu's (MENU-002): what its categories and ways to leave show.
+    "preferences-desktop",
+    "applications-all",
+    "applications-accessories",
+    "applications-development",
+    "applications-education",
+    "applications-games",
+    "applications-graphics",
+    "applications-internet",
+    "applications-multimedia",
+    "applications-office",
+    "applications-other",
+    "applications-science",
+    "applications-system",
+    "system-log-out",
+    "system-shutdown",
 ];
 
 /// The sections of an `index.theme`, each a map of its keys.

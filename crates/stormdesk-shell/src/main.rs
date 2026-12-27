@@ -113,6 +113,7 @@ fn main() -> anyhow::Result<()> {
             icon_dirs: icons::dirs(),
             file: panel::window_list_file(),
             menu_file: panel::menu_file(),
+            ends_machine: panel::ends_machine(),
         }
     };
 

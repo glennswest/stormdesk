@@ -5,7 +5,7 @@ Prefix: SET · Phase: M3
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| SET-001 | MUST | M3 | `stormdesk-settings` is one app with a sidebar of pages: Appearance, Panel, Displays, Keyboard, Mouse & Touchpad, Shortcuts, Sound, Network, Power, Notifications, Workspaces, Windows, Hot Corners, Default Apps, Users, Extensions, About. |
+| SET-001 | MUST | M3 | `stormdesk-settings` is one app that opens on all its pages, each a tile with a picture and its name; a page has its name at the top and "All settings", which leads back (#109). Only pages with something in them are shown. The pages, as they come: Appearance, Panel, Displays, Keyboard, Mouse & Touchpad, Shortcuts, Sound, Network, Power, Notifications, Workspaces, Windows, Hot Corners, Default Apps, Users, Extensions, About. |
 | SET-002 | MUST | M3 | Every setting is a typed key in `stormdesk-proto::settings` with default, range and description; UI pages are generated or hand-built against those keys. |
 | SET-003 | MUST | M3 | Changes apply live (no restart) and are stored by settingsd in `$XDG_CONFIG_HOME/stormdesk/settings.toml`. A change is live only once it is stored; a failed write leaves the value and the file unchanged, and the file is replaced atomically. |
 | SET-004 | MUST | M3 | Settings search across all page labels and key descriptions. |
@@ -13,8 +13,10 @@ Prefix: SET · Phase: M3
 | SET-006 | MUST | M1 | Displays page: arrangement by drag, scale, refresh, primary, with a 15 s revert-confirm dialog. The arrangement is saved per set of connected monitors and applied by the compositor (COMP-015); an administrator can set the default arrangement for all users (#43). |
 | SET-007 | MUST | M1 | The About page shows the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk (#84). |
 | SET-008 | MUST | M1 | The Appearance page switches between light and dark with two buttons, the one in use marked; the whole desktop changes at once (THEME-009). Where settingsd cannot store it, the page says why. The pages show the values in use, not the defaults. (#81) |
-| SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. A page with none says so. (#81) |
+| SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. (#81) |
 
+**SET-001-a** — Given the settings window, when a tile is clicked, then its page shows; "All settings" shows
+the tiles again.
 **SET-008-a** — Given a session, when the user opens Settings from the menu and presses Dark, then the
 settings window, the panel, the menu and the background are dark; Light turns them back.
 

@@ -16,6 +16,7 @@ name = "stormdesk-session"
 path = "src/main.rs"
 
 [dependencies]
+stormdesk-proto.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

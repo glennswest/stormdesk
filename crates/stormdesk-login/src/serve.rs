@@ -120,9 +120,8 @@ impl Login {
     fn enter(&self, account: Account, terminal: u8) -> Result<Account, LoginReply> {
         let mut sessions = lock(&self.sessions);
         if let Some(on) = sessions.get(&account.uid) {
-            let tab = on.saturating_sub(LOGIN_TAB) + 1;
             return Err(LoginReply::Failed {
-                message: format!("You are logged in already, on Login {tab}."),
+                message: format!("You are logged in already. Press Ctrl+Alt+F{on} to go there."),
             });
         }
         sessions.insert(account.uid, terminal);
@@ -232,9 +231,9 @@ impl Login {
     }
 }
 
-/// LOGIN-010: the system's own command, so that it ends in its own order.
-fn end_machine(command: &str) -> LoginReply {
-    info!(command, "asked for by the greeter");
+/// LOGIN-010, SESS-005: the system's own command, so that it ends in its own order.
+pub fn end_machine(command: &str) -> LoginReply {
+    info!(command, "asked for");
     match Command::new(command).status() {
         Ok(s) if s.success() => LoginReply::Ending,
         Ok(s) => LoginReply::Failed {
@@ -339,7 +338,7 @@ mod tests {
         let Err(LoginReply::Failed { message }) = login.enter(ann(), 5) else {
             panic!("logged in twice");
         };
-        assert!(message.contains("Login 1"), "{message}");
+        assert!(message.contains("Ctrl+Alt+F3"), "{message}");
         login.left(1000);
         assert!(login.enter(ann(), 5).is_ok());
         fs::remove_dir_all(files.0).unwrap();

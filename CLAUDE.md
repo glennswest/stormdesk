@@ -150,6 +150,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
   devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
   on a pve VM with screenshots: greeter, login, terminal, logout.
+- Written (2026-12-26), being built and tested: #109, the simple look: login card without the boot screen's tabs, menu with
+  favourites and Shut down at its left, Settings as tiles. The accent stays green (owner).
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
   goes into StormCOS Lite: the RPMs of cec65d9, with
   the login's size on a display that comes late (COMP-023-b), are in stream `dev`.

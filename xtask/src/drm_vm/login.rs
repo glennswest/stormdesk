@@ -59,6 +59,9 @@ const PROGRAMS: [&str; 10] = [
     "stormdesk-terminal",
 ];
 
+/// How long the guest may take to shut down.
+const ENDS: Duration = Duration::from_secs(120);
+
 /// The terminal's background.
 const TERMINAL: [u8; 3] = [0x16, 0x1a, 0x20];
 
@@ -111,10 +114,14 @@ pub(super) fn script() -> String {
     LOGIN.replace("@HASH@", HASH)
 }
 
+/// Whether the login shows: its card, inside the left edge, where nothing is written, and none of the
+/// boot screen's tabs (LOGIN-001).
+fn greeter(s: &Screen) -> bool {
+    let tabs = (0..6).any(|tab| is(s, 96 * tab + 8, 38, DARK.accent));
+    is(s, s.width / 2 - 170, s.height / 2, DARK.surface[1]) && !tabs
+}
+
 fn check(vm: &mut Vm) -> Result<()> {
-    let is = |s: &Screen, x, y, Rgb(r, g, b): Rgb| s.at(x, y) == [r, g, b];
-    // Inside the card's left edge, where nothing is written.
-    let greeter = |s: &Screen| is(s, s.width / 2 - 170, s.height / 2, DARK.surface[1]);
     let first = vm.wait_for("the greeter", BOOT, greeter)?;
     let (w, h) = (first.width, first.height);
     picture(vm, "greeter")?;
@@ -133,7 +140,7 @@ fn check(vm: &mut Vm) -> Result<()> {
     vm.keys(&["meta_l"])?;
     vm.wait_for("the menu", STEP, |s| is(s, 600, h - 450, LIGHT.accent))?;
     // Terminal is the first favourite.
-    vm.point(80, h - 450, (w, h))?;
+    vm.point(80, h - 496, (w, h))?;
     vm.click()?;
     vm.wait_for("the terminal", STEP, |s| {
         s.at(w / 2, h / 2 + 100) == TERMINAL
@@ -151,7 +158,7 @@ fn check(vm: &mut Vm) -> Result<()> {
     // The settings work, over the bus that the session starts itself (SESS-002).
     dark_and_light(vm, (w, h), |s| s.bare(w / 2, h / 2))?;
 
-    log_out(vm, (w, h))?;
+    log_out(vm, (w, h), ROW_ABOVE)?;
     vm.wait_for_log("the session ended", 1)?;
     vm.wait_for("the greeter again", STEP, greeter)?;
     vm.tell("runtime")?;
@@ -165,12 +172,31 @@ fn check(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log("runtime directory: other", 1)?;
     // COMP-022-c: the last logout left the tablet where this one points. The kernel tells no move
     // that changes nothing, so the click counts only if the compositor asked where it is.
-    log_out(vm, (w, h))?;
+    log_out(vm, (w, h), ROW_ABOVE)?;
     vm.wait_for_log("the session ended", 2)?;
     vm.wait_for("the greeter once more", STEP, greeter)?;
     vm.tell("kept")?;
     vm.wait_for_log("runtime directory: other", 2)?;
     println!("    greeter, refusal, login, terminal, settings, logout and login again: seen");
+
+    // SESS-005-b: Shut down in the menu asks once more, and then the machine ends.
+    std::thread::sleep(Duration::from_secs(1));
+    log_in(vm, 3)?;
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("the menu to shut down from", STEP, |s| !s.bare(150, h - 60))?;
+    vm.point(80, h - LAST_ROW, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the question", STEP, |s| {
+        is(s, w / 2 - 170, h / 2, LIGHT.surface[1]) && !is(s, 90, h - 200, LIGHT.surface[2])
+    })?;
+    picture(vm, "shut-down")?;
+    vm.keys(&["ret"])?;
+    let end = Instant::now() + ENDS;
+    while vm.qemu.try_wait()?.is_none() {
+        ensure!(Instant::now() < end, "the machine did not shut down");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    println!("    the machine shut down from the menu: seen");
     Ok(())
 }
 
@@ -201,26 +227,26 @@ fn check_tabs(vm: &mut Vm) -> Result<()> {
     std::thread::sleep(Duration::from_secs(2));
     vm.wait_for("the failure still", STEP, |s| on(1)(s) && error(s))?;
     vm.keys(&["ctrl", "alt", "f3"])?;
-    vm.wait_for("the login", STEP, on(3))?;
+    vm.wait_for("the login", STEP, greeter)?;
     picture(vm, "tab3")?;
     log_in(vm, 1)?;
 
     // Another login beside the session, for another user.
     vm.keys(&["ctrl", "alt", "f4"])?;
-    vm.wait_for("another login", STEP, on(4))?;
+    vm.wait_for("another login", STEP, greeter)?;
     std::thread::sleep(Duration::from_secs(1));
     vm.type_line(PASSWORD)?;
     vm.wait_for("the refusal of a second session", STEP, |s| {
-        on(4)(s) && error(s)
+        greeter(s) && error(s)
     })?;
     picture(vm, "second")?;
     vm.keys(&["ctrl", "alt", "f3"])?;
     let Rgb(r, g, b) = LIGHT.surface[1];
     let desktop = |s: &Screen| s.at(s.width / 2, s.height - 20) == [r, g, b] && s.bare(100, 100);
     vm.wait_for("the session again", STEP, desktop)?;
-    log_out(vm, size)?;
+    log_out(vm, size, ROW_ABOVE)?;
     vm.wait_for_log("the session ended", 1)?;
-    vm.wait_for("the login after the session", STEP, on(3))?;
+    vm.wait_for("the login after the session", STEP, greeter)?;
     println!("    boot screen, failure, log, four logins, a session beside them: seen");
     Ok(())
 }
@@ -323,7 +349,7 @@ fn early_to_login(vm: &mut Vm) -> Result<()> {
         "{dark} of {looks} pictures had no boot screen on them"
     );
     vm.tell("network-done")?;
-    vm.wait_for("the login by itself", STEP, |s| is(s, 240, 38, DARK.accent))?;
+    vm.wait_for("the login by itself", STEP, greeter)?;
     println!("    boot screen from the initramfs on, {looks} pictures until the next: seen");
     Ok(())
 }
@@ -334,11 +360,11 @@ fn check_good_boot(vm: &mut Vm) -> Result<()> {
     let on = |tab: usize| move |s: &Screen| s.at(96 * tab - 88, 38) == [r, g, b];
     vm.wait_for("the boot screen", BOOT, on(1))?;
     vm.tell("network-done")?;
-    vm.wait_for("the login by itself", STEP, on(3))?;
+    vm.wait_for("the login by itself", STEP, greeter)?;
     let Rgb(r, g, b) = DARK.surface[1];
     let card = |s: &Screen| [-170, 170].map(|x| s.at_centre(x, 0)) == [[r, g, b]; 2];
     vm.wait_for("the login in the middle of the display", STEP, card)?;
-    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "login")?;
     log_in(vm, 1)?;
     println!("    a good boot leads to the login: seen");
     Ok(())

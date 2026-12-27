@@ -12,8 +12,8 @@ pub mod window_list;
 /// Bumped on any breaking change to [`ipc`] types. 2: the window list's feed and requests
 /// (WLIST, #21). 3: launch tokens, logging out and the greeter's messages (#81).
 /// 4: the colour scheme (COMP-024). 5: reduced motion (COMP-013).
-/// 6: the boot screen, the log and switching terminals (BOOT).
-pub const PROTO_VERSION: u32 = 6;
+/// 6: the boot screen, the log and switching terminals (BOOT). 7: what follows a logout (SESS-005).
+pub const PROTO_VERSION: u32 = 7;
 
 /// The layer-shell namespace of the shell's panel surfaces; the compositor gives the panel the
 /// keyboard by it (PANEL-009).
@@ -25,6 +25,10 @@ pub const COMPOSITOR_SOCKET: &str = "stormdesk/compositor.sock";
 /// The compositor sets this to its socket's full path in the environment of the shell it launches,
 /// so the shell finds the socket of the compositor that started it.
 pub const COMPOSITOR_SOCKET_ENV: &str = "STORMDESK_COMPOSITOR_SOCKET";
+
+/// `stormdesk-login` sets this to 1 in a session's environment: it restarts or shuts down the machine
+/// when the session ends with the code for that ([`ipc::After`], SESS-005).
+pub const ENDS_MACHINE_ENV: &str = "STORMDESK_ENDS_MACHINE";
 
 /// The default socket path for a runtime directory: `<runtime_dir>/stormdesk/compositor.sock`.
 pub fn compositor_socket(runtime_dir: &std::path::Path) -> std::path::PathBuf {

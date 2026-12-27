@@ -7,12 +7,15 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel};
 use stormdesk_model::menu::{Category, Hover};
+use stormdesk_proto::ipc::After;
 
 use crate::panel::{MenuRequest, Shared};
 use crate::ui::{AppEntry, AppMenu, GroupMenu};
 
 /// What the first of the categories is called: it shows every app.
 const ALL_APPS: &str = "All apps";
+/// And its icon.
+const ALL_APPS_ICON: &str = "applications-all";
 
 /// How often a category the pointer rests on is looked at.
 const LOOK: Duration = Duration::from_millis(25);
@@ -204,10 +207,17 @@ fn app_menu(
     menu.set_can_log_out(shared.can_log_out());
     menu.set_favourites(model(shared, shared.menu_favourites()));
     let categories = shared.menu_categories();
-    let names = std::iter::once(ALL_APPS).chain(categories.iter().map(|c| c.label()));
-    menu.set_categories(ModelRc::from(Rc::new(VecModel::from_iter(
-        names.map(SharedString::from),
-    ))));
+    let rows = std::iter::once((ALL_APPS, ALL_APPS_ICON))
+        .chain(categories.iter().map(|c| (c.label(), c.icon())))
+        .map(|(label, icon)| AppEntry {
+            id: SharedString::default(),
+            icon: shared.icon(icon),
+            label: label.into(),
+        });
+    menu.set_categories(ModelRc::from(Rc::new(VecModel::from_iter(rows))));
+    menu.set_can_end_machine(shared.can_end_machine());
+    menu.set_log_out_icon(shared.icon("system-log-out"));
+    menu.set_shut_down_icon(shared.icon("system-shutdown"));
     let open = Rc::new(Open {
         shared: shared.clone(),
         menu: menu.as_weak(),
@@ -251,11 +261,16 @@ fn app_menu(
         d();
         s.about();
     });
-    let (s, d) = (shared.clone(), done.clone());
-    menu.on_log_out(move || {
-        d();
-        s.log_out();
-    });
+    let leave = |after| {
+        let (s, d) = (shared.clone(), done.clone());
+        move || {
+            d();
+            s.leave(after);
+        }
+    };
+    menu.on_log_out(leave(After::LogIn));
+    menu.on_restart(leave(After::Restart));
+    menu.on_shut_down(leave(After::ShutDown));
     let s = shared.clone();
     menu.on_dismissed(move || {
         done();

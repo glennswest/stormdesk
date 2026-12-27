@@ -57,6 +57,24 @@ impl Category {
         }
     }
 
+    /// The name of its icon (THEME-005), as the Icon Naming Specification has it where it has one.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Category::Accessories => "applications-accessories",
+            Category::Development => "applications-development",
+            Category::Education => "applications-education",
+            Category::Games => "applications-games",
+            Category::Graphics => "applications-graphics",
+            Category::Internet => "applications-internet",
+            Category::Office => "applications-office",
+            Category::Multimedia => "applications-multimedia",
+            Category::Science => "applications-science",
+            Category::Settings => "preferences-desktop",
+            Category::System => "applications-system",
+            Category::Other => "applications-other",
+        }
+    }
+
     /// MENU-003: map XDG Menu Specification main/additional categories to menu sections.
     pub fn from_xdg(categories: &[String]) -> Category {
         for c in categories {

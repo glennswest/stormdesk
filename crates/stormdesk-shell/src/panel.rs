@@ -30,12 +30,13 @@ use stormdesk_model::apps::{AppIndex, GENERIC_ICON};
 use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
-use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use stormdesk_proto::ipc::{
-    CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId, WorkspaceId,
+    After, CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
+    WorkspaceId,
 };
 use stormdesk_proto::menu::MenuFile;
 use stormdesk_proto::window_list::WindowListFile;
+use stormdesk_proto::{COMPOSITOR_SOCKET_ENV, ENDS_MACHINE_ENV};
 use tracing::{debug, info, warn};
 
 use crate::icons::Icons;
@@ -69,6 +70,13 @@ pub struct Wiring {
     pub file: Option<PathBuf>,
     /// The file of the menu's favourites and launch counts (MENU-002).
     pub menu_file: Option<PathBuf>,
+    /// Whether the machine can be restarted and shut down from this session (SESS-005).
+    pub ends_machine: bool,
+}
+
+/// Whether what started this session restarts or shuts down the machine after it (SESS-005).
+pub fn ends_machine() -> bool {
+    std::env::var_os(ENDS_MACHINE_ENV).is_some_and(|v| v == "1")
 }
 
 /// The window-list file in the configuration directory the environment names.
@@ -112,10 +120,8 @@ enum Choice {
     Favourite(String),
     Unfavourite(String),
     Close(Vec<WindowId>),
-    /// SESS-004: ask the windows to close and log out, or without waiting for them.
-    LogOut {
-        force: bool,
-    },
+    /// SESS-004: end the session without waiting for the windows still open.
+    LeaveAnyway(After),
     /// SESS-004: stay after all.
     Stay,
 }
@@ -173,6 +179,7 @@ fn spawn(app: &str, command: &[String], token: Option<&str>) {
     child
         .args(args)
         .env_remove(COMPOSITOR_SOCKET_ENV)
+        .env_remove(ENDS_MACHINE_ENV)
         .env_remove(ACTIVATION_TOKEN_ENV)
         .stdin(Stdio::null());
     if let Some(token) = token {
@@ -217,6 +224,8 @@ pub struct Shared {
     next_launch: Cell<u64>,
     /// The panel and place of the main menu when it was last open, for the logout menu.
     menu_place: Cell<Option<MenuPlace>>,
+    /// What was asked to follow the session when the user last left it (SESS-005).
+    after: Cell<After>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -267,6 +276,7 @@ impl Shared {
             launches: RefCell::new(Vec::new()),
             next_launch: Cell::new(0),
             menu_place: Cell::new(None),
+            after: Cell::default(),
         });
         shared.refresh();
         shared
@@ -309,6 +319,11 @@ impl Shared {
         let menu = self.menu.borrow();
         let icon = menu.get(id).and_then(|e| e.icon.as_deref());
         self.icons.borrow().get(icon.unwrap_or(GENERIC_ICON))
+    }
+
+    /// The picture called `name` in the icon theme, for the menu's own rows.
+    pub(crate) fn icon(&self, name: &str) -> slint::Image {
+        self.icons.borrow().get(name)
     }
 
     /// The menu's categories that have apps.
@@ -384,8 +399,18 @@ impl Shared {
         self.wiring.requests.is_some()
     }
 
-    pub(crate) fn log_out(&self) {
-        self.send(ShellToCompositor::LogOut { force: false });
+    /// SESS-005: whether this session can restart or shut down the machine.
+    pub(crate) fn can_end_machine(&self) -> bool {
+        self.wiring.ends_machine && self.can_log_out()
+    }
+
+    /// Ask the windows to close, end the session, and then what `after` says.
+    pub(crate) fn leave(&self, after: After) {
+        self.after.set(after);
+        self.send(ShellToCompositor::LogOut {
+            force: false,
+            after,
+        });
     }
 
     /// Keep the favourites and the launch counts (MENU-002).
@@ -568,8 +593,14 @@ impl Shared {
                 (format!("Still open: {name}"), Choice::Activate(w.id))
             })
             .unzip();
-        entries.push("Log out anyway".into());
-        choices.push(Choice::LogOut { force: true });
+        let after = self.after.get();
+        let anyway = match after {
+            After::LogIn => "Log out anyway",
+            After::Restart => "Restart anyway",
+            After::ShutDown => "Shut down anyway",
+        };
+        entries.push(anyway.into());
+        choices.push(Choice::LeaveAnyway(after));
         entries.push("Stay logged in".into());
         choices.push(Choice::Stay);
         let (panel, anchor) = self.menu_place.get().unwrap_or((1, (0.0, 0.0, 0.0, 0.0)));
@@ -722,7 +753,7 @@ impl Shared {
     pub fn choose(self: &Rc<Self>, index: usize) {
         let choice = self.choices.borrow().get(index).cloned();
         debug!(?choice, "menu entry chosen");
-        if matches!(choice, Some(Choice::LogOut { force: true })) {
+        if matches!(choice, Some(Choice::LeaveAnyway(_))) {
             self.choices.borrow_mut().clear();
         } else {
             self.dismiss();
@@ -749,8 +780,8 @@ impl Shared {
                 self.save_menu();
             }
             Some(Choice::Close(ids)) => self.close(&ids),
-            Some(Choice::LogOut { force }) => {
-                self.send(ShellToCompositor::LogOut { force });
+            Some(Choice::LeaveAnyway(after)) => {
+                self.send(ShellToCompositor::LogOut { force: true, after });
             }
             // Letting go of the menu said so.
             Some(Choice::Stay) | None => {}
@@ -760,7 +791,7 @@ impl Shared {
     /// The open menu closed with nothing chosen.
     pub fn dismiss(&self) {
         let choices = std::mem::take(&mut *self.choices.borrow_mut());
-        // SESS-004: of the windows that block logging out, only "Log out anyway" goes on with it.
+        // SESS-004: of the windows that block logging out, only "anyway" goes on with it.
         // Else closing the last window much later would end the session.
         if choices.contains(&Choice::Stay) {
             self.send(ShellToCompositor::CancelLogOut);
@@ -1246,13 +1277,49 @@ mod tests {
         assert_eq!(asked(&|s| s.choose(2)), std::slice::from_ref(&stay));
         assert_eq!(
             asked(&|s| s.choose(1)),
-            [ShellToCompositor::LogOut { force: true }]
+            [ShellToCompositor::LogOut {
+                force: true,
+                after: After::LogIn,
+            }]
         );
         let window = WindowId(2);
         assert_eq!(
             asked(&|s| s.choose(0)),
             [stay, ShellToCompositor::ActivateWindow { window }]
         );
+    }
+
+    /// SESS-005-a: shutting down asks the windows to close first, and "anyway" still shuts down.
+    #[test]
+    fn sess_005_a_shutting_down() {
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let shared = Shared::new(
+            PanelOptions::default(),
+            Wiring {
+                requests: Some(Requests::from_stream(ours)),
+                ends_machine: true,
+                ..Wiring::default()
+            },
+        );
+        assert!(shared.can_end_machine());
+        shared.leave(After::ShutDown);
+        shared.apply(CompositorToShell::LogOutBlocked {
+            windows: Vec::new(),
+        });
+        let entries = shared.take_menu().unwrap().entries;
+        assert_eq!(entries, ["Shut down anyway", "Stay logged in"]);
+        shared.choose(0);
+        for force in [false, true] {
+            let asked: ShellToCompositor = stormdesk_proto::ipc::read_frame(&mut theirs).unwrap();
+            let after = After::ShutDown;
+            assert_eq!(asked, ShellToCompositor::LogOut { force, after });
+        }
+        // Without a compositor, or where nothing carries it out, it is not offered.
+        let alone = Wiring {
+            ends_machine: true,
+            ..Wiring::default()
+        };
+        assert!(!Shared::new(PanelOptions::default(), alone).can_end_machine());
     }
 
     /// COMP-024-b: the compositor hears of the colour scheme when it changes, and only then.

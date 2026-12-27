@@ -247,7 +247,7 @@ fn the_compositor_draws_and_runs_the_title_bar() {
     assert_eq!(
         comp.state()
             .screenshot()
-            .argb(moved.x + moved.w - 12, moved.y + 4),
+            .argb(moved.x + moved.w - BUTTON / 2, moved.y + 6),
         Some(argb(LIGHT.error)),
         "a hovered close button"
     );

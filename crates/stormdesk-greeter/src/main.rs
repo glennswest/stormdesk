@@ -41,7 +41,7 @@ fn main() -> Result<()> {
     match tab() {
         Some(BOOT_TAB) => show_boot(login, terminals),
         Some(LOG_TAB) => show_log(login, terminals),
-        tab => Ok(View::new(login, &welcome, terminals, &layout, tab)?.run()?),
+        _ => Ok(View::new(login, &welcome, terminals, &layout)?.run()?),
     }
 }
 

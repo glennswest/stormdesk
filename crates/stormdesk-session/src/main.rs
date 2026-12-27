@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -37,7 +38,7 @@ fn autostart_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
     let mut backend = "drm".to_owned();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -45,7 +46,7 @@ fn main() -> Result<()> {
             "--backend" => backend = args.next().context(USAGE)?,
             "--help" | "-h" => {
                 println!("{USAGE}");
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
@@ -79,5 +80,6 @@ fn main() -> Result<()> {
         &autostart::commands(&autostart_dirs()),
     );
     session.stop();
-    ran.context("the session")
+    // SESS-005: `stormdesk-login` sees by it what the machine does next.
+    Ok(ran.context("the session")?.exit_code().into())
 }

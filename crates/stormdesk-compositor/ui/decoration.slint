@@ -31,9 +31,13 @@ export component Decoration inherits Window {
 
     background: root.active ? Tokens.surface-2 : Tokens.surface-1;
 
+    // The title is in the middle of the window, or at its left where the buttons leave too little room.
+    property <length> buttons: 3 * root.button-width + Tokens.space-4;
+    property <bool> centred: root.width > 4 * root.buttons;
     Text {
-        x: Tokens.space-4;
-        width: root.width - 3 * root.button-width - 2 * Tokens.space-4;
+        x: root.centred ? root.buttons : Tokens.space-4;
+        width: root.width - self.x - root.buttons;
+        horizontal-alignment: root.centred ? center : left;
         height: root.height;
         text: root.label;
         color: root.active ? Tokens.text-primary : Tokens.text-secondary;
@@ -46,9 +50,14 @@ export component Decoration inherits Window {
         x: root.width - (3 - i) * root.button-width;
         width: root.button-width;
         height: root.bar-height;
-        background: root.hovered != i + 1 ? transparent
-            : kind == 3 ? Tokens.error
-            : Tokens.surface-3;
+        Rectangle {
+            width: root.bar-height - Tokens.space-2;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.hovered != i + 1 ? transparent
+                : kind == 3 ? Tokens.error
+                : Tokens.surface-3;
+        }
         Glyph {
             kind: kind;
             stroke: root.hovered == i + 1 && kind == 3 ? Tokens.accent-text

@@ -4652,6 +4652,7 @@ dependencies = [
  "anyhow",
  "nix",
  "signal-hook",
+ "stormdesk-proto",
  "tokio",
  "tracing",
  "tracing-subscriber",

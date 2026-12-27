@@ -2,6 +2,7 @@
 // No literal colours, sizes or durations here: use Tokens (THEME-003).
 
 import { Tokens } from "tokens.slint";
+import { PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
 
 // How large an app's icon is: `SIZE` in src/icons.rs.
@@ -21,8 +22,21 @@ export struct GroupItem {
     running: bool,
 }
 
+// stormdesk's mark: the hills of its background.
+component Mark inherits Path {
+    width: Tokens.space-4 + Tokens.space-0;
+    height: Tokens.space-4;
+    viewbox-width: 48;
+    viewbox-height: 40;
+    commands: "M 2 14 C 12 2 22 2 46 14 M 2 25 C 14 13 26 15 46 25 M 2 36 C 16 26 30 27 46 36";
+    stroke: Tokens.accent;
+    stroke-width: 2px;
+}
+
 component PanelButton inherits Rectangle {
     in property <string> label;
+    // The menu's button has the mark before its label, or alone where it is narrow.
+    in property <bool> mark;
     in property <image> icon;
     // Only the icon, where there is no room for the label (a vertical panel, or many apps).
     in property <bool> narrow;
@@ -53,9 +67,15 @@ component PanelButton inherits Rectangle {
     animate background { duration: Tokens.motion-0; }
 
     HorizontalLayout {
-        padding-left: root.icon-only ? (root.width - Icons.size) / 2 : root.has-icon ? Tokens.space-2 : Tokens.space-3;
-        padding-right: root.icon-only ? self.padding-left : Tokens.space-3;
+        visible: !(root.mark && root.narrow);
+        padding-left: root.icon-only ? (root.width - Icons.size) / 2
+            : root.has-icon || root.mark ? Tokens.space-2 : Tokens.space-3;
+        padding-right: root.icon-only ? self.padding-left : root.mark ? Tokens.space-1 : Tokens.space-3;
         spacing: Tokens.space-2;
+        if root.mark: Rectangle {
+            width: Tokens.space-4 + Tokens.space-0;
+            Mark { }
+        }
         if root.has-icon: Rectangle {
             width: Icons.size;
             Image {
@@ -86,6 +106,8 @@ component PanelButton inherits Rectangle {
             }
         }
     }
+
+    if root.mark && root.narrow: Mark { }
 
     if root.count > 1 && root.icon-only: Rectangle {
         x: parent.width - self.width;
@@ -265,6 +287,7 @@ export component Panel inherits Window {
             width: root.menu-size;
             height: root.across;
             label: "Menu";
+            mark: true;
             keyboard-focus: root.keyboard-active && root.focus-index == 0;
             clicked => { root.menu-clicked(); }
         }
@@ -307,6 +330,8 @@ export component Panel inherits Window {
             width: root.across;
             height: root.menu-size;
             label: "Menu";
+            mark: true;
+            narrow: true;
             keyboard-focus: root.keyboard-active && root.focus-index == 0;
             clicked => { root.menu-clicked(); }
         }
@@ -482,7 +507,7 @@ export component GroupMenu inherits Window {
     }
 }
 
-// An app in the menu: its desktop-file ID, picture and name.
+// An app in the menu: its desktop-file ID, picture and name. A category has no ID.
 export struct AppEntry {
     id: string,
     icon: image,
@@ -534,7 +559,8 @@ component MenuRow inherits Rectangle {
     }
 }
 
-// The application menu (MENU-001, MENU-002). Typing always goes to the search field; Tab moves the
+// The application menu (MENU-001, MENU-002): down its left side the favourites and how to leave, beside
+// them the search, the categories and their apps. Typing always goes to the search field; Tab moves the
 // arrow keys and Enter between the panes (MENU-007).
 export component AppMenu inherits Window {
     default-font-family: Tokens.font-family;
@@ -547,8 +573,12 @@ export component AppMenu inherits Window {
     in property <string> edge: "bottom";
     // Whether this session can be logged out of.
     in property <bool> can-log-out;
+    // Whether the machine can be shut down from it (SESS-005).
+    in property <bool> can-end-machine;
+    in property <image> log-out-icon;
+    in property <image> shut-down-icon;
     in property <[AppEntry]> favourites;
-    in property <[string]> categories;
+    in property <[AppEntry]> categories;
     // The category whose apps show; of no meaning during a search.
     in property <int> category;
     in property <[AppEntry]> apps;
@@ -568,6 +598,8 @@ export component AppMenu inherits Window {
     callback app-menu(string, length, length);
     callback about();
     callback log-out();
+    callback restart();
+    callback shut-down();
     callback dismissed();
 
     title: "stormdesk menu";
@@ -575,13 +607,15 @@ export component AppMenu inherits Window {
     background: root.overlay ? transparent : Tokens.surface-1;
 
     property <length> pad: Tokens.space-2;
-    property <length> row-h: Tokens.panel-height - Tokens.space-3;
+    property <length> row-h: Tokens.panel-height - Tokens.space-2;
     property <length> card-w: Tokens.panel-height * 16;
     property <length> card-h: root.overlay ? min(Tokens.panel-height * 12, root.height - Tokens.panel-height * 2) : Tokens.panel-height * 12;
-    property <length> button-h: Tokens.panel-height - Tokens.space-2;
     property <length> column-w: Tokens.panel-height * 4;
+    // Where the side with the favourites ends, and how much of its foot the ways to leave take.
+    property <length> side-w: root.column-w + 2 * root.pad;
+    property <length> leave-h: ((root.can-log-out ? 1 : 0) + (root.can-end-machine ? 1 : 0)) * root.row-h;
     property <length> body-y: Tokens.panel-height + 2 * root.pad;
-    property <length> body-h: root.card-h - root.body-y - root.button-h - 2 * root.pad;
+    property <length> body-h: root.card-h - root.body-y - root.row-h - 2 * root.pad;
     preferred-width: root.overlay ? 1280px : root.card-w;
     preferred-height: root.overlay ? 720px : root.card-h;
 
@@ -620,6 +654,10 @@ export component AppMenu inherits Window {
     FocusScope {
         focus-on-click: false;
         capture-key-pressed(event) => {
+            // The question whether to shut down has keys of its own.
+            if power.open {
+                return reject;
+            }
             if event.text == Key.Escape {
                 root.dismissed();
                 return accept;
@@ -658,6 +696,7 @@ export component AppMenu inherits Window {
         }
 
         Rectangle {
+            visible: !power.open;
             x: !root.overlay ? 0px
                 : root.edge == "left" ? root.anchor-x + root.anchor-w + Tokens.space-1
                 : root.edge == "right" ? root.anchor-x - root.card-w - Tokens.space-1
@@ -679,10 +718,21 @@ export component AppMenu inherits Window {
             // A click on the menu's own padding is not a click outside it.
             TouchArea { }
 
+            // The side with the favourites, within the card's edge.
             Rectangle {
-                x: root.pad;
+                x: 1px;
+                y: 1px;
+                width: root.side-w - 1px;
+                height: parent.height - 2px;
+                border-top-left-radius: Tokens.radius-2 - 1px;
+                border-bottom-left-radius: Tokens.radius-2 - 1px;
+                background: Tokens.surface-2;
+            }
+
+            Rectangle {
+                x: root.side-w + root.pad;
                 y: root.pad;
-                width: parent.width - 2 * root.pad;
+                width: parent.width - self.x - root.pad;
                 height: Tokens.panel-height;
                 border-radius: Tokens.radius-1;
                 border-width: Tokens.space-0;
@@ -721,9 +771,9 @@ export component AppMenu inherits Window {
             // Favourites.
             Flickable {
                 x: root.pad;
-                y: root.body-y;
+                y: root.pad;
                 width: root.column-w;
-                height: root.body-h;
+                height: root.card-h - root.leave-h - 3 * root.pad;
                 content-width: self.width;
                 content-height: max(self.height, root.favourites.length * root.row-h);
                 for f[i] in root.favourites: MenuRow {
@@ -738,17 +788,28 @@ export component AppMenu inherits Window {
                     menu-requested(x, y) => { root.app-menu(f.id, x, y); }
                 }
             }
-            Rectangle {
-                x: root.pad + root.column-w + (root.pad - self.width) / 2;
-                y: root.body-y;
-                width: 1px;
-                height: root.body-h;
-                background: Tokens.surface-3;
+            if root.can-log-out: MenuRow {
+                x: root.pad;
+                y: root.card-h - root.pad - root.leave-h;
+                width: root.column-w;
+                height: root.row-h;
+                label: "Log out";
+                icon: root.log-out-icon;
+                clicked => { root.log-out(); }
+            }
+            if root.can-end-machine: MenuRow {
+                x: root.pad;
+                y: root.card-h - root.pad - root.row-h;
+                width: root.column-w;
+                height: root.row-h;
+                label: "Shut down";
+                icon: root.shut-down-icon;
+                clicked => { power.ask(); }
             }
 
             // Categories.
             Flickable {
-                x: 2 * root.pad + root.column-w;
+                x: root.side-w + root.pad;
                 y: root.body-y;
                 width: root.column-w;
                 height: root.body-h;
@@ -758,7 +819,8 @@ export component AppMenu inherits Window {
                     y: i * root.row-h;
                     width: root.column-w;
                     height: root.row-h;
-                    label: c;
+                    label: c.label;
+                    icon: c.icon;
                     selected: root.query == "" && i == root.category;
                     active: root.pane == 1;
                     hovered: over.has-hover && i == over.index;
@@ -787,9 +849,9 @@ export component AppMenu inherits Window {
 
             // Apps.
             list := Flickable {
-                x: 3 * root.pad + 2 * root.column-w;
+                x: root.side-w + 2 * root.pad + root.column-w;
                 y: root.body-y;
-                width: root.card-w - 4 * root.pad - 2 * root.column-w;
+                width: root.card-w - self.x - root.pad;
                 height: root.body-h;
                 content-width: self.width;
                 content-height: max(self.height, root.apps.length * root.row-h);
@@ -817,21 +879,22 @@ export component AppMenu inherits Window {
             }
 
             MenuRow {
-                x: root.pad;
+                x: parent.width - self.width - root.pad;
                 y: parent.height - self.height - root.pad;
                 width: root.column-w;
-                height: root.button-h;
+                height: root.row-h;
                 label: "About stormdesk";
                 clicked => { root.about(); }
             }
-            if root.can-log-out: MenuRow {
-                x: parent.width - self.width - root.pad;
-                y: parent.height - self.height - root.pad;
-                width: Tokens.panel-height * 2;
-                height: root.button-h;
-                label: "Log out";
-                clicked => { root.log-out(); }
-            }
+        }
+
+        power := PowerDialog {
+            width: 100%;
+            height: 100%;
+            detail: "Open windows are asked to close first.";
+            cancelled => { root.dismissed(); }
+            restart => { root.restart(); }
+            shut-down => { root.shut-down(); }
         }
     }
 }

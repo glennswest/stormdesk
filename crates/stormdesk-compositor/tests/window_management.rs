@@ -46,7 +46,7 @@ use stormdesk_compositor::state::codes::{
 };
 use stormdesk_compositor::state::{LOGOUT_GRACE, State, WindowInfo};
 use stormdesk_proto::ipc::{
-    CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame, write_frame,
+    After, CompositorToShell, ShellToCompositor, ShellWindow, WindowId, read_frame, write_frame,
 };
 use stormdesk_proto::{COMPOSITOR_SOCKET_ENV, PANEL_NAMESPACE, PROTO_VERSION};
 use wayland_client::globals::registry_queue_init;
@@ -1721,7 +1721,10 @@ fn sess_004_logging_out() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let (a, b) = two_windows(&mut comp);
     let b_id = id(&comp, "org.stormdesk.B");
-    let log_out = |force| ShellToCompositor::LogOut { force };
+    let log_out = |force| ShellToCompositor::LogOut {
+        force,
+        after: After::ShutDown,
+    };
     let now = std::time::Instant::now();
     comp.state_mut().shell_request(&log_out(false));
     a.finish();
@@ -1750,8 +1753,11 @@ fn sess_004_logging_out() {
     assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
     assert!(!comp.state().logged_out());
     comp.state_mut().shell_request(&log_out(false));
+    assert_eq!(comp.state().after(), After::LogIn, "not ended yet");
     comp.state_mut().check_logout(late);
     assert!(comp.state().logged_out(), "nothing is open");
+    // SESS-005: and what was asked for follows.
+    assert_eq!(comp.state().after(), After::ShutDown);
 }
 
 /// SESS-004-b: "Log out anyway" ends the session with a window open.
@@ -1760,7 +1766,10 @@ fn sess_004_log_out_anyway() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let (a, b) = two_windows(&mut comp);
     comp.state_mut()
-        .shell_request(&ShellToCompositor::LogOut { force: true });
+        .shell_request(&ShellToCompositor::LogOut {
+            force: true,
+            after: After::LogIn,
+        });
     assert!(comp.state().logged_out());
     assert_eq!(comp.state().windows().len(), 2);
     a.finish();

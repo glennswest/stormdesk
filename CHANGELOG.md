@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### 2026-12-26 (a simpler login, menu and settings)
+- **feat:** the login is a card in the middle of the desktop's background: the user, the password and one button, with
+  the keyboard layout, the time and the power button in a bar along the foot. The boot screen's tabs are no longer on
+  it; they stay on the boot screen and the log, and Ctrl+Alt+F1 to F6 work as before (#109, LOGIN-001, BOOT-001).
+- **feat:** Shut down and Restart in the application menu, asked about once more, where `stormdesk-login` started the
+  session (SESS-005). The private protocol is version 7.
+- **change:** the application menu has the favourites and the ways to leave down its left side and icons on its
+  categories; the menu button has stormdesk's mark; the title of a wide window is in the middle of its title bar.
+- **change:** Settings opens on a tile for each page. Pages with nothing in them are gone until they have something.
+- **feat:** 14 icons for the menu's categories, logging out and shutting down.
+
 ### 2026-12-25 (the login fits a display that comes late)
 - **change:** every program logs what happens, not only errors, unless `RUST_LOG` says otherwise: the journal shows when
   a display was found and its mode set (#81).
