@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (the simpler look, tested)
+- **security:** zbus 5.19.1 and 6.9.0: a message with an unknown header field no longer cuts a program off from the
+  message bus (RUSTSEC-2026-0724).
+- **fix:** the application menu's height no longer depends on itself, which Slint warned about (#109).
+- **test:** `drm-test` goes from the login through the menu, the terminal and Settings, and shuts down, at 1024 × 768 and
+  1920 × 1080 as well as 1280 × 800 (#109).
+
 ### 2026-12-26 (a simpler login, menu and settings)
 - **feat:** the login is a card in the middle of the desktop's background: the user, the password and one button, with
   the keyboard layout, the time and the power button in a bar along the foot. The boot screen's tabs are no longer on
