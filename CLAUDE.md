@@ -154,8 +154,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   favourites and Shut down at its left, Settings as tiles. The accent stays green (owner). Tested in QEMU at 1024 × 768,
   1280 × 800 and 1920 × 1080 (2026-12-28; pictures in `docs/screens`). The RPMs of d931191 passed the release build
   but are not published: forge did not answer (`packaging/build-and-publish.sh` again when it does). The tray is #18, the clock's calendar #17 and #117.
-- Written (2026-12-28), being built and tested: #120, the operating system's name and logo (os-release, THEME-010) on the
-  boot screen, the login and About. The QEMU guest is `xtask/os`. The proof on Lite and the Dell is stormcos-lite's.
+- Code complete, tested in QEMU (2026-12-28), not seen on Lite's image or the Dell: #120, the operating system's name and
+  logo (os-release, THEME-010) on the boot screen, the login and About. The test guest's are in `xtask/os`.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
   goes into StormCOS Lite: the RPMs of cec65d9, with
   the login's size on a display that comes late (COMP-023-b), are in stream `dev`.

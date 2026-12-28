@@ -18,10 +18,12 @@ and Log out ends it. Its RPMs are in stream `dev` of forge's
 
 | | |
 |---|---|
+| ![The boot screen](docs/screens/boot.png) | ![About](docs/screens/about.png) |
 | ![The login](docs/screens/login.png) | ![The application menu, light](docs/screens/menu-light.png) |
 | ![Settings, light](docs/screens/settings-light.png) | ![Settings and the menu, dark](docs/screens/desktop-dark.png) |
 
-The pictures are `drm-test`'s, of a QEMU guest at 1280 × 800 (#109).
+The pictures are `drm-test`'s, of a QEMU guest at 1280 × 800 with the name and logo of StormCOS Lite, which come from
+the operating system (#109, #120).
 
 ## What works today
 
