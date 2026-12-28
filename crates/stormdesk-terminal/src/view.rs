@@ -15,7 +15,7 @@ use stormdesk_model::terminal::{
 use tracing::warn;
 
 use crate::pty::{Program, Pty};
-use crate::ui::{Licence, Run, TerminalWindow};
+use crate::ui::{Licence, Product, Run, TerminalWindow};
 
 const FOREGROUND: Color = Color::from_rgb_u8(0xd8, 0xdc, 0xe2);
 const BACKGROUND: Color = Color::from_rgb_u8(0x16, 0x1a, 0x20);
@@ -384,6 +384,7 @@ impl View {
         window.set_mono_family(monospace_family().into());
         window.set_background_colour(BACKGROUND);
         window.set_cursor_colour(FOREGROUND);
+        stormdesk_platform::show_os!(&window, Product);
         window.set_version(env!("CARGO_PKG_VERSION").into());
         let licences: Vec<Licence> = stormdesk_theme::third_party()
             .map(|t| Licence {

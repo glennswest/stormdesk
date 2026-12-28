@@ -56,6 +56,19 @@ const TYPED: [u8; 3] = [0x80, 0x40, 0x20];
 const BOOT: Duration = Duration::from_secs(120);
 const STEP: Duration = Duration::from_secs(20);
 
+/// The files of the operating system the guest is to be: its os-release and its logo (THEME-010).
+const OS: &str = "xtask/os";
+
+/// The colour of its logo: the first that is filled with it, which has to be its ground.
+fn logo_colour(root: &Path) -> Result<[u8; 3]> {
+    let logo = root.join(OS).join("usr/share/pixmaps/stormcos-lite.svg");
+    let svg = std::fs::read_to_string(&logo).with_context(|| logo.display().to_string())?;
+    let (_, rest) = svg.split_once("fill=\"#").context("a logo without colour")?;
+    let hex = rest.get(..6).context("a colour cut short")?;
+    let [_, r, g, b] = u32::from_str_radix(hex, 16)?.to_be_bytes();
+    Ok([r, g, b])
+}
+
 /// What the root file system needs before udev can load the rest.
 const EARLY_MODULES: [&str; 4] = ["virtio_pci", "9pnet_virtio", "9p", "overlay"];
 /// What the early boot screen needs beside those.
@@ -91,6 +104,11 @@ fi
 /bin/busybox mkdir -p /rw/upper /rw/work
 /bin/busybox mount -t overlay -o lowerdir=/host,upperdir=/rw/upper,workdir=/rw/work root /root
 /bin/busybox cp -r /etc /root/
+# The operating system it is to be (THEME-010), in place of this machine's.
+/bin/busybox rm -f /root/etc/os-release
+/bin/busybox cp /usr/lib/os-release /root/etc/
+/bin/busybox mkdir -p /root/usr/share/pixmaps
+/bin/busybox cp /usr/share/pixmaps/* /root/usr/share/pixmaps/
 for d in proc sys dev; do /bin/busybox mount --move /$d /root/$d; done
 if [ $early ]; then /bin/busybox mount --move /run /root/run; fi
 exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
@@ -381,6 +399,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
     std::fs::write(dir.join("desktop.sh"), fill(DESKTOP))?;
     std::fs::write(dir.join("commands.sh"), fill(COMMANDS))?;
     std::fs::write(dir.join("login.sh"), fill(&login::script()))?;
+    let logo = logo_colour(root)?;
     let initrd = initramfs(root, &bin, &dir, &kernel_release, &fill)?;
     for (display, end) in DISPLAYS {
         println!("==> drm-test on {display}, libraries: {libraries:?}");
@@ -389,7 +408,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
             displays: &[display],
             firmware: false,
         };
-        let mut vm = Vm::start(&dir, &machine, "drm-test", &kernel_release, &initrd)?;
+        let mut vm = Vm::start(&dir, &machine, "drm-test", &kernel_release, &initrd, logo)?;
         let checked = check(&mut vm, libraries, end);
         told(&mut vm, checked)
             .with_context(|| format!("on {display}, libraries: {libraries:?}"))?;
@@ -401,7 +420,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
         for (machine, target, check) in login::CHECKS {
             let name = machine.name;
             println!("==> drm-test, {name}");
-            let mut vm = Vm::start(&dir, &machine, target, &kernel_release, &initrd)?;
+            let mut vm = Vm::start(&dir, &machine, target, &kernel_release, &initrd, logo)?;
             let checked = check(&mut vm);
             told(&mut vm, checked).with_context(|| format!("the {name} check"))?;
         }
@@ -476,7 +495,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
         // It is larger than the test's window and covers its left edge. The menu, which was there
         // too, has closed.
         let Rgb(r, g, b) = LIGHT.surface[0];
-        s.bare(100, h - 100) && s.at(w / 2 - 230, h / 2) == [r, g, b]
+        s.bare(100, h - 100) && s.at(w / 2 - 250, h / 2) == [r, g, b]
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of it", STEP, |_| true)?;
@@ -486,7 +505,7 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.click()?;
     vm.keys(&["esc"])?;
     vm.wait_for("the About window closed", STEP, |s| {
-        s.bare(w / 2 - 230, h / 2) && s.at_centre(-100, 60) == TYPED
+        s.bare(w / 2 - 250, h / 2) && s.at_centre(-100, 60) == TYPED
     })?;
 
     dark_and_light(vm, (w, h), |s| s.at_centre(-100, 60) == TYPED)?;
@@ -733,6 +752,8 @@ struct Vm {
     commands: UnixStream,
     log: PathBuf,
     picture: PathBuf,
+    /// The colour of its operating system's logo.
+    logo: [u8; 3],
 }
 
 impl Vm {
@@ -743,6 +764,7 @@ impl Vm {
         target: &str,
         release: &str,
         initrd: &Path,
+        logo: [u8; 3],
     ) -> Result<Self> {
         let name = machine.name;
         let log = dir.join(format!("{name}.log"));
@@ -836,6 +858,7 @@ impl Vm {
             commands,
             log,
             picture,
+            logo,
         };
         // The greeting, then out of the negotiation.
         vm.reply()?;
@@ -1008,6 +1031,12 @@ fn early_files(root: &Path, bin: &Path, dir: &Path, tree: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(&packages);
     std::fs::create_dir_all(packages.join("usr/bin"))?;
     std::fs::create_dir_all(packages.join("usr/share"))?;
+    output(
+        Command::new("cp")
+            .arg("-r")
+            .arg(root.join(OS).join("usr"))
+            .arg(&packages),
+    )?;
     std::os::unix::fs::symlink("/usr/share/fonts", packages.join("usr/share/fonts"))?;
     // Without what is for debuggers: it all has to fit into the guest's memory.
     output(

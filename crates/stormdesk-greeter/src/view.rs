@@ -11,7 +11,7 @@ use slint::{
 use stormdesk_proto::login::{GreeterRequest, LoginReply, Person};
 
 use crate::link::{Compositor, Login, Terminals, Welcome};
-use crate::ui::{GreeterWindow, Licence, Someone};
+use crate::ui::{GreeterWindow, Licence, Product, Someone};
 
 /// LOGIN-011: the layouts offered after the machine's own, and what they are called.
 const LAYOUTS: [(&str, &str); 14] = [
@@ -125,6 +125,7 @@ impl View {
         WINDOW.set(Some(window.as_weak()));
         // The desktop's background, which shows behind it, is dark as it is.
         terminals.with(Compositor::set_dark);
+        stormdesk_platform::show_os!(&window, Product);
         window.set_host(welcome.host.as_str().into());
         window.set_version(env!("CARGO_PKG_VERSION").into());
         let licences: Vec<Licence> = stormdesk_theme::third_party()

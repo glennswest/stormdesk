@@ -14,7 +14,7 @@ quick actions.
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | MENU-001 | MUST | M2 | Opens from the panel button or Super (pressed and let go alone; again, it closes the menu), anchored to the button; closes on Esc, outside click, or launch. |
-| MENU-002 | MUST | M2 | Layout: down the left side, on a shade of its own, the favourites and at its foot Log out and Shut down (SESS-004, SESS-005; Shut down where the session can do it); beside it at the top the search field (focused on open), below it the category list (headed by all apps) and the app list, and at the foot About stormdesk (MENU-012). Apps, categories and the ways to leave show with their icon (THEME-005). (#109) Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
+| MENU-002 | MUST | M2 | Layout: down the left side, on a shade of its own, the favourites and at its foot Log out and Shut down (SESS-004, SESS-005; Shut down where the session can do it); beside it at the top the search field (focused on open), below it the category list (headed by all apps) and the app list, and at the foot About (MENU-012). Apps, categories and the ways to leave show with their icon (THEME-005). (#109) Favourites and launch counts are kept in `$XDG_CONFIG_HOME/stormdesk/menu.toml`; without the file, Terminal and Settings are the favourites. |
 | MENU-003 | MUST | M2 | Categories derived from desktop-entry `Categories` mapped to: Accessories, Development, Education, Games, Graphics, Internet, Office, Multimedia, Science, Settings, System, Other. |
 | MENU-004 | MUST | M2 | Hovering a category switches the app list after 150 ms dwell (no switch while the pointer moves diagonally toward the app list: into the triangle from where it was to the list's near edge). |
 | MENU-005 | MUST | M2 | Search matches Name, GenericName, Keywords, Exec basename; fuzzy, case- and accent-insensitive; ranked: prefix > word-prefix > substring > fuzzy, ties by launch frequency. |
@@ -24,7 +24,7 @@ quick actions.
 | MENU-009 | MUST | M2 | Menu index updates within 2 s of desktop entries being added/removed (inotify). |
 | MENU-010 | SHOULD | M4 | Search providers from extensions (calculator, files, settings pages) appear as sections below apps. |
 | MENU-011 | MUST | M2 | Honours `NoDisplay`, `Hidden`, `OnlyShowIn`/`NotShowIn` with desktop name `stormdesk`, `TryExec`. |
-| MENU-012 | MUST | M1 | The panel's menu button always leads to About stormdesk: a window with the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. |
+| MENU-012 | MUST | M1 | The panel's menu button always leads to About, called after the operating system (THEME-010; "About stormdesk" where that has no name): a window with the operating system's logo and name, the desktop's version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk, closed by Esc or its close button. |
 | MENU-013 | MUST | M1 | An app whose entry has `Terminal=true` starts in stormdesk's terminal, from the menu and from the panel. |
 
 Logic for MENU-003, 005, 006, 009, 011 lives in `stormdesk-model::menu`.

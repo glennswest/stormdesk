@@ -126,9 +126,21 @@ fn greeter(s: &Screen) -> bool {
     is(s, s.width / 2 - 170, s.height / 2, DARK.surface[1]) && !tabs
 }
 
+/// THEME-010-c: whether the operating system's logo is in the greeter's bar, or in the middle of a boot
+/// screen.
+fn logo(s: &Screen, colour: [u8; 3], bar: bool) -> bool {
+    let (mut rows, columns) = if bar {
+        (s.height - 40..s.height, 0..60)
+    } else {
+        (60..s.height, s.width / 4..s.width * 3 / 4)
+    };
+    rows.any(|y| columns.clone().any(|x| s.at(x, y) == colour))
+}
+
 fn check(vm: &mut Vm) -> Result<()> {
     let first = vm.wait_for("the greeter", BOOT, greeter)?;
     let (w, h) = (first.width, first.height);
+    ensure!(logo(&first, vm.logo, true), "the greeter has no logo");
     picture(vm, "greeter")?;
 
     // The only account is chosen, so its password can be typed at once (LOGIN-001).
@@ -218,6 +230,7 @@ fn check_tabs(vm: &mut Vm) -> Result<()> {
     let first = vm.wait_for("the boot screen", BOOT, on(1))?;
     let size = (first.width, first.height);
     ensure!(!error(&first), "the boot screen begins with a failure");
+    ensure!(logo(&first, vm.logo, false), "the boot screen has no logo");
     picture(vm, "boot")?;
     vm.tell("network-failed")?;
     vm.wait_for("the failure", STEP, |s| on(1)(s) && error(s))?;
@@ -323,7 +336,11 @@ fn middle(s: &Screen, colour: Rgb) -> bool {
 
 /// From the start to a failure on the new root directory.
 fn early_to_failure(vm: &mut Vm) -> Result<()> {
-    vm.wait_for("the early boot screen", BOOT, |s| early(s, DARK.accent))?;
+    let first = vm.wait_for("the early boot screen", BOOT, |s| early(s, DARK.accent))?;
+    ensure!(
+        logo(&first, vm.logo, false),
+        "the early boot screen has no logo"
+    );
     ensure!(
         !vm.log().contains("systemd["),
         "the first picture came after the initramfs"

@@ -3,12 +3,13 @@
 
 use slint::{ComponentHandle as _, ModelRc, PlatformError, VecModel};
 
-use crate::ui::{AboutWindow, Licence};
+use crate::ui::{AboutWindow, Licence, Product};
 
 /// The window, on the current thread's Slint platform.
 pub fn build(dark: bool) -> Result<AboutWindow, PlatformError> {
     let w = AboutWindow::new()?;
     w.set_dark(dark);
+    stormdesk_platform::show_os!(&w, Product);
     w.set_version(env!("CARGO_PKG_VERSION").into());
     let licences: Vec<Licence> = stormdesk_theme::third_party()
         .map(|t| Licence {

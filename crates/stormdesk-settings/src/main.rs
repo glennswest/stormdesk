@@ -88,6 +88,7 @@ fn row(k: &Key, now: &Value) -> KeyRow {
 fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
     let w = SettingsWindow::new()?;
     w.set_dark(dark);
+    stormdesk_platform::show_os!(&w, Product);
     let pages: Vec<SharedString> = PAGES.iter().map(|p| (*p).into()).collect();
     w.set_pages(ModelRc::from(std::rc::Rc::new(VecModel::from(pages))));
     // The scheme has buttons of its own.

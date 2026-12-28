@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use rustix::fs::{Mode, OFlags, openat};
 use stormdesk_compositor::backend::ioctl::vt::{self, Shows};
+use stormdesk_greeter::Os;
 use stormdesk_login::stages;
 use stormdesk_proto::login::EARLY_SOCKET;
 
@@ -43,6 +44,8 @@ fn main() -> Result<()> {
     let asked = UnixListener::bind_addr(&name).context("another one runs already")?;
     asked.set_nonblocking(true)?;
     display::install(font::load()?)?;
+    // The initramfs has the operating system's name and logo (THEME-010).
+    let _ = Os::this();
     // The kernel's text stays off the display. A machine may have no terminals.
     let terminal = openat(
         &dev,

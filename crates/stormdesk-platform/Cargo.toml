@@ -26,6 +26,8 @@ wayland-cursor = "0.31"
 stormdesk-theme.workspace = true
 # The settings windows follow, from settingsd over D-Bus (SET-003).
 stormdesk-proto.workspace = true
+# What os-release says, and where an icon is (THEME-010).
+stormdesk-model.workspace = true
 zbus.workspace = true
 tokio.workspace = true
 futures-util.workspace = true

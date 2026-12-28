@@ -3,6 +3,8 @@
 
 import { Tokens } from "tokens.slint";
 import { AboutView, Licence } from "about.slint";
+import { Product } from "product.slint";
+export { Product }
 
 // Characters next to each other that look the same.
 export struct Run {
@@ -210,7 +212,7 @@ export component TerminalWindow inherits Window {
             border-radius: Tokens.radius-2;
             border-width: 1px;
             border-color: Tokens.surface-3;
-            for label[i] in ["Copy", "Paste", "About stormdesk"]: Rectangle {
+            for label[i] in ["Copy", "Paste", "About " + Product.name]: Rectangle {
                 x: Tokens.space-1;
                 y: Tokens.space-1 + i * root.menu-row;
                 width: parent.width - 2 * Tokens.space-1;
@@ -219,11 +221,13 @@ export component TerminalWindow inherits Window {
                 background: item.has-hover ? Tokens.surface-3 : transparent;
                 Text {
                     x: Tokens.space-3;
+                    width: parent.width - 2 * Tokens.space-3;
                     text: label;
                     color: Tokens.text-primary;
                     font-size: Tokens.font-1;
                     font-family: Tokens.font-family;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
                 item := TouchArea {
                     clicked => {

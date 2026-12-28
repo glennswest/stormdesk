@@ -5,10 +5,11 @@
 import { Tokens } from "tokens.slint";
 import { Button, PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
+import { Product, ProductLogo } from "product.slint";
 import { Field } from "field.slint";
 import { BootWindow, StageRow } from "boot.slint";
 import { LogWindow, LogRow } from "log.slint";
-export { BootWindow, StageRow, LogWindow, LogRow }
+export { BootWindow, StageRow, LogWindow, LogRow, Product }
 
 export struct Someone {
     name: string,
@@ -336,6 +337,19 @@ export component GreeterWindow inherits Window {
             padding: Tokens.space-1;
             padding-left: Tokens.space-4;
             spacing: Tokens.space-2;
+            // What machine this is: the operating system (THEME-010) and the machine's name.
+            if Product.has-logo: VerticalLayout {
+                alignment: center;
+                ProductLogo { width: Tokens.space-5; }
+            }
+            Text {
+                text: Product.name;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-1;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
             Text {
                 text: root.host;
                 color: Tokens.text-secondary;

@@ -11,7 +11,7 @@ Prefix: SET · Phase: M3
 | SET-004 | MUST | M3 | Settings search across all page labels and key descriptions. |
 | SET-005 | MUST | M3 | Admin defaults from `/etc/stormdesk/settings.d/*.toml`; keys can be locked by admins (government/enterprise deployment). `locked` is an array of setting keys; an admin file that is malformed (including its `locked` list) stops settingsd from starting, naming the file, rather than being skipped. |
 | SET-006 | MUST | M1 | Displays page: arrangement by drag, scale, refresh, primary, with a 15 s revert-confirm dialog. The arrangement is saved per set of connected monitors and applied by the compositor (COMP-015); an administrator can set the default arrangement for all users (#43). |
-| SET-007 | MUST | M1 | The About page shows the version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk (#84). |
+| SET-007 | MUST | M1 | The About page shows the operating system's logo and name (THEME-010), the desktop's version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk (#84). |
 | SET-008 | MUST | M1 | The Appearance page switches between light and dark with two buttons, the one in use marked; the whole desktop changes at once (THEME-009). Where settingsd cannot store it, the page says why. The pages show the values in use, not the defaults. (#81) |
 | SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. (#81) |
 

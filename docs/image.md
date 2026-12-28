@@ -54,11 +54,14 @@ arch = "x86_64"
 - **An account to log in with:** an ID from 1000 on, a shell, a home directory of its own and a password in
   `/etc/shadow` (yescrypt, SHA-512 or SHA-256).
 - **The boot screen from the initramfs on:** put its files into the initramfs's tree with
-  `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, and one
-  font), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
+  `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, one
+  font, and the operating system's name and logo), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
   once `/dev`, `/sys` and `/run` are mounted, and does not end it at `switch_root`; `/run` goes along. The
   initramfs has the display's driver too, or the kernel has `simpledrm` or `efifb` built in. The kernel's
   text stays off the display with `quiet` and a console on the serial port.
+- **The operating system's name and logo:** `/etc/os-release` with `NAME`, `PRETTY_NAME` and `LOGO`, and the icon `LOGO`
+  names as `/usr/share/pixmaps/LOGO.svg` (or `.png`, or in an icon theme). They are on the boot screen, the login and
+  About (THEME-010, #120). An initramfs made without `early-files` needs both files too.
 - **Boot stages:** `/run/boot-status`, as Lite writes it (stormcos-lite#43). Without it the login just comes.
 
 ## Proof

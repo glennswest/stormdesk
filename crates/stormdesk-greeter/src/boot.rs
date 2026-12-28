@@ -10,7 +10,7 @@ use stormdesk_proto::login::{GreeterRequest, LOGIN_TAB, LogLine, LoginReply, Pro
 
 use crate::lines::{LEVELS, Lines};
 use crate::link::{Login, Terminals};
-use crate::ui::{BootWindow, LogRow, LogWindow, StageRow};
+use crate::ui::{BootWindow, LogRow, LogWindow, Product, StageRow};
 
 /// BOOT-002: between two looks at the stages, and at the log.
 const LOOK: Duration = Duration::from_millis(250);
@@ -110,6 +110,7 @@ impl std::fmt::Debug for BootView {
 impl BootView {
     pub fn new() -> Result<Self, slint::PlatformError> {
         let window = BootWindow::new()?;
+        stormdesk_platform::show_os!(&window, Product);
         let rows = Rc::new(VecModel::<StageRow>::default());
         window.set_stages(ModelRc::from(Rc::clone(&rows)));
         Ok(Self {

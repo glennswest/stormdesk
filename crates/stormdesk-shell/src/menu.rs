@@ -10,7 +10,7 @@ use stormdesk_model::menu::{Category, Hover};
 use stormdesk_proto::ipc::After;
 
 use crate::panel::{MenuRequest, Shared};
-use crate::ui::{AppEntry, AppMenu, GroupMenu};
+use crate::ui::{AppEntry, AppMenu, GroupMenu, Product};
 
 /// What the first of the categories is called: it shows every app.
 const ALL_APPS: &str = "All apps";
@@ -199,6 +199,7 @@ fn app_menu(
     done: impl Fn() + Clone + 'static,
 ) -> Result<AppMenu, PlatformError> {
     let menu = AppMenu::new()?;
+    stormdesk_platform::show_os!(&menu, Product);
     menu.set_dark(dark);
     menu.set_overlay(overlay.is_some());
     if let Some(edge) = overlay {

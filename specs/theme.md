@@ -17,6 +17,7 @@ spacing, subtle depth. Original work — no reference assets from other projects
 | THEME-006 | MUST | M2 | Original cursor theme; cursor-shape-v1 names supported. Every cursor-shape-v1 name as an Xcursor file at 24, 32 and 48 px in `assets/icons/stormdesk/cursors`, drawn by `cargo xtask cursors`; the build checks the files match. Clients on stormdesk-platform load it by `XCURSOR_THEME` and `XCURSOR_SIZE`. |
 | THEME-008 | MUST | M1 | An original desktop background, drawn from the theme for the output's own size in pixels, light or dark with the colour scheme: a soft fall of colour with three broad waves, dithered so that it shows no bands. `stormdesk-theme` computes it, so nothing is stored or scaled. (#81) |
 | THEME-007 | SHOULD | M3 | High-contrast variant and text scaling (100–200%). |
+| THEME-010 | MUST | M1 | The screens that say what machine this is, the boot screen, the greeter and About, have the operating system's name and logo, not the desktop's (#120): from `/etc/os-release`, else `/usr/lib/os-release`, `NAME` (else `PRETTY_NAME`) as the name, `PRETTY_NAME` below it in About, and `LOGO` as an icon's name (looked up as THEME-005 has it, in the system's directories only) or a path. Without a logo that can be shown there is the name alone. Without a name it is "stormdesk", with stormdesk's mark. |
 | THEME-009 | MUST | M1 | Every stormdesk window follows `appearance.color-scheme` from settingsd, at start and at each change, without a restart. (#81) |
 
 **THEME-005-a** — Given an icon name, then its picture is looked for in the stormdesk theme, then in
@@ -25,6 +26,12 @@ system's. In a theme a directory for the size wins, then the next larger, then t
 PNG are read.
 **THEME-005-b** — Given an app whose icon is missing or cannot be read, then it shows the
 `application-x-executable` icon.
+**THEME-010-a** — Given an os-release file, then its values are read as a shell reads them; with one of the two
+names it is the name; with neither it is "stormdesk".
+**THEME-010-b** — Given a logo by name or by path, then it is found; given one that is missing or no picture, then
+there is none and the name stays.
+**THEME-010-c** — Given a machine whose os-release has a name and a logo, then the logo is on the boot screen from
+the initramfs on, on the one after it, and on the greeter. (`cargo xtask drm-test`)
 **THEME-008-a** — Given any output size, then the background is the same each time it is computed, the
 light one is lighter than the dark one everywhere, and neighbouring pixels away from a wave's crest
 differ by at most 3 of 255 in each colour.

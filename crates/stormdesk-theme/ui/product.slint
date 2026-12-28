@@ -1,0 +1,19 @@
+// The operating system stormdesk runs on (THEME-010). Each window's program fills this in.
+
+export global Product {
+    // Whether it has a name of its own, else it is called what the desktop is.
+    in property <bool> named;
+    in property <string> name: "stormdesk";
+    // With its version, where it says one.
+    in property <string> full-name: "stormdesk";
+    // Empty where it has none that can be shown.
+    in property <image> logo;
+    out property <bool> has-logo: logo.width > 0;
+}
+
+// The logo, to be shown only where there is one.
+export component ProductLogo inherits Image {
+    source: Product.logo;
+    height: self.width;
+    image-fit: contain;
+}

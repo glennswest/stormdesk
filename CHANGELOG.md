@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (the operating system's name and logo)
+- **change:** the boot screen, the login and About say what operating system this is, with its logo, from
+  `/etc/os-release`: "StormCOS Lite" there, not "stormdesk". The menu has "About StormCOS Lite", and the desktop's own
+  version is inside. "stormdesk" shows only where the file has no name (#120, THEME-010).
+- **feat:** `early-files` puts the name and the logo into the initramfs.
+
 ### 2026-12-28 (the simpler look, tested)
 - **security:** zbus 5.19.1 and 6.9.0: a message with an unknown header field no longer cuts a program off from the
   message bus (RUSTSEC-2026-0724).

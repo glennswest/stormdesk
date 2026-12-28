@@ -1,7 +1,8 @@
-// What stormdesk is, the Slint attribution its licence asks for (ADR-0002), and the licences of
+// The operating system (THEME-010), what stormdesk is, the Slint attribution its licence asks for (ADR-0002), and the licences of
 // the software in it. Shown in the shell's About window and the settings app's About page.
 
 import { Tokens } from "tokens.slint";
+import { Product, ProductLogo } from "product.slint";
 // The one use of the toolkit's own widgets (THEME-003): Slint's licence names this widget.
 import { AboutSlint, Palette } from "std-widgets.slint";
 
@@ -23,14 +24,34 @@ export component AboutView inherits Rectangle {
     VerticalLayout {
         padding: Tokens.space-5;
         spacing: Tokens.space-3;
-        Text {
-            text: "stormdesk";
-            color: Tokens.text-primary;
-            font-size: Tokens.font-3;
-            font-family: Tokens.font-family;
+        HorizontalLayout {
+            spacing: Tokens.space-3;
+            if Product.has-logo: VerticalLayout {
+                alignment: center;
+                ProductLogo { width: Tokens.panel-height; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: Tokens.space-0;
+                Text {
+                    text: Product.name;
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-3;
+                    font-family: Tokens.font-family;
+                    overflow: elide;
+                }
+                if Product.full-name != Product.name: Text {
+                    text: Product.full-name;
+                    color: Tokens.text-secondary;
+                    font-size: Tokens.font-1;
+                    font-family: Tokens.font-family;
+                    overflow: elide;
+                }
+            }
         }
         Text {
-            text: "Version " + root.version + ", under the MIT licence";
+            text: (Product.named ? "The desktop is stormdesk, version " : "Version ") + root.version + ", under the MIT licence";
             color: Tokens.text-secondary;
             font-size: Tokens.font-1;
             font-family: Tokens.font-family;

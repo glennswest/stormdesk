@@ -4,6 +4,8 @@
 import { Tokens } from "tokens.slint";
 import { PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
+import { Product } from "product.slint";
+export { Product }
 
 // How large an app's icon is: `SIZE` in src/icons.rs.
 global Icons {
@@ -374,7 +376,7 @@ export component AboutWindow inherits Window {
     in property <bool> dark;
     in property <string> version;
     in property <[Licence]> licences;
-    title: "About stormdesk";
+    title: "About " + Product.name;
     preferred-width: 520px;
     preferred-height: 520px;
     background: Tokens.surface-0;
@@ -883,7 +885,7 @@ export component AppMenu inherits Window {
                 y: parent.height - self.height - root.pad;
                 width: root.column-w;
                 height: root.row-h;
-                label: "About stormdesk";
+                label: "About " + Product.name;
                 clicked => { root.about(); }
             }
         }

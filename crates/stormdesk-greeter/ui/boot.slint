@@ -3,6 +3,7 @@
 import { Tokens } from "tokens.slint";
 import { Button } from "widgets.slint";
 import { TabBar } from "tabs.slint";
+import { Product, ProductLogo } from "product.slint";
 
 export struct StageRow {
     name: string,
@@ -75,11 +76,16 @@ export component BootWindow inherits Window {
         height: self.preferred-height;
         spacing: Tokens.space-5;
 
-        // The mark: the hills of the desktop's background, and the name.
+        // The operating system's logo and name (THEME-010). Where it has none it is the desktop's mark, the
+        // hills of its background.
         HorizontalLayout {
             alignment: center;
             spacing: Tokens.space-3;
-            Path {
+            if Product.has-logo: ProductLogo {
+                // logo-size: `LOGO` in stormdesk-platform's src/os.rs.
+                width: 64px;
+            }
+            if !Product.named: Path {
                 width: 48px;
                 height: 40px;
                 viewbox-width: 48;
@@ -89,7 +95,8 @@ export component BootWindow inherits Window {
                 stroke-width: 3px;
             }
             Text {
-                text: "stormdesk";
+                text: Product.name;
+                overflow: elide;
                 color: Tokens.text-primary;
                 font-size: Tokens.font-4 * 1.4;
                 font-weight: 300;

@@ -17,7 +17,7 @@ the log one key away.
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
 | BOOT-001 | MUST | M1 | `stormdesk-login --tabs` gives the display six tabs, each a virtual terminal: 1 the boot screen, 2 the log, 3 to 6 logins of their own. Ctrl+Alt+F1 to F6 go to them, and so does a click on the bar at the top of the boot screen and the log. A greeter and a session have the whole display, without the bar. (#109) |
-| BOOT-002 | MUST | M1 | The boot screen shows a mark, one progress bar and the stages that init reports, of *Hardware*, *Storage*, *Network*, *System services* and *Desktop*, in that order. Each is waiting, working, done or failed. *Desktop* is done when the first login is ready. A change shows within half a second. |
+| BOOT-002 | MUST | M1 | The boot screen shows the operating system's logo and name (THEME-010), one progress bar and the stages that init reports, of *Hardware*, *Storage*, *Network*, *System services* and *Desktop*, in that order. Each is waiting, working, done or failed. *Desktop* is done when the first login is ready. A change shows within half a second. |
 | BOOT-003 | MUST | M1 | A stage that failed has init's sentence saying why, and there are buttons to the log and, once it is ready, to the login. |
 | BOOT-004 | MUST | M1 | When no stage has failed and the login is ready, the display goes from the boot screen to tab 3 by itself, once, unless the user has gone to another tab before. After a failure it stays until the user goes on or the failure is mended. |
 | BOOT-005 | MUST | M1 | The first login starts when no stage but *Desktop* is waiting or working, when its tab is shown, or after 60 s, whichever is first. The log and the other logins start when they are first shown. |

@@ -22,6 +22,8 @@
 //! Screen readers see each window's accessible items on the AT-SPI bus, and can focus, press,
 //! change and expand them (`access`).
 //!
+//! The screens that say what machine this is have the operating system's name and logo (`os`).
+//!
 //! Windows follow the user's settings, the light or dark scheme among them (`settings`).
 //!
 //! Slint takes one platform per process: [`install`] sets this one, and the calling thread is the
@@ -37,6 +39,8 @@ mod cursor;
 mod dnd;
 mod ime;
 pub mod keys;
+pub mod os;
+pub mod picture;
 pub mod settings;
 mod title;
 mod window;

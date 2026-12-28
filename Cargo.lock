@@ -4623,6 +4623,7 @@ dependencies = [
  "slint",
  "smithay-client-toolkit",
  "stormdesk-compositor",
+ "stormdesk-model",
  "stormdesk-proto",
  "stormdesk-theme",
  "thiserror 2.0.21",

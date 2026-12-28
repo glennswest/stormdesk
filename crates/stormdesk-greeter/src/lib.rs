@@ -8,6 +8,9 @@ pub mod lines;
 pub mod link;
 pub mod view;
 
+/// The operating system the boot screen names, for `stormdesk-early` to read in time.
+pub use stormdesk_platform::os::Os;
+
 mod ui {
     // Generated from ui/greeter.slint by build.rs.
     #![allow(
