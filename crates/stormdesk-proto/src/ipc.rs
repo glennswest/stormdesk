@@ -266,10 +266,7 @@ mod tests {
     #[test]
     fn what_follows_a_session() {
         for after in [After::LogIn, After::Restart, After::ShutDown] {
-            assert_eq!(
-                After::from_exit_code(Some(after.exit_code().into())),
-                after
-            );
+            assert_eq!(After::from_exit_code(Some(after.exit_code().into())), after);
         }
         for code in [None, Some(1), Some(101), Some(-1)] {
             assert_eq!(After::from_exit_code(code), After::LogIn);

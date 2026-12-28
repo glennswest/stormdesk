@@ -1765,11 +1765,10 @@ fn sess_004_logging_out() {
 fn sess_004_log_out_anyway() {
     let mut comp = Headless::new((1920, 1080)).unwrap();
     let (a, b) = two_windows(&mut comp);
-    comp.state_mut()
-        .shell_request(&ShellToCompositor::LogOut {
-            force: true,
-            after: After::LogIn,
-        });
+    comp.state_mut().shell_request(&ShellToCompositor::LogOut {
+        force: true,
+        after: After::LogIn,
+    });
     assert!(comp.state().logged_out());
     assert_eq!(comp.state().windows().len(), 2);
     a.finish();
