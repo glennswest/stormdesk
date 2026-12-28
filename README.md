@@ -12,8 +12,16 @@ A Rust-first, traditional-layout desktop environment for Linux.
 Status: pre-alpha, version 0.1.0. It is a desktop you can log into, in a QEMU guest (`cargo xtask
 drm-test`: boot screen, login, panel, menu, terminal, logout): the compositor runs on real monitors,
 headless or nested, `stormdesk-login` and the greeter start the session, `stormdesk-session` runs it
-and Log out ends it. No image carries it yet and the RPMs are not on forge yet (#80, #81, #82). The
-list above is the design; what the code does today is below. See [PLAN.md](PLAN.md) for phases.
+and Log out ends it. Its RPMs are in stream `dev` of forge's
+`stormdesk` channel (#80). The list above is the design; what the code does today is below. See
+[PLAN.md](PLAN.md) for phases.
+
+| | |
+|---|---|
+| ![The login](docs/screens/login.png) | ![The application menu, light](docs/screens/menu-light.png) |
+| ![Settings, light](docs/screens/settings-light.png) | ![Settings and the menu, dark](docs/screens/desktop-dark.png) |
+
+The pictures are `drm-test`'s, of a QEMU guest at 1280 × 800 (#109).
 
 ## What works today
 
