@@ -63,7 +63,9 @@ const OS: &str = "xtask/os";
 fn logo_colour(root: &Path) -> Result<[u8; 3]> {
     let logo = root.join(OS).join("usr/share/pixmaps/stormcos-lite.svg");
     let svg = std::fs::read_to_string(&logo).with_context(|| logo.display().to_string())?;
-    let (_, rest) = svg.split_once("fill=\"#").context("a logo without colour")?;
+    let (_, rest) = svg
+        .split_once("fill=\"#")
+        .context("a logo without colour")?;
     let hex = rest.get(..6).context("a colour cut short")?;
     let [_, r, g, b] = u32::from_str_radix(hex, 16)?.to_be_bytes();
     Ok([r, g, b])
@@ -104,7 +106,9 @@ fi
 /bin/busybox mkdir -p /rw/upper /rw/work
 /bin/busybox mount -t overlay -o lowerdir=/host,upperdir=/rw/upper,workdir=/rw/work root /root
 /bin/busybox cp -r /etc /root/
-# The operating system it is to be (THEME-010), in place of this machine's.
+# The operating system it is to be (THEME-010), in place of this machine's. The greeter's user reads it,
+# whatever the umask of who made these files was.
+/bin/busybox chmod 644 /usr/lib/os-release /usr/share/pixmaps/*
 /bin/busybox rm -f /root/etc/os-release
 /bin/busybox cp /usr/lib/os-release /root/etc/
 /bin/busybox mkdir -p /root/usr/share/pixmaps

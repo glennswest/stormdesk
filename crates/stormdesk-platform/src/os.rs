@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use slint::Image;
 use stormdesk_model::icon_theme::{IconTheme, icon_dirs};
 use stormdesk_model::os::{FILES, OsRelease};
+use tracing::warn;
 
 use crate::picture;
 
@@ -50,7 +51,14 @@ impl Os {
             };
             picture::read(&path?, LOGO)
         };
-        let logo = release.logo().and_then(find).unwrap_or_default();
+        let logo = release.logo().and_then(|icon| {
+            let logo = find(icon);
+            if logo.is_none() {
+                warn!(icon, "the operating system's logo cannot be shown");
+            }
+            logo
+        });
+        let logo = logo.unwrap_or_default();
         Self { release, logo }
     }
 
