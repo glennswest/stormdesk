@@ -617,7 +617,7 @@ export component AppMenu inherits Window {
     property <length> body-y: Tokens.panel-height + 2 * root.pad;
     property <length> body-h: root.card-h - root.body-y - root.row-h - 2 * root.pad;
     preferred-width: root.overlay ? 1280px : root.card-w;
-    preferred-height: root.overlay ? 720px : root.card-h;
+    preferred-height: root.overlay ? 720px : Tokens.panel-height * 12;
 
     init => {
         Tokens.dark = root.dark;
