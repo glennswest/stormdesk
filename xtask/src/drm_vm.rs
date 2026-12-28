@@ -601,10 +601,11 @@ fn dark_and_light(
         is(s, page.0, page.1, DARK.surface[0]) && is(s, w / 2, h - 20, DARK.surface[1])
     })?;
     let background = Background::new(Variant::Dark, (w as u32, h as u32));
+    // In the corner: the window is over the rest of a small display.
     vm.wait_for("a dark background", STEP, |s| {
         let near = |a: u8, b: u8| a.abs_diff(b) <= 1;
-        let Rgb(r, g, b) = background.pixel(100, 100);
-        let [x, y, z] = s.at(100, 100);
+        let Rgb(r, g, b) = background.pixel(4, 4);
+        let [x, y, z] = s.at(4, 4);
         near(x, r) && near(y, g) && near(z, b)
     })?;
     vm.keys(&["meta_l"])?;
@@ -621,7 +622,7 @@ fn dark_and_light(
     vm.wait_for("a light desktop", STEP, |s| {
         is(s, page.0, page.1, LIGHT.surface[0])
             && is(s, w / 2, h - 20, LIGHT.surface[1])
-            && s.bare(100, 100)
+            && s.bare(4, 4)
     })?;
     std::thread::sleep(Duration::from_secs(1));
     vm.wait_for("a picture of Settings", STEP, |_| true)?;

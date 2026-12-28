@@ -24,9 +24,14 @@ const VIRTIO: &[&str] = &["virtio-gpu-pci"];
 /// What a server without a known monitor shows, and not the size the greeter's windows start with.
 const SMALL: &[&str] = &["virtio-gpu-pci,xres=1024,yres=768"];
 
+/// What most monitors show.
+const LARGE: &[&str] = &["virtio-gpu-pci,xres=1920,yres=1080"];
+
 /// Each in a guest of its own, with the target it boots to.
-pub(super) const CHECKS: [(Machine, &str, Check); 6] = [
+pub(super) const CHECKS: [(Machine, &str, Check); 8] = [
     (on("login", VIRTIO), "drm-test-login", check),
+    (on("login-small", SMALL), "drm-test-login", check),
+    (on("login-large", LARGE), "drm-test-login", check),
     (on("tabs", VIRTIO), "drm-test-tabs", check_tabs),
     (on("good-boot", SMALL), "drm-test-tabs", check_good_boot),
     (on("early", VIRTIO), "drm-test-early", check_early),
@@ -139,6 +144,7 @@ fn check(vm: &mut Vm) -> Result<()> {
     log_in(vm, 1)?;
     vm.keys(&["meta_l"])?;
     vm.wait_for("the menu", STEP, |s| is(s, 600, h - 450, LIGHT.accent))?;
+    picture(vm, "menu")?;
     // Terminal is the first favourite.
     vm.point(80, h - 496, (w, h))?;
     vm.click()?;
