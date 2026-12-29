@@ -1038,9 +1038,7 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     shared.set_dark(settings.dark);
     shared.set_reduce_motion(settings.reduce_motion);
     shared.set_text_size(settings.text_size);
-    panel
-        .global::<Tokens>()
-        .set_text_scale(shared.text_scale());
+    panel.global::<Tokens>().set_text_scale(shared.text_scale());
     shared.set_pointer_size(settings.pointer_size);
     shared.set_pointing(settings.pointing);
     panel.set_panel_height(settings.panel_height as f32);

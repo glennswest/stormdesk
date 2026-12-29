@@ -1933,9 +1933,8 @@ impl State {
                     match action {
                         KeyAction::Maximize => self.maximize(&window),
                         KeyAction::Restore => self.unmaximize(&window),
-                        KeyAction::FocusPanel
-                        | KeyAction::NextScreens
-                        | KeyAction::SwitchVt(_) => {}
+                        KeyAction::FocusPanel | KeyAction::NextScreens | KeyAction::SwitchVt(_) => {
+                        }
                     }
                     self.refocus_pointer();
                 }
@@ -2407,11 +2406,8 @@ impl State {
                 self.put_output(monitor);
             }
             let connectors = &self.connectors;
-            self.outputs.sort_by_key(|o| {
-                connectors
-                    .iter()
-                    .position(|c| *c == o.monitor.connector)
-            });
+            self.outputs
+                .sort_by_key(|o| connectors.iter().position(|c| *c == o.monitor.connector));
             self.overrides.clear();
             self.relayout();
         }

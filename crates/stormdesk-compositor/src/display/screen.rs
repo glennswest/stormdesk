@@ -52,12 +52,7 @@ impl Shown {
     }
 
     /// Bring it up to date with `canvas`, which is in the middle of the monitor's `full` size.
-    fn copy(
-        &mut self,
-        fd: &DrmDeviceFd,
-        canvas: &Canvas,
-        full: (i32, i32),
-    ) -> std::io::Result<()> {
+    fn copy(&mut self, fd: &DrmDeviceFd, canvas: &Canvas, full: (i32, i32)) -> std::io::Result<()> {
         // The buffer outlives this use of its handle.
         let mut handle = *self.buffer.handle();
         let pitch = handle.pitch() as usize;

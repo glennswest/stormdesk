@@ -610,7 +610,8 @@ export component AppMenu inherits Window {
 
     property <length> pad: Tokens.space-2;
     property <length> row-h: Tokens.panel-height - Tokens.space-2;
-    property <length> card-w: root.overlay ? min(Tokens.panel-height * 16, root.width) : Tokens.panel-height * 16;
+    property <length> full-w: Tokens.panel-height * 16;
+    property <length> card-w: root.overlay ? min(root.full-w, root.width) : root.full-w;
     property <length> card-h: root.overlay ? min(Tokens.panel-height * 12, root.height - Tokens.panel-height * 2) : Tokens.panel-height * 12;
     property <length> column-w: Tokens.panel-height * 4;
     // Where the side with the favourites ends, and how much of its foot the ways to leave take.
@@ -618,7 +619,7 @@ export component AppMenu inherits Window {
     property <length> leave-h: ((root.can-log-out ? 1 : 0) + (root.can-end-machine ? 1 : 0)) * root.row-h;
     property <length> body-y: Tokens.panel-height + 2 * root.pad;
     property <length> body-h: root.card-h - root.body-y - root.row-h - 2 * root.pad;
-    preferred-width: root.overlay ? 1280px : root.card-w;
+    preferred-width: root.overlay ? 1280px : root.full-w;
     preferred-height: root.overlay ? 720px : Tokens.panel-height * 12;
 
     init => {

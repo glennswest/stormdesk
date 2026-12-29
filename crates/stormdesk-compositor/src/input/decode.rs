@@ -833,9 +833,8 @@ mod tests {
             _ => panic!("{events:?}"),
         };
         let (left, right) = (u32::from(BTN_LEFT), u32::from(BTN_RIGHT));
-        let press = |mouse: &mut Decoder, on| {
-            button(fed(mouse, &[&[(EV_KEY, BTN_LEFT, i32::from(on))]]))
-        };
+        let press =
+            |mouse: &mut Decoder, on| button(fed(mouse, &[&[(EV_KEY, BTN_LEFT, i32::from(on))]]));
         assert_eq!(press(&mut mouse, true), (left, true));
         // Chosen while a button is down: that one is let go as it was pressed.
         mouse.set_pointing(Pointing {

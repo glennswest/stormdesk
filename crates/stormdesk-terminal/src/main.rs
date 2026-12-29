@@ -52,8 +52,7 @@ fn main() -> anyhow::Result<()> {
         .context("stormdesk-terminal needs a Wayland session")?;
     let this = std::env::current_exe().context("finding this program")?;
     let view = View::new(this, &program, std::env::var_os("HOME").map(PathBuf::from))?;
-    view.follow_settings()
-        .context("following the settings")?;
+    view.follow_settings().context("following the settings")?;
     view.run()?;
     Ok(())
 }

@@ -45,8 +45,7 @@ impl Artwork {
     pub(crate) fn forget_closed(&mut self, state: &State) {
         self.titles
             .retain(|(window, _), _| state.has_window(*window));
-        self.backgrounds
-            .retain(|name, _| state.has_monitor(name));
+        self.backgrounds.retain(|name, _| state.has_monitor(name));
     }
 
     /// The background of the output called `name`, which has `size` pixels.

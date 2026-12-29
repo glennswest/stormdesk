@@ -512,7 +512,10 @@ pub fn slint_tokens() -> String {
         let _ = writeln!(s, "    out property <length> radius-{i}: {v}px;");
     }
     for (i, v) in TYPE_SCALE.iter().enumerate() {
-        let _ = writeln!(s, "    out property <length> font-{i}: round({v} * text-scale) * 1px;");
+        let _ = writeln!(
+            s,
+            "    out property <length> font-{i}: round({v} * text-scale) * 1px;"
+        );
     }
     for (i, v) in MOTION_MS.iter().enumerate() {
         let _ = writeln!(s, "    out property <duration> motion-{i}: {v}ms;");

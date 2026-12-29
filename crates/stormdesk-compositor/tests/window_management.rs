@@ -1330,6 +1330,8 @@ fn comp_027_super_p_uses_the_monitors_in_turn() {
     comp.state_mut().add_output(monitor(2, (1920, 1080)));
     comp.state_mut().pointer_motion((1000.0, 500.0), 1);
     let a = start(&mut comp, toplevel("org.stormdesk.A", 300, 200));
+    let there = |s: &State| window(s, "org.stormdesk.A").is_some();
+    assert!(comp.run_until(LIMIT, there).unwrap());
     let on = |s: &State| window(s, "org.stormdesk.A").unwrap().output;
     assert_eq!(on(comp.state()).as_deref(), Some("headless-2"));
     let press = |comp: &mut Headless| {
