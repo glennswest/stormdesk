@@ -158,7 +158,7 @@ pub const KEYS: &[Key] = &[
     // THEME-011; applied by the compositor, which hears of it from the shell.
     Key {
         id: "appearance.pointer-size",
-        kind: Kind::Choice(&["small", "medium", "large", "largest"]),
+        kind: Kind::Choice(&["small", "medium", "large", "largest", "huge"]),
         default: || Value::Str("medium".into()),
         description: "Pointer size",
     },
@@ -233,6 +233,7 @@ pub fn pointer_size(value: &str) -> u16 {
         "small" => 24,
         "large" => 48,
         "largest" => 64,
+        "huge" => 96,
         _ => 32,
     }
 }

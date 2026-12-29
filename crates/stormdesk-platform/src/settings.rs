@@ -130,6 +130,29 @@ pub fn spawn_store(
     })
 }
 
+/// The value of `id`, asked of settingsd on the session bus, for a program without a window. The outer
+/// error is this program's, the inner one the bus's or settingsd's.
+pub fn get_and_wait(id: &str) -> std::io::Result<zbus::Result<String>> {
+    Ok(runtime()?.block_on(async {
+        let conn = zbus::Connection::session().await?;
+        proxy(&conn).await?.call("Get", &(id,)).await
+    }))
+}
+
+/// [`store`] on the session bus, waited for, for a program without a window.
+pub fn store_and_wait(id: &str, value: &str) -> std::io::Result<zbus::Result<()>> {
+    Ok(runtime()?.block_on(async {
+        let conn = zbus::Connection::session().await?;
+        store(&conn, id, value).await
+    }))
+}
+
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+}
+
 /// How long a window waits for the settings before it opens without them.
 const FIRST: Duration = Duration::from_millis(300);
 
@@ -164,9 +187,7 @@ pub fn follow_in_window(
 fn on_a_thread<F: Future<Output = ()>>(
     work: impl FnOnce() -> F + Send + 'static,
 ) -> std::io::Result<()> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
+    let runtime = runtime()?;
     std::thread::Builder::new()
         .name("settings".into())
         .spawn(move || runtime.block_on(work()))?;

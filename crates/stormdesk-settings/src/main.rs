@@ -14,6 +14,7 @@ mod ui {
 }
 use ui::*;
 
+mod command;
 mod displays_page;
 mod outputs;
 mod users_page;
@@ -243,6 +244,12 @@ fn displays_page(
 }
 
 fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // What a script reads has no log in it.
+    if let Some(command) = command::Command::parse(&args)? {
+        print!("{}", command.run()?);
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -251,7 +258,7 @@ fn main() -> anyhow::Result<()> {
     // The settings app runs on a Wayland compositor; there is no X11 path (ADR-0009).
     let _quit = stormdesk_platform::install_from_env(APP_ID)
         .context("stormdesk-settings needs a Wayland session")?;
-    let w = build(std::env::args().any(|a| a == "--dark"))?;
+    let w = build(args.iter().any(|a| a == "--dark"))?;
     connect_settings(&w).context("following the settings")?;
     users_page::attach(&w, users_page::System::default());
     let conn = wayland_client::Connection::connect_to_env()
