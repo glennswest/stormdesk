@@ -173,9 +173,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   `stormdesk-settings get` and `set` against a running settingsd, dragging on a real touchpad): dragging by a tap (#91), Super+P's
   sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer, Ctrl shows the
   pointer (COMP-028, private protocol 10: a new session after the upgrade), Settings' rows scroll (#129). Open: #137, a password typed early was lost once in a slow build.
-- Built and tested with them (2026-12-29, c90b4a4): high contrast (THEME-007, also in the exports and the portal), the Accessibility page (SET-013),
-  `stormdesk-settings get` and `set` run in `drm-test` (SET-012-b). The picture turned (COMP-029) likewise; a window too wide for the turned monitor is made to fit since then, and the monitors
-  are a command (SET-014), neither built yet. Left of #129: fonts, other toolkits' text size, the Go.
+- Built and tested with them (2026-12-29, 3422cce): high contrast (THEME-007, also in the exports and the portal), the Accessibility
+  page (SET-013), `stormdesk-settings get` and `set` in `drm-test` (SET-012-b), the picture turned (COMP-029), windows made to
+  fit their monitor, the monitors as a command (SET-014). Left of #129: fonts, other toolkits' text size, the Go.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
