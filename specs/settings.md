@@ -14,7 +14,10 @@ Prefix: SET · Phase: M3
 | SET-007 | MUST | M1 | The About page shows the operating system's logo and name (THEME-010), the desktop's version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk (#84). |
 | SET-008 | MUST | M1 | The Appearance page switches between light and dark with two buttons, the one in use marked; the whole desktop changes at once (THEME-009). Where settingsd cannot store it, the page says why. The pages show the values in use, not the defaults. (#81) |
 | SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. (#81) |
+| SET-010 | MUST | M1 | The Users page lists the accounts (LOGIN-002), each with a switch "Automatic login"; one at a time is on. A change asks for the user's own password and is made by `sudo stormdesk-login --automatic` (LOGIN-015), so only who may administer the machine can make it. The password goes to `sudo` alone, by its standard input, and is not kept. When it is refused, or there is no `sudo`, the switch goes back and the page says why. (#132) |
 
+**SET-010-a** — Given a user who may use `sudo`, when the switch is turned on and the password typed, then the
+file names the user; given one who may not, or a wrong password, then nothing changes and the page says so.
 **SET-001-a** — Given the settings window, when a tile is clicked, then its page shows; "All settings" shows
 the tiles again.
 **SET-008-a** — Given a session, when the user opens Settings from the menu and presses Dark, then the

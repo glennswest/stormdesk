@@ -26,8 +26,18 @@ there, and `stormdesk-login` checks the answer and starts the session (#81, ADR-
 | LOGIN-010 | MUST | M1 | The greeter has a power button. It asks once more, with Cancel, Restart and Shut down; Esc cancels, Enter shuts down. |
 | LOGIN-011 | MUST | M1 | The greeter shows the keyboard layout in use by its plain name, and lets another be chosen from a list. |
 | LOGIN-012 | MUST | M1 | A user who is logged in on one tab (BOOT-001) is not logged in on another: after the right password, the greeter says which keys lead to the session. |
+| LOGIN-013 | MUST | M1 | With `AutomaticLoginEnable=true` and `AutomaticLogin=<name>` in the section `[daemon]` of `/etc/stormdesk/login.conf`, that user's session starts without the greeter, once for each start of `stormdesk-login`, on the first login's tab when its turn comes (BOOT-005). After a logout the greeter shows. No password is stored or asked for, so a changed one changes nothing. The file counts only if root owns it and nobody else can write it. (#132) |
+| LOGIN-014 | MUST | M1 | The automatic login goes through the PAM service `stormdesk-autologin`. root, an account that is not listed (LOGIN-002), and one that PAM refuses, also because it is expired or has to change its password, are not logged in: the greeter shows and the log says why. An account that is not there yet is looked for again for 30 s. (#132) |
+| LOGIN-015 | MUST | M1 | `stormdesk-login --automatic <name>` and `--automatic off`, as root only, change the two keys and leave the rest of the file as it is. The file is replaced atomically. A name that LOGIN-014 would refuse is refused here. (#132) |
 
 ## Acceptance tests
+**LOGIN-013-a** — Given the automatic login of a user, when the machine starts, then the desktop shows and no
+greeter before it; when the user has changed the password and the machine starts again, then the same; after a
+logout the greeter shows. (`cargo xtask drm-test`)
+**LOGIN-014-a** — Given `AutomaticLogin=root`, a name that is not there or a file that others can write, then
+the greeter shows.
+**LOGIN-015-a** — Given a file with comments and other keys, when the automatic login is set, changed and
+switched off, then those are still there and the last choice is the one that counts.
 **LOGIN-001-b** — Given one account, when the greeter shows, then the card is in the middle, nothing is along
 the top, and a password typed with Enter is that account's.
 **LOGIN-001-c** — Given two accounts, when Down and Enter are pressed and a password is typed, then it is the
