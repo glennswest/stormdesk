@@ -121,7 +121,7 @@ exec /bin/busybox switch_root /root /usr/lib/systemd/systemd
 ";
 
 /// Files the guest has in place of this machine's.
-const ETC: [(&str, &str); 17] = [
+const ETC: [(&str, &str); 18] = [
     // This machine's disks are not there.
     ("fstab", ""),
     // A login session on the seat, without a password: no account is touched.
