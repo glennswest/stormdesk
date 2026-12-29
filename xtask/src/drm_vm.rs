@@ -552,6 +552,12 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.wait_for_log("monitor driven", 2)?;
     // COMP-027-b: the second shows what the first does, and then has a part of its own again.
     vm.keys(&["meta_l", "p"])?;
+    // COMP-027-d: it says so in the middle, left of its words here, and then no more.
+    let Rgb(r, g, b) = LIGHT.surface[1];
+    let says = |s: &Screen| s.at(w / 2 - 140, h / 2 + 20) == [r, g, b];
+    vm.wait_for("the sign of how the monitors are used", STEP, says)?;
+    std::fs::copy(&vm.picture, vm.picture.with_extension("sign.ppm"))?;
+    vm.wait_for("the sign gone", STEP, |s| !says(s))?;
     vm.wait_for_log("monitor mirrors another", 1)?;
     vm.keys(&["meta_l", "p"])?;
     vm.wait_for_log("monitor mirrors no more", 1)?;
