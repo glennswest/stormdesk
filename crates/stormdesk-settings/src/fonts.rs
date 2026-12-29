@@ -33,7 +33,10 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
 /// `OS/2` which scripts it is made for.
 fn traits(data: &[u8], index: u32) -> Option<Traits> {
     let font = if data.starts_with(b"ttcf") {
-        let entry = usize::try_from(index).ok()?.checked_mul(4)?.checked_add(12)?;
+        let entry = usize::try_from(index)
+            .ok()?
+            .checked_mul(4)?
+            .checked_add(12)?;
         u32_at(data, entry)? as usize
     } else {
         0

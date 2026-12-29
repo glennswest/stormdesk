@@ -124,7 +124,7 @@ fn main() -> anyhow::Result<()> {
         let requests = link_to_compositor(move |m| to_panels.send(m).is_ok());
         match layer::run_wired(
             conn,
-            opts,
+            opts.clone(),
             wiring(requests),
             Some(rx),
             Some(from_compositor),
