@@ -59,7 +59,7 @@ smithay = { version = "0.7", default-features = false }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 slint-build = "1.19"
 # p2p: the tests serve and call interfaces over a socket pair, with no session bus.
-zbus = { version = "5", default-features = false, features = ["tokio", "p2p"] }
+zbus = { version = "5.19.2", default-features = false, features = ["tokio", "p2p"] }
 futures-util = { version = "0.3", default-features = false }
 unicode-normalization = "0.1"
 sha2 = "0.10"

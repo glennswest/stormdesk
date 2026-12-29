@@ -27,8 +27,8 @@ use chrono::Timelike as _;
 use slint::{
     ComponentHandle, Model as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
 };
-use stormdesk_model::calendar::{self, Regional};
 use stormdesk_model::apps::{AppIndex, GENERIC_ICON};
+use stormdesk_model::calendar::{self, Regional};
 use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
@@ -717,7 +717,10 @@ impl Shared {
     /// The panel's clock now; a vertical panel has no room for the half of the day.
     fn clock_text(&self, vertical: bool) -> SharedString {
         let now = chrono::Local::now();
-        let twelve = self.twelve_hours.get().unwrap_or(self.regional.twelve_hours);
+        let twelve = self
+            .twelve_hours
+            .get()
+            .unwrap_or(self.regional.twelve_hours);
         let text = calendar::time(now.hour(), now.minute(), twelve);
         let short = text.split(' ').next().filter(|_| vertical);
         short.unwrap_or(&text).into()

@@ -279,10 +279,19 @@ mod tests {
         let lines = thread.join().unwrap();
         assert_eq!(
             lines,
-            ["status\n", "list-timezones\n", "set-ntp false\n", "status\n"]
+            [
+                "status\n",
+                "list-timezones\n",
+                "set-ntp false\n",
+                "status\n"
+            ]
         );
         std::fs::remove_file(&path).unwrap();
-        assert!(ask(&path, "status").unwrap_err().contains("no time service"));
+        assert!(
+            ask(&path, "status")
+                .unwrap_err()
+                .contains("no time service")
+        );
     }
 
     #[test]
@@ -299,7 +308,11 @@ mod tests {
         assert_eq!(found(&all, "TOK"), ["Asia/Tokyo"]);
         assert_eq!(found(&all, "america new").len(), 2);
         assert!(found(&all, " ").is_empty() && found(&all, "mars").is_empty());
-        let part_first = ["America/Porto_Velho", "Africa/Porto-Novo", "Europe/Lisporto"];
+        let part_first = [
+            "America/Porto_Velho",
+            "Africa/Porto-Novo",
+            "Europe/Lisporto",
+        ];
         let part_first: Vec<String> = part_first.map(Into::into).into();
         assert_eq!(found(&part_first, "porto")[2], "Europe/Lisporto");
     }
