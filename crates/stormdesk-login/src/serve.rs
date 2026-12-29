@@ -32,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub struct Files(pub PathBuf);
 
 impl Files {
-    fn read(&self, name: &str) -> String {
+    pub fn read(&self, name: &str) -> String {
         fs::read_to_string(self.0.join(name)).unwrap_or_else(|e| {
             warn!(name, %e, "reading the accounts");
             String::new()
@@ -111,13 +111,20 @@ impl Login {
         self.boot.as_ref()
     }
 
+    /// The first login has something to show: the boot screen leads to it.
+    pub fn ready(&self, terminal: u8) {
+        if let Some(boot) = self.boot().filter(|_| terminal == LOGIN_TAB) {
+            boot.login_ready.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// The session of the user `uid` has ended.
     pub fn left(&self, uid: u32) {
         lock(&self.sessions).remove(&uid);
     }
 
     /// LOGIN-012: `account` is on `terminal` from now on, unless it is on another.
-    fn enter(&self, account: Account, terminal: u8) -> Result<Account, LoginReply> {
+    pub fn enter(&self, account: Account, terminal: u8) -> Result<Account, LoginReply> {
         let mut sessions = lock(&self.sessions);
         if let Some(on) = sessions.get(&account.uid) {
             return Err(LoginReply::Failed {
@@ -180,9 +187,7 @@ impl Login {
             };
             let reply = match request {
                 GreeterRequest::Hello { .. } => {
-                    if let Some(boot) = self.boot().filter(|_| terminal == LOGIN_TAB) {
-                        boot.login_ready.store(true, Ordering::Relaxed);
-                    }
+                    self.ready(terminal);
                     LoginReply::Welcome {
                         proto_version: PROTO_VERSION,
                         host: nix::unistd::gethostname()

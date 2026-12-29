@@ -22,6 +22,13 @@ use crate::accounts::Account;
 
 /// The first argument of the second start.
 pub const BECOME: &str = "--become";
+/// The first argument of the start inside a PAM session (LOGIN-014, ADR-0019).
+pub const WITHIN: &str = "--within";
+/// Opens a PAM session, as root: `SERVICE USER TTY PROGRAM [ARGUMENT...]`. It ends as the program does.
+pub const PAM_SESSION: &str = "/usr/libexec/pam-session";
+const PAM_SERVICE: &str = "stormdesk-autologin";
+/// How [`PAM_SESSION`] ends when PAM refuses; the program has not run then.
+pub const REFUSED: i32 = 77;
 
 const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /// How long a program that was asked to end may take.
@@ -219,14 +226,58 @@ pub fn start(
     env: Vec<(&'static str, OsString)>,
     program: &[OsString],
 ) -> io::Result<Child> {
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg(BECOME);
+    spawn(command, account, groups, terminal, env, program)
+}
+
+/// As [`start`], in a session that PAM allows `account` without a password.
+pub fn start_automatic(
+    account: &Account,
+    groups: &[u32],
+    terminal: Terminal,
+    env: Vec<(&'static str, OsString)>,
+    program: &[OsString],
+) -> io::Result<Child> {
+    let mut command = Command::new(PAM_SESSION);
+    command
+        .args([PAM_SERVICE, &account.name, &format!("tty{}", terminal.0)])
+        .arg(std::env::current_exe()?)
+        .arg(WITHIN);
+    spawn(command, account, groups, terminal, env, program)
+}
+
+/// In the start inside a PAM session: start the user's session, and end what is left of it when it has
+/// ended. The answer is how it ended.
+pub fn within(args: impl IntoIterator<Item = OsString>) -> io::Result<i32> {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg(BECOME)
+        .args(args)
+        .spawn()?;
+    let status = child.wait()?;
+    stop(&mut child)?;
+    Ok(status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(0)))
+}
+
+fn spawn(
+    mut command: Command,
+    account: &Account,
+    groups: &[u32],
+    terminal: Terminal,
+    env: Vec<(&'static str, OsString)>,
+    program: &[OsString],
+) -> io::Result<Child> {
     let path = terminal.path();
     // The user's programs may open the terminal they are on; nobody else's may.
     chown(&path, Some(Uid::from_raw(account.uid)), None)?;
     // Not this process's own terminal: a daemon that init started leads a session without one, so
     // opening it would make it so, and the program could not have it.
     let tty = hold(terminal)?;
-    Command::new(std::env::current_exe()?)
-        .arg(BECOME)
+    command
         .args(arguments(account, groups, program))
         .env_clear()
         .envs(env)

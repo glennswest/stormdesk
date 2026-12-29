@@ -28,10 +28,13 @@ PROMPT = "live# "
 CA = "/etc/pki/stormstar/forge1-ca.crt"
 KEYS = {
     "stormdesk": f"{FORGE}/channels/stormdesk/RPM-GPG-KEY-stormdesk",
+    "appstream": f"{FORGE}/channels/appstream/RPM-GPG-KEY-appstream",
     "fedora-43": f"{FORGE}/mirrors/fedora-43/RPM-GPG-KEY-fedora-43",
 }
 REPOS = {
     "stormdesk-dev": (f"{FORGE}/channels/stormdesk/dev/$basearch/", "stormdesk", 1),
+    # pam-session, which the login needs (ADR-0019).
+    "appstream-dev": (f"{FORGE}/channels/appstream/dev/$basearch/", "appstream", 1),
     "forge-fedora": (f"{FORGE}/mirrors/fedora-43/fedora/$basearch/", "fedora-43", 0),
     "forge-updates": (f"{FORGE}/mirrors/fedora-43/updates/$basearch/", "fedora-43", 0),
 }

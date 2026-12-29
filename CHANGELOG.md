@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (automatic login)
+- **feat:** a user can be logged in when the machine starts, without a password that is stored or asked for:
+  `/etc/stormdesk/login.conf`, `stormdesk-login --automatic NAME|off`, and a switch on the new Users page of Settings,
+  which asks for the password of who changes it (#132, ADR-0019). After a logout the login shows. The greeter's
+  package needs `pam-session` from the system.
+
 ### 2026-12-28 (display-manager)
 - **feat:** the login is also `display-manager.service`: `systemctl status display-manager` and
   `systemctl restart display-manager` work once the package `stormdesk-greeter` is installed (#131, BOOT-008).

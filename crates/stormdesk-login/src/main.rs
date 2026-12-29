@@ -40,6 +40,9 @@ const BOOT_WAIT: Duration = Duration::from_secs(60);
 const LOOK: Duration = Duration::from_millis(200);
 /// SESS-005: how long the machine may take to end this program before the login is back.
 const ENDING: Duration = Duration::from_secs(30);
+/// LOGIN-014: how long an account that is not there yet is waited for, and between looks.
+const ACCOUNT_WAIT: Duration = Duration::from_secs(30);
+const ACCOUNT_LOOK: Duration = Duration::from_millis(500);
 /// A run shorter than this has failed.
 const SHORT: Duration = Duration::from_secs(3);
 
@@ -50,6 +53,9 @@ fn main() -> Result<()> {
     while let Some(a) = args.next() {
         match a.to_str() {
             Some(run::BECOME) => bail!("starting the session: {}", run::become_user(args)),
+            Some(run::WITHIN) => {
+                std::process::exit(run::within(args).context("starting the session")?)
+            }
             Some("--vt") => {
                 let n = args.next().and_then(|n| n.to_str()?.parse().ok());
                 terminal = Some(n.filter(|n| (1..=63).contains(n)).context(USAGE)?);
@@ -81,7 +87,8 @@ fn main() -> Result<()> {
     let files = Files("/etc".into());
     if !tabs {
         let login = Login::new(files.clone(), None);
-        match serve_terminal(&login, &files, Terminal(terminal.unwrap_or(1)), false) {}
+        let terminal = Terminal(terminal.unwrap_or(1));
+        match serve_terminal(&login, &files, terminal, false, true) {}
     }
     let log = Arc::new(Log::default());
     log::follow(&log).context("following the log")?;
@@ -97,7 +104,8 @@ fn main() -> Result<()> {
             let (login, files) = (&login, &files);
             scope.spawn(move || {
                 wait_for_turn(login, tab);
-                serve_terminal(login, files, Terminal(tab), taken && tab == BOOT_TAB)
+                let keep = taken && tab == BOOT_TAB;
+                serve_terminal(login, files, Terminal(tab), keep, tab == LOGIN_TAB)
             });
         }
     });
@@ -153,14 +161,24 @@ fn wait_for_turn(login: &Login, tab: u8) {
 }
 
 /// Greeter and session on `terminal`, one after the other, for ever. The first one keeps what the
-/// display shows until it has something itself, if `keep`.
-fn serve_terminal(login: &Login, files: &Files, terminal: Terminal, mut keep: bool) -> Infallible {
+/// display shows until it has something itself, if `keep`. Before the first one comes the automatic login,
+/// if this is the terminal for it.
+fn serve_terminal(
+    login: &Login,
+    files: &Files,
+    terminal: Terminal,
+    mut keep: bool,
+    automatic: bool,
+) -> Infallible {
+    if automatic && let Err(e) = log_in_automatically(login, files, terminal) {
+        warn!("no automatic login: {e:#}");
+    }
     let mut short = 0;
     loop {
         let began = Instant::now();
         let ended = greet(login, files, terminal, std::mem::take(&mut keep)).and_then(|who| {
             who.map_or(Ok(()), |account| {
-                let ended = session(&account, files, terminal);
+                let ended = session(&account, files, terminal, run::start);
                 login.left(account.uid);
                 follow(ended?);
                 Ok(())
@@ -178,6 +196,40 @@ fn serve_terminal(login: &Login, files: &Files, terminal: Terminal, mut keep: bo
         std::thread::sleep(run::delay(short));
     }
 }
+
+/// LOGIN-013, LOGIN-014: the session of the user in `login.conf`, to its end.
+fn log_in_automatically(login: &Login, files: &Files, terminal: Terminal) -> Result<()> {
+    let end = Instant::now() + ACCOUNT_WAIT;
+    let chosen = automatic::choose(
+        || automatic::read(Path::new(automatic::FILE), 0),
+        || files.read("passwd"),
+        || {
+            std::thread::sleep(ACCOUNT_LOOK);
+            Instant::now() < end
+        },
+    );
+    let Some(account) = chosen.map_err(anyhow::Error::msg)? else {
+        return Ok(());
+    };
+    let Ok(account) = login.enter(account, terminal.0) else {
+        bail!("the user is logged in already");
+    };
+    info!(name = account.name, "logging in automatically");
+    login.ready(terminal.0);
+    let ended = session(&account, files, terminal, run::start_automatic);
+    login.left(account.uid);
+    follow(ended?);
+    Ok(())
+}
+
+/// How a session is started: [`run::start`] or [`run::start_automatic`].
+type Start = fn(
+    &Account,
+    &[u32],
+    Terminal,
+    Vec<(&'static str, OsString)>,
+    &[OsString],
+) -> std::io::Result<std::process::Child>;
 
 /// SESS-005: do what was asked for when the session ended.
 fn follow(after: After) {
@@ -268,13 +320,13 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
 }
 
 /// Run `account`'s session to its end, and say what follows it.
-fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<After> {
+fn session(account: &Account, files: &Files, terminal: Terminal, start: Start) -> Result<After> {
     let runtime = RuntimeDir::of_user(Path::new(RUNTIME_BASE), account.uid, account.gid)
         .context("the user's runtime directory")?;
     let mut env = run::environment(account, runtime.path(), terminal, "user", lang());
     env.push((ENDS_MACHINE_ENV, "1".into()));
     env.extend(layout());
-    let mut child = run::start(
+    let mut child = start(
         account,
         &files.groups(account),
         terminal,
@@ -289,7 +341,11 @@ fn session(account: &Account, files: &Files, terminal: Terminal) -> Result<After
         info!(name = account.name, removed, "the runtime directory");
         Ok(())
     });
-    Ok(After::from_exit_code(status.ok().and_then(|s| s.code())))
+    let code = status.ok().and_then(|s| s.code());
+    if code == Some(run::REFUSED) {
+        bail!("PAM refused {}", account.name);
+    }
+    Ok(After::from_exit_code(code))
 }
 
 fn finish(

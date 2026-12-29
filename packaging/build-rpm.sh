@@ -23,6 +23,8 @@ for p in compositor shell settings settingsd notifyd bus session greeter login e
 done
 install -D -m 644 data/wayland-sessions/stormdesk.desktop "$stage/usr/share/wayland-sessions/stormdesk.desktop"
 for u in data/systemd/user/*; do install -D -m 644 "$u" "$stage/usr/lib/systemd/user/${u##*/}"; done
+install -D -m 644 data/pam.d/stormdesk-autologin "$stage/etc/pam.d/stormdesk-autologin"
+install -D -m 644 data/login.conf "$stage/etc/stormdesk/login.conf"
 install -D -m 755 packaging/early-files.sh "$stage/usr/libexec/stormdesk/early-files"
 system=$stage/usr/lib/systemd/system
 install -D -m 644 data/systemd/system/stormdesk-login.service "$system/stormdesk-login.service"

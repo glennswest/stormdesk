@@ -32,7 +32,7 @@ const LARGE: &[&str] = &["virtio-gpu-pci,xres=1920,yres=1080"];
 const DENSE: &[&str] = &["virtio-gpu-pci,xres=1800,yres=1200"];
 
 /// Each in a guest of its own, with the target it boots to.
-pub(super) const CHECKS: [(Machine, &str, Check); 9] = [
+pub(super) const CHECKS: [(Machine, &str, Check); 10] = [
     (on("login", VIRTIO), "drm-test-login", check),
     (on("login-small", SMALL), "drm-test-login", check),
     (on("login-large", LARGE), "drm-test-login", check),
@@ -46,6 +46,7 @@ pub(super) const CHECKS: [(Machine, &str, Check); 9] = [
     ),
     (on("tabs", VIRTIO), "drm-test-tabs", check_tabs),
     (on("good-boot", SMALL), "drm-test-tabs", check_good_boot),
+    (on("automatic", SMALL), "drm-test-auto", check_automatic),
     (on("early", VIRTIO), "drm-test-early", check_early),
     (
         on("early-two", &["virtio-gpu-pci", "bochs-display"]),
@@ -106,6 +107,24 @@ if grep -q drm-test-early /proc/cmdline; then
   # The early boot screen still shows what init reports, on the new root directory.
   echo '{\"stage\":\"Network\",\"state\":\"failed\",\"reason\":\"no DHCP answer on eth0\"}' > /run/boot-status
   until [ -e /run/go-on ]; do sleep 0.2; done
+fi
+if grep -q drm-test-auto /proc/cmdline; then
+  # No password opens this account (LOGIN-013-a). In place of the system's program, one that only says what
+  # it is asked.
+  sed -i 's/^ann:[^:]*:/ann:*:/' /etc/shadow
+  cat > /usr/libexec/pam-session <<'PAM'
+#!/bin/bash
+echo \"pam-session: open $1 $2 $3\"
+[ \"$1 $2\" = 'stormdesk-autologin ann' ] || exit 77
+shift 3
+\"$@\"
+code=$?
+echo \"pam-session: closed, $code\"
+exit $code
+PAM
+  chmod 755 /usr/libexec/pam-session
+  /run/programs/stormdesk-login --automatic root && echo 'root is taken'
+  /run/programs/stormdesk-login --automatic ann
 fi
 exec /run/programs/stormdesk-login \"$@\"
 ";
@@ -476,6 +495,27 @@ fn check_good_boot(vm: &mut Vm) -> Result<()> {
     picture(vm, "login")?;
     log_in(vm, 1)?;
     println!("    a good boot leads to the login: seen");
+    Ok(())
+}
+
+/// LOGIN-013-a: the desktop without a greeter before it, and the greeter after the logout.
+fn check_automatic(vm: &mut Vm) -> Result<()> {
+    vm.wait_for_log("guest: ready", 1)?;
+    vm.tell("network-done")?;
+    let Rgb(r, g, b) = LIGHT.surface[1];
+    let asked = Cell::new(false);
+    let desktop = vm.wait_for("the desktop by itself", BOOT, |s| {
+        asked.set(asked.get() || greeter(s));
+        s.at(s.width / 2, s.height - 20) == [r, g, b] && s.bare(100, 100)
+    })?;
+    ensure!(!asked.get(), "the greeter showed before the desktop");
+    ensure!(!vm.log().contains("root is taken"), "root was taken");
+    vm.wait_for_log("pam-session: open stormdesk-autologin ann tty3", 1)?;
+    std::thread::sleep(Duration::from_secs(1));
+    log_out(vm, (desktop.width, desktop.height), ROW_ABOVE)?;
+    vm.wait_for_log("pam-session: closed, 0", 1)?;
+    vm.wait_for("the greeter after the logout", STEP, greeter)?;
+    println!("    logged in without being asked, the greeter after the logout: seen");
     Ok(())
 }
 

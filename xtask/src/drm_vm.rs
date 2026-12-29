@@ -237,6 +237,16 @@ StandardError=journal+console
 ExecStart=/bin/bash @DIR@/login.sh --tabs
 ",
     ),
+    // The same with a user who is logged in without being asked (LOGIN-013-a).
+    (
+        "systemd/system/drm-test-auto.target",
+        "[Unit]
+Requires=basic.target
+Wants=drm-test-devices.service drm-test-tabs.service drm-test-commands.service
+After=basic.target
+AllowIsolate=yes
+",
+    ),
     // The session's units, with this build's programs (see `run`).
     (
         "systemd/user/stormdesk-settingsd.service",

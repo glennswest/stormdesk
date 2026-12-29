@@ -25,6 +25,10 @@ Built from commit %{COMMIT}.
 %package greeter
 Summary: Login to the stormdesk desktop
 Requires: stormdesk = %{version}-%{release}
+# The automatic login (ADR-0019), and that this login has one.
+Requires: pam-session
+Recommends: sudo
+Provides: stormdesk-login(automatic)
 
 %description greeter
 stormdesk-login, which init starts, and the greeter it shows.
@@ -62,6 +66,9 @@ cp -a %{STAGE}/. %{buildroot}/
 %attr(0755,root,root) /usr/bin/stormdesk-login
 %attr(0755,root,root) /usr/bin/stormdesk-greeter
 %attr(0755,root,root) /usr/bin/stormdesk-early
+%config(noreplace) %attr(0644,root,root) /etc/pam.d/stormdesk-autologin
+%dir /etc/stormdesk
+%config(noreplace) %attr(0644,root,root) /etc/stormdesk/login.conf
 %dir /usr/libexec/stormdesk
 %attr(0755,root,root) /usr/libexec/stormdesk/early-files
 /usr/lib/systemd/system/stormdesk-login.service

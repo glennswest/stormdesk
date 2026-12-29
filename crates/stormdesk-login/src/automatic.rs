@@ -122,6 +122,31 @@ pub fn set(path: &Path, owner: u32, name: Option<&str>) -> io::Result<()> {
     written
 }
 
+/// LOGIN-013: who is logged in now that the machine has started. An account that is not there yet may be
+/// on its way, so the files are read again for as long as `wait` says yes.
+pub fn choose(
+    conf: impl Fn() -> io::Result<String>,
+    passwd: impl Fn() -> String,
+    mut wait: impl FnMut() -> bool,
+) -> Result<Option<Account>, String> {
+    loop {
+        let text = conf().map_err(|e| format!("reading {FILE}: {e}"))?;
+        let Some(name) = user(&text) else {
+            return Ok(None);
+        };
+        let passwd = passwd();
+        if let Some(account) = account(&passwd, &name) {
+            return Ok(Some(account));
+        }
+        if accounts::accounts(&passwd).iter().any(|a| a.name == name) {
+            return Err(format!("{name} is not a user who can log in"));
+        }
+        if !wait() {
+            return Err(format!("there is no user {name}"));
+        }
+    }
+}
+
 /// LOGIN-014: the account `name` in a `passwd` file, if it is one that may be logged in so.
 pub fn account(passwd: &str, name: &str) -> Option<Account> {
     accounts::accounts(passwd)
@@ -165,6 +190,24 @@ mod tests {
         for name in ["root", "off", "d", "bob", ""] {
             assert_eq!(account(passwd, name), None, "{name}");
         }
+    }
+
+    #[test]
+    fn login_014_an_account_that_comes_later() {
+        let conf = |name: &str| format!("[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin={name}\n");
+        let looks = std::cell::Cell::new(0);
+        let passwd = || {
+            looks.set(looks.get() + 1);
+            let ann = "ann:x:1000:1000::/home/ann:/bin/sh\n";
+            format!("root:x:0:0::/root:/bin/sh\n{}", if looks.get() > 2 { ann } else { "" })
+        };
+        let found = choose(|| Ok(conf("ann")), passwd, || true).unwrap();
+        assert_eq!((found.map(|a| a.uid), looks.get()), (Some(1000), 3));
+        // root is there, and is not waited for.
+        assert!(choose(|| Ok(conf("root")), passwd, || panic!("waited")).is_err());
+        assert!(choose(|| Ok(conf("bob")), passwd, || false).is_err());
+        assert_eq!(choose(|| Ok(String::new()), passwd, || panic!("waited")), Ok(None));
+        assert!(choose(|| Err(io::Error::other("no")), passwd, || panic!("waited")).is_err());
     }
 
     #[test]

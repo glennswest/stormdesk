@@ -1,0 +1,10 @@
+#%PAM-1.0
+# The login of the user in /etc/stormdesk/login.conf, who is not asked for a password. Never root.
+auth       required     pam_succeed_if.so uid ne 0 quiet
+auth       required     pam_env.so
+auth       required     pam_permit.so
+account    required     pam_nologin.so
+account    include      system-auth
+password   required     pam_deny.so
+session    include      system-auth
+session    include      postlogin
