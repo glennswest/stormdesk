@@ -343,6 +343,15 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.click()?;
     std::thread::sleep(Duration::from_secs(2));
     picture(vm, "large")?;
+    // The Displays page still has room for its last row, the buttons: they end above the panel.
+    page(vm, 2)?;
+    picture(vm, "large-displays")?;
+    vm.wait_for("the Displays page's buttons above the panel", STEP, |s| {
+        let button = |y: &usize| is(s, 2 * 60, *y, LIGHT.surface[2]);
+        let end = (h / 2..h - 80).rev().find(button);
+        end.is_some_and(|y| (h - 140..h - 86).contains(&y))
+    })?;
+    page(vm, 0)?;
     vm.keys(&["meta_l"])?;
     // The first app is chosen: its row begins lower than with the usual size.
     vm.wait_for("the menu in large text", STEP, |s| {

@@ -23,9 +23,9 @@ use tracing::{info, warn};
 use crate::outputs::{FromLink, Link};
 use crate::ui::{MonitorBox, SettingsWindow};
 
-/// The monitor canvas, in logical pixels (as `ui/settings.slint` sizes it), and the margin kept
-/// around the monitors.
-const CANVAS: (f32, f32) = (560.0, 240.0);
+/// The monitor canvas's width, in logical pixels (as `ui/settings.slint` sizes it), and the margin kept
+/// around the monitors. Its height is the window's to say.
+const CANVAS_WIDTH: f32 = 560.0;
 const MARGIN: f32 = 16.0;
 
 /// How often the page looks for news from the link and updates the countdown.
@@ -68,6 +68,8 @@ struct Page {
     status: String,
     /// The canvas's mapping: desktop bounds and pixels per logical pixel, with the offset.
     view: (Rect, f32, (f32, f32)),
+    /// The canvas's height when it was last shown.
+    height: f32,
     /// The monitors' boxes. Rows change in place, so a box being dragged is not made again
     /// under the pointer.
     boxes: Rc<VecModel<MonitorBox>>,
@@ -304,14 +306,16 @@ impl Page {
 
     fn show(&mut self, w: &SettingsWindow) {
         let b = self.layout.bounds();
+        self.height = w.get_canvas_height();
+        let canvas = (CANVAS_WIDTH, self.height);
         let k = if b.w > 0 && b.h > 0 {
-            ((CANVAS.0 - 2.0 * MARGIN) / b.w as f32).min((CANVAS.1 - 2.0 * MARGIN) / b.h as f32)
+            ((canvas.0 - 2.0 * MARGIN) / b.w as f32).min((canvas.1 - 2.0 * MARGIN) / b.h as f32)
         } else {
             1.0
         };
         let off = (
-            (CANVAS.0 - b.w as f32 * k) / 2.0,
-            (CANVAS.1 - b.h as f32 * k) / 2.0,
+            (canvas.0 - b.w as f32 * k) / 2.0,
+            (canvas.1 - b.h as f32 * k) / 2.0,
         );
         self.view = (b, k, off);
         let boxes: Vec<MonitorBox> = self
@@ -419,6 +423,7 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
             1.0,
             (0.0, 0.0),
         ),
+        height: 0.0,
     }));
 
     // Each callback changes the page, then shows it again.
@@ -486,7 +491,9 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         };
         let mut page = page.borrow_mut();
         let news: Vec<FromLink> = page.link.events.try_iter().collect();
-        let changed = !news.is_empty() || page.countdown.is_some();
+        let changed = !news.is_empty()
+            || page.countdown.is_some()
+            || (page.height - w.get_canvas_height()).abs() > 0.5;
         for e in news {
             page.handle(e);
         }

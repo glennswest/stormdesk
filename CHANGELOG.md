@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-29 (displays in large text)
+- **fix:** the Displays page's buttons stay on a small screen in every size of text: the drawing of the monitors gives way
+  (#129, #130).
+
 ### 2026-12-29 (screens, remembered)
 - **feat:** Settings, Displays has the choice that Super+P makes: extend, mirror, external only or built-in only, with 15
   seconds to keep it. Both are remembered for these monitors (#130, COMP-027, SET-006).
