@@ -152,13 +152,12 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   on a pve VM with screenshots: greeter, login, terminal, logout.
 - Code complete, not seen on server1's screen: #109, the simple look: login card without the boot screen's tabs, menu with
   favourites and Shut down at its left, Settings as tiles. The accent stays green (owner). Tested in QEMU at 1024 × 768,
-  1280 × 800 and 1920 × 1080 (2026-12-28; pictures in `docs/screens`). The RPMs of 58a4805 (with #120) passed the release build
-  but are not published: forge did not answer (`packaging/build-and-publish.sh` again when it does). The tray is #18, the clock's calendar #17 and #117.
+  1280 × 800 and 1920 × 1080 (2026-12-28; pictures in `docs/screens`). Published with 62d5e90. The tray is #18, the clock's calendar #17 and #117.
 - Code complete, tested in QEMU (2026-12-28), not seen on Lite's image or the Dell: #120, the operating system's name and
   logo (os-release, THEME-010) on the boot screen, the login and About. The test guest's are in `xtask/os`.
-- Code complete, not built yet: #124 (the terminal's cursor), #125 (the scale from the monitor's size, the pointer), #126
-  (the packages' modes): RPM updates for the owner's Surface Go, by `dnf`, in stream `dev`.
-- Code complete, not published yet: #131 (P0), the login is also `display-manager.service`, by a link in the greeter's package.
+- Published (2026-12-28), not seen on the Go: the RPMs of 62d5e90 in stream `dev`, with #109, #120, #124 (the terminal's cursor),
+  #125 (the scale from the monitor's size, the pointer), #126 (the packages' modes, done) and #131 (P0: the login is also
+  `display-manager.service`, by a link in the greeter's package; `packaging/prove_alias.sh` with rustysd). Tested in QEMU at 1800 × 1200.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
