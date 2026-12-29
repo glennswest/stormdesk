@@ -300,6 +300,34 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.type_text("ls -l | tee out")?;
     picture(vm, "terminal")?;
     vm.keys(&["ret"])?;
+    std::thread::sleep(Duration::from_secs(1));
+    // SET-012-b: the settings as a command, in the session.
+    vm.type_line("stormdesk-settings set appearance.high-contrast true")?;
+    vm.type_line("stormdesk-settings set mouse.find-with-ctrl true")?;
+    vm.type_line("stormdesk-settings get appearance.high-contrast | tee out")?;
+    std::thread::sleep(Duration::from_secs(3));
+    vm.tell("read-out")?;
+    vm.wait_for_log(&format!("written by {UID}: true"), 1)?;
+    // THEME-007-a: the panel's lines are in the accent of high contrast.
+    let line = |s: &Screen, Rgb(r, g, b): Rgb| {
+        (h - 8..h).any(|y| (100..500).filter(|x| s.at(*x, y) == [r, g, b]).count() > 100)
+    };
+    vm.wait_for("high contrast", STEP, |s| line(s, HIGH_LIGHT.accent))?;
+    picture(vm, "contrast")?;
+    // COMP-028-a: the ring is there for a second, so it is asked for again where that was missed.
+    let ring = |s: &Screen| is(s, 160 + 120, h - 2 * 496, LIGHT.accent);
+    let mut seen = false;
+    for _ in 0..5 {
+        vm.keys(&["ctrl"])?;
+        if vm.wait_for("the ring", Duration::from_secs(1), ring).is_ok() {
+            std::fs::copy(&vm.picture, vm.picture.with_extension("ring.ppm"))?;
+            seen = true;
+            break;
+        }
+    }
+    ensure!(seen, "Ctrl did not show the pointer");
+    vm.type_line("stormdesk-settings set appearance.high-contrast false")?;
+    vm.wait_for("the usual contrast", STEP, |s| line(s, LIGHT.accent))?;
     vm.type_line("exit")?;
     vm.wait_for("the terminal closed", STEP, |s| s.bare(w / 2, h / 2 + 200))?;
 
@@ -332,6 +360,13 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     };
     page(vm, 3)?;
     picture(vm, "mouse")?;
+    // SET-013: the sixth tile, the second of the second row.
+    vm.point(2 * 60, 2 * (32 + 40), (w, h))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.point(2 * (24 + 184 + 84), 2 * (32 + 132 + 136), (w, h))?;
+    vm.click()?;
+    picture(vm, "accessibility")?;
     page(vm, 0)?;
     picture(vm, "appearance")?;
     // Its rows begin right below Light and Dark: here is the first one's list.

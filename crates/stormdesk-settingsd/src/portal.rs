@@ -1,18 +1,18 @@
 //! THEME-004: the desktop's appearance for the settings portal. settingsd is the backend of
 //! `org.freedesktop.impl.portal.Settings`, on its own bus name at [`PATH`]: the
 //! `org.freedesktop.appearance` namespace's `color-scheme` (1 dark, 2 light) and `accent-color`
-//! (red, green and blue, 0 to 1), read from the store, and `SettingChanged` when the colour
-//! scheme changes.
+//! (red, green and blue, 0 to 1) and `contrast` (1 high, 0 no preference), read from the store, and
+//! `SettingChanged` when the colour scheme or the contrast changes.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use stormdesk_proto::settings::Value;
-use stormdesk_theme::{Accent, palette};
+use stormdesk_theme::Variant;
 use tokio::sync::Mutex;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{self, OwnedValue};
 
+use crate::exports::Colours;
 use crate::store::Store;
 
 /// Where the portal finds its backend's interface.
@@ -36,14 +36,18 @@ pub struct Portal {
     pub store: Arc<Mutex<Store>>,
 }
 
-/// The portal's `color-scheme` for a store value: 1 prefers dark, 2 prefers light.
-pub fn color_scheme(scheme: &str) -> u32 {
-    if scheme == "dark" { 1 } else { 2 }
+/// The portal's `color-scheme`: 1 prefers dark, 2 prefers light.
+pub fn color_scheme(colours: Colours) -> u32 {
+    if colours.variant == Variant::Dark {
+        1
+    } else {
+        2
+    }
 }
 
-/// The accent for a store value, as red, green and blue from 0 to 1.
-pub fn accent_color(scheme: &str) -> (f64, f64, f64) {
-    let a = palette(crate::exports::variant(scheme), Accent::default()).accent;
+/// The accent, as red, green and blue from 0 to 1.
+pub fn accent_color(colours: Colours) -> (f64, f64, f64) {
+    let a = colours.palette().accent;
     let f = |c: u8| f64::from(c) / 255.0;
     (f(a.0), f(a.1), f(a.2))
 }
@@ -60,35 +64,46 @@ fn wanted(patterns: &[String], namespace: &str) -> bool {
 
 impl Portal {
     async fn appearance(&self) -> zbus::Result<HashMap<String, OwnedValue>> {
-        let scheme = match self.store.lock().await.get(SCHEME_KEY) {
-            Ok(Value::Str(s)) => s,
-            _ => String::new(),
-        };
-        let accent = OwnedValue::try_from(zvariant::Value::from(accent_color(&scheme)))
+        let colours = Colours::of(&self.store.lock().await);
+        let accent = OwnedValue::try_from(zvariant::Value::from(accent_color(colours)))
             .map_err(zbus::Error::Variant)?;
         Ok(HashMap::from([
             (
                 "color-scheme".to_owned(),
-                OwnedValue::from(color_scheme(&scheme)),
+                OwnedValue::from(color_scheme(colours)),
+            ),
+            (
+                "contrast".to_owned(),
+                OwnedValue::from(u32::from(colours.high_contrast)),
             ),
             ("accent-color".to_owned(), accent),
         ]))
     }
 
-    /// Announce the colour scheme `scheme` (a store value) to the portal.
-    pub async fn scheme_changed(emitter: &SignalEmitter<'_>, scheme: &str) -> zbus::Result<()> {
+    /// Announce `colours` to the portal.
+    pub async fn colours_changed(
+        emitter: &SignalEmitter<'_>,
+        colours: Colours,
+    ) -> zbus::Result<()> {
         Self::setting_changed(
             emitter,
             APPEARANCE,
             "color-scheme",
-            zvariant::Value::from(color_scheme(scheme)),
+            zvariant::Value::from(color_scheme(colours)),
+        )
+        .await?;
+        Self::setting_changed(
+            emitter,
+            APPEARANCE,
+            "contrast",
+            zvariant::Value::from(u32::from(colours.high_contrast)),
         )
         .await?;
         Self::setting_changed(
             emitter,
             APPEARANCE,
             "accent-color",
-            zvariant::Value::from(accent_color(scheme)),
+            zvariant::Value::from(accent_color(colours)),
         )
         .await
     }
@@ -161,10 +176,14 @@ mod tests {
 
     #[test]
     fn values() {
-        assert_eq!(color_scheme("dark"), 1);
-        assert_eq!(color_scheme("light"), 2);
-        let (r, g, b) = accent_color("light");
-        let a = stormdesk_theme::palette(stormdesk_theme::Variant::Light, Accent::default()).accent;
+        let colours = |variant, high_contrast| Colours {
+            variant,
+            high_contrast,
+        };
+        assert_eq!(color_scheme(colours(Variant::Dark, false)), 1);
+        assert_eq!(color_scheme(colours(Variant::Light, true)), 2);
+        let (r, g, b) = accent_color(colours(Variant::Light, true));
+        let a = stormdesk_theme::HIGH_LIGHT.accent;
         assert_eq!((r * 255.0).round() as u8, a.0);
         assert_eq!((g * 255.0).round() as u8, a.1);
         assert_eq!((b * 255.0).round() as u8, a.2);

@@ -13,7 +13,7 @@ use stormdesk_model::terminal::{
     Colour, Key, Line, Mods, Point, Style, Terminal, encode_key, encode_text,
 };
 use stormdesk_platform::settings::{COLOR_SCHEME, Values};
-use stormdesk_proto::settings::{TERMINAL_TEXT_SIZE, TEXT_SIZE, text_size};
+use stormdesk_proto::settings::{HIGH_CONTRAST, TERMINAL_TEXT_SIZE, TEXT_SIZE, text_size};
 use tracing::warn;
 
 use crate::pty::{Program, Pty};
@@ -544,7 +544,7 @@ impl View {
     /// Follow the user's light or dark scheme (TERM-010) and size of text (TERM-012).
     pub fn follow_settings(&self) -> std::io::Result<()> {
         let window = self.window.as_weak();
-        let keys = &[COLOR_SCHEME, TEXT_SIZE, TERMINAL_TEXT_SIZE];
+        let keys = &[COLOR_SCHEME, HIGH_CONTRAST, TEXT_SIZE, TERMINAL_TEXT_SIZE];
         stormdesk_platform::settings::follow_in_window(keys, move |values| {
             if let Some(w) = window.upgrade() {
                 apply(&w, values);
@@ -578,6 +578,7 @@ fn apply(window: &TerminalWindow, values: &Values) {
         let scale = f32::from(text_size(value)) / 100.0;
         match id.as_str() {
             COLOR_SCHEME => window.set_dark(value == "dark"),
+            HIGH_CONTRAST => window.global::<Tokens>().set_contrast(value == "true"),
             TEXT_SIZE => window.global::<Tokens>().set_text_scale(scale),
             TERMINAL_TEXT_SIZE => window.set_own_scale(scale),
             _ => {}

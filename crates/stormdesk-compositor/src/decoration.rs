@@ -79,6 +79,8 @@ pub struct Look {
     pub maximized: bool,
     /// The colour scheme (COMP-024).
     pub dark: bool,
+    /// THEME-007.
+    pub high_contrast: bool,
     /// How large the title is, in hundredths of the usual (THEME-012).
     pub text_size: u16,
     pub hovered: Option<Part>,
@@ -89,6 +91,8 @@ pub struct Look {
 pub struct Sign {
     pub label: &'static str,
     pub dark: bool,
+    /// THEME-007.
+    pub high_contrast: bool,
     /// How large its text is, in hundredths of the usual (THEME-012).
     pub text_size: u16,
 }
@@ -135,6 +139,7 @@ impl SignPainter {
         self.sign.set_label(sign.label.into());
         let tokens = self.sign.global::<ui::Tokens>();
         tokens.set_dark(sign.dark);
+        tokens.set_contrast(sign.high_contrast);
         tokens.set_text_scale(f32::from(sign.text_size) / 100.0);
         self.window.set_size(PhysicalSize::new(w, h));
         self.window.request_redraw();
@@ -199,6 +204,7 @@ impl Painter {
         self.bar.set_label(look.title.clone().into());
         let tokens = self.bar.global::<ui::Tokens>();
         tokens.set_dark(look.dark);
+        tokens.set_contrast(look.high_contrast);
         tokens.set_text_scale(f32::from(look.text_size) / 100.0);
         self.bar.set_active(look.active);
         self.bar.set_restorable(look.maximized);

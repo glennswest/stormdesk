@@ -77,6 +77,9 @@ pub const TEXT_SIZE: &str = "appearance.text-size";
 /// How large the terminal's text is against the other text.
 pub const TERMINAL_TEXT_SIZE: &str = "terminal.text-size";
 
+/// Whether colours are in high contrast (THEME-007).
+pub const HIGH_CONTRAST: &str = "appearance.high-contrast";
+
 /// The values of [`TEXT_SIZE`] and [`TERMINAL_TEXT_SIZE`].
 const TEXT_SIZES: &[&str] = &["small", "normal", "large", "larger", "largest"];
 
@@ -155,6 +158,14 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Choice(TEXT_SIZES),
         default: || Value::Str("normal".into()),
         description: "Terminal text size",
+    },
+    // THEME-007; applied by every stormdesk window, and by the compositor, which hears of it from the
+    // shell.
+    Key {
+        id: HIGH_CONTRAST,
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        description: "High contrast",
     },
     // THEME-011; applied by the compositor, which hears of it from the shell.
     Key {

@@ -9,6 +9,8 @@
 - **feat:** Ctrl by itself shows where the pointer is, where that is chosen under Mouse & Touchpad (#129, COMP-028). The
   private protocol is version 10: an upgrade needs a new session.
 - **fix:** the pages of Settings scroll where large text leaves no room for all rows (#129, SET-011).
+- **feat:** high contrast, light and dark, for every window of the desktop and for other programs that ask the portal
+  (#129, THEME-007), and an Accessibility page with one-touch switches (SET-013).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 
 ### 2026-12-29 (from the boot screen to the login)

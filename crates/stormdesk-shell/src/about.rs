@@ -40,8 +40,9 @@ pub fn run(
         move || {
             if let (Some(s), Some(w)) = (rx.try_iter().last(), weak.upgrade()) {
                 w.set_dark(s.dark);
-                w.global::<Tokens>()
-                    .set_text_scale(f32::from(s.text_size) / 100.0);
+                let tokens = w.global::<Tokens>();
+                tokens.set_text_scale(f32::from(s.text_size) / 100.0);
+                tokens.set_contrast(s.high_contrast);
             }
         },
     );

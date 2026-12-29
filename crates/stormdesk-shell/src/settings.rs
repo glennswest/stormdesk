@@ -13,7 +13,7 @@
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
 use stormdesk_proto::ipc::Pointing;
-use stormdesk_proto::settings::{TEXT_SIZE, Value, key, pointer_size, text_size};
+use stormdesk_proto::settings::{HIGH_CONTRAST, TEXT_SIZE, Value, key, pointer_size, text_size};
 use tracing::warn;
 
 /// Screen edge of the panel.
@@ -36,6 +36,7 @@ impl Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShellSettings {
     pub dark: bool,
+    pub high_contrast: bool,
     pub reduce_motion: bool,
     /// In hundredths of the usual.
     pub text_size: u16,
@@ -50,6 +51,7 @@ pub struct ShellSettings {
 /// The keys [`ShellSettings`] follows.
 pub const KEYS: &[&str] = &[
     "appearance.color-scheme",
+    HIGH_CONTRAST,
     "appearance.reduce-motion",
     TEXT_SIZE,
     "appearance.pointer-size",
@@ -70,6 +72,7 @@ impl Default for ShellSettings {
     fn default() -> Self {
         let mut s = Self {
             dark: false,
+            high_contrast: false,
             reduce_motion: false,
             text_size: 100,
             pointer_size: 32,
@@ -105,6 +108,7 @@ impl ShellSettings {
     fn set(&mut self, id: &str, v: &Value) {
         match (id, v) {
             ("appearance.color-scheme", Value::Str(s)) => self.dark = s == "dark",
+            (HIGH_CONTRAST, Value::Bool(b)) => self.high_contrast = *b,
             ("appearance.reduce-motion", Value::Bool(b)) => self.reduce_motion = *b,
             (TEXT_SIZE, Value::Str(s)) => self.text_size = text_size(s),
             ("appearance.pointer-size", Value::Str(s)) => self.pointer_size = pointer_size(s),
@@ -185,6 +189,7 @@ mod tests {
             s,
             ShellSettings {
                 dark: false,
+                high_contrast: false,
                 reduce_motion: false,
                 text_size: 100,
                 pointer_size: 32,

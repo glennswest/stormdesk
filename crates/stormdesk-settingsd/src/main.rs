@@ -105,11 +105,11 @@ impl Service {
                 .map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?
         };
         Self::changed(&emitter, id, &effective.to_string()).await?;
-        if id == portal::SCHEME_KEY {
-            let scheme = effective.to_string();
-            exports::write(&self.config_home, exports::variant(&scheme));
+        if [portal::SCHEME_KEY, settings::HIGH_CONTRAST].contains(&id) {
+            let colours = exports::Colours::of(&self.store.lock().await);
+            exports::write(&self.config_home, colours);
             let portal = SignalEmitter::new(conn, portal::PATH)?;
-            portal::Portal::scheme_changed(&portal, &scheme).await?;
+            portal::Portal::colours_changed(&portal, colours).await?;
         }
         Ok(())
     }
@@ -189,12 +189,8 @@ async fn main() -> anyhow::Result<()> {
     load_user_file(&mut st, &user_file)
         .map_err(|e| anyhow::anyhow!("user settings file {}: {e}", user_file.display()))?;
 
-    let scheme = st
-        .get(portal::SCHEME_KEY)
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-        .to_string();
     let config_home = config_home();
-    exports::write(&config_home, exports::variant(&scheme));
+    exports::write(&config_home, exports::Colours::of(&st));
     let store = Arc::new(Mutex::new(st));
     let svc = Service {
         store: store.clone(),
@@ -402,13 +398,13 @@ mod tests {
             read("accent-color").await.unwrap(),
         ))
         .unwrap();
-        assert_eq!(accent, portal::accent_color("light"));
+        assert_eq!(accent, portal::accent_color(exports::Colours::of(&store::Store::default())));
         assert!(read("no-such-key").await.is_err());
         let all: HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>> = portal
             .call("ReadAll", &(vec!["org.freedesktop.*"],))
             .await
             .unwrap();
-        assert_eq!(all[portal::APPEARANCE].len(), 2);
+        assert_eq!(all[portal::APPEARANCE].len(), 3);
         let none: HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>> =
             portal.call("ReadAll", &(vec!["org.other"],)).await.unwrap();
         assert!(none.is_empty());
@@ -433,11 +429,18 @@ mod tests {
             u32::try_from(read("color-scheme").await.unwrap()).unwrap(),
             1
         );
+        // THEME-007: and the contrast.
+        assert_eq!(u32::try_from(read("contrast").await.unwrap()).unwrap(), 0);
         let gtk = std::fs::read_to_string(dir.join("gtk-4.0/gtk.css")).unwrap();
         assert!(gtk.contains(&format!(
             "window_bg_color {};",
             stormdesk_theme::DARK.surface[0].to_hex()
         )));
+        proxy
+            .call::<_, _, ()>("Set", &(settings::HIGH_CONTRAST, "true"))
+            .await
+            .unwrap();
+        assert_eq!(u32::try_from(read("contrast").await.unwrap()).unwrap(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

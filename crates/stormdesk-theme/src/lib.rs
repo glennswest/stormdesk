@@ -106,6 +106,44 @@ pub const DARK: Palette = Palette {
     focus_ring: Rgb::hex(0x5fbfa9),
 };
 
+/// High contrast, light (THEME-007): text has at least 7:1, and what is around things is as dark as text.
+pub const HIGH_LIGHT: Palette = Palette {
+    surface: [
+        Rgb::hex(0xf0f0f0),
+        Rgb::hex(0xffffff),
+        Rgb::hex(0xe4e4e4),
+        Rgb::hex(0xd0d0d0),
+    ],
+    text_primary: Rgb::hex(0x000000),
+    text_secondary: Rgb::hex(0x2b2b2b),
+    text_disabled: Rgb::hex(0x5e5e5e),
+    accent: Rgb::hex(0x0b4238),
+    accent_text: Rgb::hex(0xffffff),
+    success: Rgb::hex(0x0a4a10),
+    warning: Rgb::hex(0x5a3a00),
+    error: Rgb::hex(0x8a0f0a),
+    focus_ring: Rgb::hex(0x000000),
+};
+
+/// High contrast, dark (THEME-007).
+pub const HIGH_DARK: Palette = Palette {
+    surface: [
+        Rgb::hex(0x000000),
+        Rgb::hex(0x141414),
+        Rgb::hex(0x262626),
+        Rgb::hex(0x3a3a3a),
+    ],
+    text_primary: Rgb::hex(0xffffff),
+    text_secondary: Rgb::hex(0xe0e0e0),
+    text_disabled: Rgb::hex(0xa0a0a0),
+    accent: Rgb::hex(0x8fe8d3),
+    accent_text: Rgb::hex(0x000000),
+    success: Rgb::hex(0x9be8a0),
+    warning: Rgb::hex(0xffd166),
+    error: Rgb::hex(0xffb0a8),
+    focus_ring: Rgb::hex(0xffffff),
+};
+
 /// Light or dark variant (THEME-002).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variant {
@@ -121,6 +159,14 @@ impl Variant {
         match self {
             Variant::Light => LIGHT,
             Variant::Dark => DARK,
+        }
+    }
+
+    /// The variant's palette in high contrast (THEME-007), which has one accent.
+    pub const fn high_contrast(self) -> Palette {
+        match self {
+            Variant::Light => HIGH_LIGHT,
+            Variant::Dark => HIGH_DARK,
         }
     }
 }
@@ -465,46 +511,33 @@ pub fn slint_tokens() -> String {
     // THEME-012: every size of text, and what text has to fit in, follow it.
     s.push_str("    in-out property <float> text-scale: 1;\n");
     s.push_str("    out property <float> room: max(1, text-scale);\n");
-    let color = |s: &mut String, name: &str, l: Rgb, d: Rgb| {
+    // THEME-007: high contrast has colours of its own.
+    s.push_str("    in-out property <bool> contrast: false;\n");
+    let (hl, hd) = (HIGH_LIGHT, HIGH_DARK);
+    let mut color = |name: &str, of: &dyn Fn(&Palette) -> Rgb| {
         let _ = writeln!(
             s,
-            "    out property <color> {name}: dark ? {} : {};",
-            d.to_hex(),
-            l.to_hex()
+            "    out property <color> {name}: contrast ? (dark ? {} : {}) : dark ? {} : {};",
+            of(&hd).to_hex(),
+            of(&hl).to_hex(),
+            of(&DARK).to_hex(),
+            of(&LIGHT).to_hex()
         );
     };
     for i in 0..4 {
-        color(
-            &mut s,
-            &format!("surface-{i}"),
-            LIGHT.surface[i],
-            DARK.surface[i],
-        );
+        color(&format!("surface-{i}"), &|p| p.surface[i]);
     }
-    color(
-        &mut s,
-        "text-primary",
-        LIGHT.text_primary,
-        DARK.text_primary,
-    );
-    color(
-        &mut s,
-        "text-secondary",
-        LIGHT.text_secondary,
-        DARK.text_secondary,
-    );
-    color(
-        &mut s,
-        "text-disabled",
-        LIGHT.text_disabled,
-        DARK.text_disabled,
-    );
-    color(&mut s, "accent", LIGHT.accent, DARK.accent);
-    color(&mut s, "accent-text", LIGHT.accent_text, DARK.accent_text);
-    color(&mut s, "success", LIGHT.success, DARK.success);
-    color(&mut s, "warning", LIGHT.warning, DARK.warning);
-    color(&mut s, "error", LIGHT.error, DARK.error);
-    color(&mut s, "focus-ring", LIGHT.focus_ring, DARK.focus_ring);
+    color("text-primary", &|p| p.text_primary);
+    color("text-secondary", &|p| p.text_secondary);
+    color("text-disabled", &|p| p.text_disabled);
+    color("accent", &|p| p.accent);
+    color("accent-text", &|p| p.accent_text);
+    color("success", &|p| p.success);
+    color("warning", &|p| p.warning);
+    color("error", &|p| p.error);
+    color("focus-ring", &|p| p.focus_ring);
+    // What is around a button, a field or a menu.
+    s.push_str("    out property <color> outline: contrast ? text-primary : surface-3;\n");
     for (i, v) in SPACING.iter().enumerate() {
         let _ = writeln!(s, "    out property <length> space-{i}: {v}px;");
     }
@@ -661,6 +694,17 @@ mod tests {
         // The variants' own accents are the default preset's.
         for v in Variant::ALL {
             assert_eq!(palette(v, Accent::default()).accent, v.base().accent);
+        }
+    }
+
+    /// THEME-007: all text in high contrast has 7:1 (WCAG 2.2 AAA) on what it is on.
+    #[test]
+    fn theme_007_contrast() {
+        for v in Variant::ALL {
+            for c in contrast_pairs(&v.high_contrast()) {
+                let (what, on, ratio) = (c.what, c.surface, c.ratio());
+                assert!(ratio >= 7.0, "{v:?}: {what} on surface-{on}: {ratio:.2}");
+            }
         }
     }
 

@@ -29,6 +29,12 @@ export struct MonitorBox {
     selected: bool,
 }
 
+// A switch on the Accessibility page (SET-013).
+export struct EaseRow {
+    label: string,
+    on: bool,
+}
+
 // Who can log in, on the Users page (SET-010).
 export struct UserRow {
     name: string,
@@ -53,6 +59,8 @@ component PagePicture inherits Rectangle {
         commands: root.page == "Appearance"
                 ? "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 3 L 12 21 M 12 8 L 19 8 M 12 12 L 20 12 M 12 16 L 19 16"
             : root.page == "Panel" ? "M 3 4 L 21 4 L 21 20 L 3 20 Z M 3 15 L 21 15 M 6 17.5 L 10 17.5"
+            : root.page == "Accessibility"
+                ? "M 12 3 A 2 2 0 0 1 12 7 A 2 2 0 0 1 12 3 Z M 4 9 L 12 10.5 L 20 9 M 12 10.5 L 12 15 M 12 15 L 8 21 M 12 15 L 16 21"
             : root.page == "Displays" ? "M 3 4 L 21 4 L 21 16 L 3 16 Z M 12 16 L 12 20 M 8 20 L 16 20"
             : root.page == "Mouse & Touchpad"
                 ? "M 12 3 A 6 6 0 0 1 18 9 L 18 15 A 6 6 0 0 1 6 15 L 6 9 A 6 6 0 0 1 12 3 Z M 12 7 L 12 11"
@@ -67,7 +75,7 @@ component PageTile inherits Rectangle {
 
     border-radius: Tokens.radius-2;
     border-width: focus.has-focus ? 2px : 1px;
-    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.surface-3;
+    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.outline;
     background: touch.pressed ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2 : Tokens.surface-1;
     accessible-role: button;
     accessible-label: root.page;
@@ -190,6 +198,11 @@ export component SettingsWindow inherits Window {
     callback automatic-login(string, bool, string);
     property <bool> on-users: root.pages[root.current-page] == "Users";
 
+    // The Accessibility page (SET-013): a switch, by its row, on or off.
+    in property <[EaseRow]> eases;
+    callback eased(int, bool);
+    property <bool> on-eases: root.pages[root.current-page] == "Accessibility";
+
     // The About page (ADR-0002).
     in property <string> version;
     in property <[Licence]> licences;
@@ -238,7 +251,7 @@ export component SettingsWindow inherits Window {
                 // Not so wide that a choice is far from what it is about.
                 x: 0px;
                 width: min(parent.width, 680px * Tokens.room);
-                visible: !root.on-displays && !root.on-users && !root.on-about;
+                visible: !root.on-displays && !root.on-users && !root.on-eases && !root.on-about;
                 padding: Tokens.space-5;
                 spacing: Tokens.space-3;
                 PageHead {
@@ -315,6 +328,41 @@ export component SettingsWindow inherits Window {
                         height: list.height * (list.height / list.content-height);
                         border-radius: 2px;
                         background: Tokens.text-disabled;
+                    }
+                }
+            }
+            if root.on-eases: VerticalLayout {
+                x: 0px;
+                width: min(parent.width, 680px * Tokens.room);
+                padding: Tokens.space-5;
+                spacing: Tokens.space-3;
+                alignment: start;
+                PageHead {
+                    page: "Accessibility";
+                    back => { root.current-page = -1; }
+                }
+                if root.appearance-status != "": Text {
+                    text: root.appearance-status;
+                    color: Tokens.error;
+                    wrap: word-wrap;
+                }
+                for e[i] in root.eases: HorizontalLayout {
+                    height: Tokens.panel-height;
+                    Text {
+                        text: e.label;
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            label: e.label;
+                            on: e.on;
+                            toggled(on) => { root.eased(i, on); }
+                        }
                     }
                 }
             }

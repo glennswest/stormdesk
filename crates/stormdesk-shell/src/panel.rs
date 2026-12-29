@@ -210,6 +210,7 @@ pub struct Shared {
     /// The colour scheme and reduced motion the compositor was told.
     dark: Cell<bool>,
     reduce_motion: Cell<bool>,
+    high_contrast: Cell<bool>,
     /// The pointer's size it was told; it has its own at first.
     text_size: Cell<u16>,
     pointer_size: Cell<u16>,
@@ -271,6 +272,7 @@ impl Shared {
             all_workspaces: Cell::new(opts.settings.all_workspaces),
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
+            high_contrast: Cell::new(false),
             text_size: Cell::new(100),
             pointer_size: Cell::new(ShellSettings::default().pointer_size),
             pointing: Cell::new(Pointing::default()),
@@ -450,6 +452,19 @@ impl Shared {
         }
     }
 
+    /// Tell the compositor whether colours are in high contrast (THEME-007), which they are not at first.
+    fn set_high_contrast(&self, on: bool) {
+        if self.high_contrast.replace(on) != on {
+            self.send(ShellToCompositor::SetHighContrast { on });
+        }
+    }
+
+    /// Give a window's tokens the size of text (THEME-012) and the contrast (THEME-007).
+    pub fn dress(&self, tokens: &Tokens<'_>) {
+        tokens.set_text_scale(self.text_scale());
+        tokens.set_contrast(self.high_contrast.get());
+    }
+
     /// Tell the compositor whether to reduce motion (COMP-013), which it does not at first.
     fn set_reduce_motion(&self, on: bool) {
         if self.reduce_motion.replace(on) != on {
@@ -465,7 +480,7 @@ impl Shared {
     }
 
     /// How large text is in the shell's windows, 1 being the usual (THEME-012).
-    pub fn text_scale(&self) -> f32 {
+    fn text_scale(&self) -> f32 {
         f32::from(self.text_size.get()) / 100.0
     }
 
@@ -1038,7 +1053,8 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     shared.set_dark(settings.dark);
     shared.set_reduce_motion(settings.reduce_motion);
     shared.set_text_size(settings.text_size);
-    panel.global::<Tokens>().set_text_scale(shared.text_scale());
+    shared.set_high_contrast(settings.high_contrast);
+    shared.dress(&panel.global::<Tokens>());
     shared.set_pointer_size(settings.pointer_size);
     shared.set_pointing(settings.pointing);
     panel.set_panel_height(settings.panel_height as f32);
@@ -1373,6 +1389,10 @@ mod tests {
         for dark in [false, true, true, false] {
             shared.set_dark(dark);
         }
+        // THEME-007: high contrast likewise.
+        for on in [false, true, true] {
+            shared.set_high_contrast(on);
+        }
         // COMP-013: reduced motion likewise.
         for on in [false, true, true] {
             shared.set_reduce_motion(on);
@@ -1406,6 +1426,7 @@ mod tests {
             [
                 scheme(true),
                 scheme(false),
+                ShellToCompositor::SetHighContrast { on: true },
                 still,
                 size(48),
                 size(32),

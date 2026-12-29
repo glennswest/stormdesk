@@ -107,6 +107,10 @@ pub enum ShellToCompositor {
     SetColorScheme {
         dark: bool,
     },
+    /// THEME-007: draw title bars in high contrast.
+    SetHighContrast {
+        on: bool,
+    },
     /// COMP-013: whether windows and menus come and go at once, without fading.
     SetReduceMotion {
         on: bool,

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use stormdesk_theme::{Background, DARK, LIGHT, Rgb, Variant};
+use stormdesk_theme::{Background, DARK, HIGH_LIGHT, LIGHT, Rgb, Variant};
 
 use crate::statics;
 
@@ -975,6 +975,7 @@ impl Vm {
             match c.as_str() {
                 " " => self.keys(&["spc"])?,
                 "-" => self.keys(&["minus"])?,
+                "." => self.keys(&["dot"])?,
                 "|" => self.keys(&["shift", "backslash"])?,
                 letter => self.keys(&[letter])?,
             }

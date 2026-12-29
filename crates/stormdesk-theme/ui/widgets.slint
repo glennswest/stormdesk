@@ -18,7 +18,7 @@ export component Button inherits Rectangle {
     vertical-stretch: 0;
     border-radius: Tokens.radius-1;
     border-width: focus.has-focus ? 2px : 1px;
-    border-color: focus.has-focus ? Tokens.focus-ring : (root.primary ? Tokens.accent : Tokens.surface-3);
+    border-color: focus.has-focus ? Tokens.focus-ring : (root.primary ? Tokens.accent : Tokens.outline);
     background: !root.enabled ? Tokens.surface-2
         : root.primary ? (touch.pressed ? Tokens.accent.darker(0.2) : touch.has-hover ? Tokens.accent.brighter(0.1) : Tokens.accent)
         : (touch.pressed ? Tokens.surface-3 : touch.has-hover ? Tokens.surface-2.darker(0.05) : Tokens.surface-2);
@@ -121,7 +121,7 @@ export component ComboBox inherits Rectangle {
     vertical-stretch: 0;
     border-radius: Tokens.radius-1;
     border-width: focus.has-focus ? 2px : 1px;
-    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.surface-3;
+    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.outline;
     background: touch.has-hover ? Tokens.surface-2.darker(0.05) : Tokens.surface-1;
     accessible-role: combobox;
     accessible-value: root.current-value;
@@ -188,7 +188,7 @@ export component ComboBox inherits Rectangle {
         Rectangle {
             background: Tokens.surface-1;
             border-width: 1px;
-            border-color: Tokens.surface-3;
+            border-color: Tokens.outline;
             border-radius: Tokens.radius-1;
             VerticalLayout {
                 for value[i] in root.model: Rectangle {
@@ -250,7 +250,7 @@ export component PowerDialog inherits Rectangle {
             background: Tokens.surface-1;
             border-radius: Tokens.radius-2;
             border-width: 1px;
-            border-color: Tokens.surface-3;
+            border-color: Tokens.outline;
             drop-shadow-offset-y: Tokens.shadow-offset-3;
             drop-shadow-blur: Tokens.shadow-blur-3;
             drop-shadow-color: Tokens.shadow-color-3;

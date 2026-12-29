@@ -660,6 +660,8 @@ pub struct State {
     pointing: Pointing,
     /// THEME-012: how large the text of title bars is, in hundredths of the usual.
     text_size: u16,
+    /// THEME-007.
+    high_contrast: bool,
     /// Nothing fades, whatever the shell says.
     still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
@@ -810,6 +812,7 @@ impl State {
             cursor_size: None,
             pointing: Pointing::default(),
             text_size: 100,
+            high_contrast: false,
             still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
@@ -1114,6 +1117,7 @@ impl State {
                 }
             }
             &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
+            &ShellToCompositor::SetHighContrast { on } => self.high_contrast = on,
             &ShellToCompositor::SetReduceMotion { on } => self.reduce_motion = on,
             &ShellToCompositor::SetCursorSize { size } => {
                 self.cursor_size = Some(u32::from(size)).filter(|s| CURSOR_SIZES.contains(s));
@@ -1172,6 +1176,7 @@ impl State {
         self.cursor_size = None;
         self.pointing = Pointing::default();
         self.text_size = 100;
+        self.high_contrast = false;
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3443,6 +3448,7 @@ impl State {
             let sign = Sign {
                 label,
                 dark: self.dark,
+                high_contrast: self.high_contrast,
                 text_size: self.text_size,
             };
             let (w, h) = sign.size();
@@ -3624,6 +3630,7 @@ impl State {
             maximized: with_wm(w, |d| d.restore.is_some()),
             hovered: with_wm(w, |d| d.hovered),
             dark: self.dark,
+            high_contrast: self.high_contrast,
             text_size: self.text_size,
         };
         Some((look, frame))

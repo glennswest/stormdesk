@@ -26,7 +26,8 @@ use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 use stormdesk_platform::settings::{Values, spawn_follower, spawn_store};
 use stormdesk_proto::displays;
 use stormdesk_proto::settings::{
-    KEYS, Key, Kind, TERMINAL_TEXT_SIZE, TEXT_SIZE, Value, key, text_size,
+    HIGH_CONTRAST, KEYS, Key, Kind, TERMINAL_TEXT_SIZE, TEXT_SIZE, Value, key, pointer_size,
+    text_size,
 };
 use tracing::warn;
 
@@ -36,6 +37,7 @@ const PAGES: &[&str] = &[
     "Displays",
     "Mouse & Touchpad",
     "Users",
+    "Accessibility",
     "About",
 ];
 
@@ -97,6 +99,58 @@ fn row(k: &Key, now: &Value) -> KeyRow {
     }
 }
 
+/// A switch on the Accessibility page (SET-013): what it says, its key, and the values that it stores.
+struct Ease {
+    label: &'static str,
+    id: &'static str,
+    on: &'static str,
+    off: &'static str,
+}
+
+const EASES: &[Ease] = &[
+    Ease {
+        label: "High contrast",
+        id: HIGH_CONTRAST,
+        on: "true",
+        off: "false",
+    },
+    Ease {
+        label: "Large text",
+        id: TEXT_SIZE,
+        on: "larger",
+        off: "normal",
+    },
+    Ease {
+        label: "Large pointer",
+        id: "appearance.pointer-size",
+        on: "large",
+        off: "medium",
+    },
+    Ease {
+        label: "Ctrl shows the pointer",
+        id: "mouse.find-with-ctrl",
+        on: "true",
+        off: "false",
+    },
+    Ease {
+        label: "Reduce motion",
+        id: "appearance.reduce-motion",
+        on: "true",
+        off: "false",
+    },
+];
+
+impl Ease {
+    /// Whether its key's value `raw` is on: any size above the usual is large.
+    fn is_on(&self, raw: &str) -> bool {
+        match self.id {
+            TEXT_SIZE => text_size(raw) > text_size(self.off),
+            "appearance.pointer-size" => pointer_size(raw) > pointer_size(self.off),
+            _ => raw == self.on,
+        }
+    }
+}
+
 /// The settings window with its pages and keys.
 fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
     let w = SettingsWindow::new()?;
@@ -111,6 +165,11 @@ fn build(dark: bool) -> Result<SettingsWindow, slint::PlatformError> {
         .map(|k| row(k, &(k.default)()))
         .collect();
     w.set_keys(ModelRc::from(std::rc::Rc::new(VecModel::from(rows))));
+    let eases = EASES.iter().map(|e| EaseRow {
+        label: e.label.into(),
+        on: key(e.id).is_some_and(|k| e.is_on(&(k.default)().to_string())),
+    });
+    w.set_eases(ModelRc::new(VecModel::from_iter(eases)));
     w.set_version(env!("CARGO_PKG_VERSION").into());
     let licences: Vec<Licence> = stormdesk_theme::third_party()
         .map(|t| Licence {
@@ -132,6 +191,7 @@ const FOLLOWED: &[&str] = &[
     "appearance.reduce-motion",
     TEXT_SIZE,
     TERMINAL_TEXT_SIZE,
+    HIGH_CONTRAST,
     "appearance.pointer-size",
     "mouse.speed",
     "mouse.acceleration",
@@ -149,6 +209,7 @@ const FOLLOWED: &[&str] = &[
 /// Show the values settingsd has (SET-008).
 fn show_values(w: &SettingsWindow, values: &Values) {
     let rows = w.get_keys();
+    let eases = w.get_eases();
     for (id, raw) in values {
         let Some((k, value)) = key(id).and_then(|k| Some((k, k.parse(raw)?))) else {
             continue;
@@ -156,6 +217,18 @@ fn show_values(w: &SettingsWindow, values: &Values) {
         w.set_appearance_status(SharedString::default());
         if id == COLOR_SCHEME {
             w.set_dark(raw == "dark");
+        }
+        if id == HIGH_CONTRAST {
+            w.global::<Tokens>().set_contrast(raw == "true");
+        }
+        for (i, e) in EASES.iter().enumerate().filter(|(_, e)| e.id == id) {
+            eases.set_row_data(
+                i,
+                EaseRow {
+                    label: e.label.into(),
+                    on: e.is_on(raw),
+                },
+            );
         }
         if id == TEXT_SIZE {
             w.global::<Tokens>()
@@ -202,6 +275,12 @@ fn connect_settings(w: &SettingsWindow) -> std::io::Result<()> {
     w.on_scheme_chosen(move |dark| {
         let value = if dark { "dark" } else { "light" };
         change(&weak, COLOR_SCHEME, value.into());
+    });
+    let weak = w.as_weak();
+    w.on_eased(move |i, on| {
+        if let Some(e) = usize::try_from(i).ok().and_then(|i| EASES.get(i)) {
+            change(&weak, e.id, if on { e.on } else { e.off }.into());
+        }
     });
     let weak = w.as_weak();
     w.on_value_chosen(move |r, i| {
@@ -288,6 +367,7 @@ mod tests {
     //! on the Displays page (SET-006) a monitor dragged and applied moves in the
     //! compositor, is reverted when not kept, and once kept is saved and used. Slint takes one
     //! platform per process, so one test covers it.
+
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::sync::mpsc::channel;
@@ -307,6 +387,19 @@ mod tests {
     /// How many scales the scale list offers.
     const SCALE_CHOICES: f32 = stormdesk_model::displays::SCALES.len() as f32;
     const LIMIT: Duration = Duration::from_secs(20);
+
+    /// SET-013: what a switch stores is what it shows, and larger ones are on too.
+    #[test]
+    fn set_013_a_switch_shows_what_it_stores() {
+        for e in EASES {
+            assert!(e.is_on(e.on) && !e.is_on(e.off), "{}", e.label);
+            let k = key(e.id).unwrap();
+            assert!(k.parse(e.on).is_some() && k.parse(e.off).is_some(), "{}", e.label);
+            assert!(!e.is_on(&(k.default)().to_string()), "{}", e.label);
+            assert!(FOLLOWED.contains(&e.id), "{}", e.label);
+        }
+        assert!(EASES[1].is_on("largest") && EASES[2].is_on("huge"));
+    }
 
     /// What the Displays page shows, as the test sees it.
     #[derive(Debug, Clone, PartialEq)]

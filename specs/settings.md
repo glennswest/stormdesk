@@ -5,7 +5,7 @@ Prefix: SET · Phase: M3
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| SET-001 | MUST | M3 | `stormdesk-settings` is one app that opens on all its pages, each a tile with a picture and its name; a page has its name at the top and "All settings", which leads back (#109). Only pages with something in them are shown. The pages, as they come: Appearance, Panel, Displays, Keyboard, Mouse & Touchpad, Shortcuts, Sound, Network, Power, Notifications, Workspaces, Windows, Hot Corners, Default Apps, Users, Extensions, About. |
+| SET-001 | MUST | M3 | `stormdesk-settings` is one app that opens on all its pages, each a tile with a picture and its name; a page has its name at the top and "All settings", which leads back (#109). Only pages with something in them are shown. The pages, as they come: Appearance, Panel, Displays, Keyboard, Mouse & Touchpad, Shortcuts, Sound, Network, Power, Notifications, Workspaces, Windows, Hot Corners, Default Apps, Users, Accessibility, Extensions, About. |
 | SET-002 | MUST | M3 | Every setting is a typed key in `stormdesk-proto::settings` with default, range and description; UI pages are generated or hand-built against those keys. |
 | SET-003 | MUST | M3 | Changes apply live (no restart) and are stored by settingsd in `$XDG_CONFIG_HOME/stormdesk/settings.toml`. A change is live only once it is stored; a failed write leaves the value and the file unchanged, and the file is replaced atomically. |
 | SET-004 | MUST | M3 | Settings search across all page labels and key descriptions. |
@@ -16,6 +16,7 @@ Prefix: SET · Phase: M3
 | SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. (#81) |
 | SET-011 | MUST | M1 | The Mouse & Touchpad page has the pointer's size (THEME-011) and how mice and touchpads behave (COMP-026, COMP-028). Where a page has more rows than room, they scroll, and the row that gets the keyboard comes into view. (#129) |
 | SET-012 | MUST | M1 | `stormdesk-settings list`, `get KEY` and `set KEY VALUE` read and change the settings of the schema from a shell or a script in the user's session, without a window. A value that the key does not accept is refused, with those it does. The arrangement of monitors is not among them. (#129) |
+| SET-013 | MUST | M1 | The Accessibility page has a switch each for high contrast (THEME-007), large text (`larger`), a large pointer (`large`), finding the pointer with Ctrl (COMP-028) and reduced motion (COMP-013). A size above the usual that was chosen elsewhere shows as on; off is the usual size. (#129) |
 | SET-010 | MUST | M1 | The Users page lists the accounts (LOGIN-002), each with a switch "Automatic login"; one at a time is on. A change asks for the user's own password and is made by `sudo stormdesk-login --automatic` (LOGIN-015), so only who may administer the machine can make it. The password goes to `sudo` alone, by its standard input, and is not kept. When it is refused, or there is no `sudo`, the switch goes back and the page says why. (#132) |
 
 **SET-010-a** — Given a user who may use `sudo`, when the switch is turned on and the password typed, then the
@@ -56,6 +57,8 @@ countdown ends, and nothing is saved.
 **SET-006-b** — Given the same drag with the second made primary, when it is applied and kept,
 then the user's file holds the arrangement for these monitors, the compositor uses it, and the
 second is primary.
+**SET-012-b** — Given a session, when a terminal in it sets a key, then `get` has the new value and the desktop follows.
+(`cargo xtask drm-test`)
 **SET-011-a** — Given the largest text on a screen of 900 × 600 logical pixels, when Tab goes down the Mouse & Touchpad page,
 then its last row comes into view.
 **SET-012-a** — Given `set panel.height 480`, then nothing changes, the program says that it can be 24 to 64, and fails.

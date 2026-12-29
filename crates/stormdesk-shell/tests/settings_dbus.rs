@@ -39,6 +39,7 @@ async fn reads_stored_settings_then_follows_changes() {
     assert_eq!(INTERFACE, "org.stormdesk.Settings1");
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
+        ("appearance.high-contrast", "true"),
         ("appearance.reduce-motion", "true"),
         ("appearance.text-size", "large"),
         ("appearance.pointer-size", "large"),
@@ -78,6 +79,7 @@ async fn reads_stored_settings_then_follows_changes() {
         next(&mut rx).await,
         ShellSettings {
             dark: true,
+            high_contrast: true,
             reduce_motion: true,
             text_size: 115,
             pointer_size: 48,
@@ -144,6 +146,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
 
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
+        ("appearance.high-contrast", "true"),
         ("appearance.reduce-motion", "true"),
         ("appearance.text-size", "large"),
         ("appearance.pointer-size", "large"),
