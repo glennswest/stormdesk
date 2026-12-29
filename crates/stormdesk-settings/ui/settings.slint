@@ -169,6 +169,7 @@ export component SettingsWindow inherits Window {
     in property <int> seconds-left;
     in property <string> displays-status;
     out property <length> canvas-height: canvas.height;
+    out property <length> canvas-width: canvas.width;
     // Where the monitor canvas is in the window, for tests that drag monitors on it.
     out property <length> canvas-x: canvas.absolute-position.x;
     out property <length> canvas-y: canvas.absolute-position.y;
@@ -214,6 +215,10 @@ export component SettingsWindow inherits Window {
 
     title: "Settings";
     preferred-width: 900px;
+    // Narrow enough for a small monitor that stands on its side (COMP-029); its pages follow.
+    min-width: round(360 * Tokens.room) * 1px;
+    // Whether two choices beside each other are too much for its width.
+    property <bool> narrow: root.width < 216px + 384px * Tokens.room;
     preferred-height: 600px;
     background: Tokens.surface-0;
 
@@ -443,9 +448,11 @@ export component SettingsWindow inherits Window {
                 HorizontalLayout {
                     alignment: start;
                     canvas := Rectangle {
-                        width: 560px;
-                        // It gives way where large text needs the room.
-                        min-height: 120px;
+                        // It gives way where the window is narrow, or large text needs the room.
+                        min-width: 240px;
+                        preferred-width: 560px;
+                        max-width: 560px;
+                        min-height: root.narrow ? 80px : 120px;
                         preferred-height: 240px;
                         max-height: 240px;
                         background: Tokens.surface-2;
@@ -492,7 +499,7 @@ export component SettingsWindow inherits Window {
                 }
                 HorizontalLayout {
                     spacing: Tokens.space-4;
-                    Text { text: root.selected-name; color: Tokens.text-primary; }
+                    Text { text: root.selected-name; color: Tokens.text-primary; overflow: elide; }
                     Text {
                         text: root.monitors.length > 1 ? "Drag the screens to where they stand." : "";
                         color: Tokens.text-secondary;
@@ -517,7 +524,20 @@ export component SettingsWindow inherits Window {
                         current-index <=> root.scale-index;
                         selected => { root.scale-chosen(self.current-index); }
                     }
-                    Text { text: "Picture"; color: Tokens.text-primary; vertical-alignment: center; }
+                    if !root.narrow: Text {
+                        text: "Picture";
+                        color: Tokens.text-primary;
+                        vertical-alignment: center;
+                    }
+                    if !root.narrow: ComboBox {
+                        model: root.rotations;
+                        current-index <=> root.rotation-index;
+                        selected => { root.rotation-chosen(self.current-index); }
+                    }
+                }
+                if root.narrow: HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: "Picture"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
                     ComboBox {
                         model: root.rotations;
                         current-index <=> root.rotation-index;
@@ -613,7 +633,7 @@ export component SettingsWindow inherits Window {
                 background: Tokens.surface-0.with-alpha(0.7);
                 TouchArea {}
                 Rectangle {
-                    width: 380px * Tokens.room;
+                    width: min(parent.width - 2 * Tokens.space-4, 380px * Tokens.room);
                     height: 150px * Tokens.room;
                     background: Tokens.surface-2;
                     border-radius: 8px;

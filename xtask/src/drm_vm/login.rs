@@ -427,6 +427,15 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
         (20..44).any(|x| (24..56).any(|y| s.at(x, y)[1] < 100))
     })?;
     picture(vm, "turned")?;
+    // Its Displays page there, by "All settings" and the third tile. A pointer with places goes over the
+    // desktop as it is seen, which is 600 × 900 now.
+    vm.point(60, 32 + 40, (600, 900))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    vm.point(24 + 2 * 184 + 84, 32 + 132, (600, 900))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "turned-displays")?;
     println!("    all of it twice as large on a small screen: seen");
     Ok(())
 }

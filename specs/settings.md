@@ -47,7 +47,9 @@ With more than one monitor connected, **Screens** chooses how they are used: ext
 external ones, only the built-in one (COMP-027; those that there are). A choice is used at once and asks to be
 kept in the same way; not kept, or when a monitor comes or goes before it is, the one before is back. The page
 shows the monitors that have a part of the desktop. Where larger text (THEME-012) needs the room, the drawing of
-the monitors gets smaller, so that the buttons below it stay on a screen of 900 × 600 logical px.
+the monitors gets smaller, so that the buttons below it stay on a screen of 900 × 600 logical px. On a monitor that stands on its side the
+window can be as narrow as 360 logical px (more with larger text), and choices that were beside each other are
+below each other.
 
 The administrator's default for all users is `/etc/stormdesk/displays.toml`, in the same form
 (see `specs/compositor.md`, COMP-015); the page does not write it.

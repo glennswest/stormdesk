@@ -63,7 +63,10 @@ fn change(layout: &mut Layout, name: &str, changes: &[Change]) -> anyhow::Result
             .iter()
             .map(|d| d.connector.as_str())
             .collect();
-        bail!("no monitor in use is called \"{name}\"; there are: {}", all.join(", "));
+        bail!(
+            "no monitor in use is called \"{name}\"; there are: {}",
+            all.join(", ")
+        );
     };
     for c in changes {
         match c {
@@ -231,7 +234,10 @@ mod tests {
             text.contains("DP-2  Maker DP-2  mode=1920x1080@60 scale=1 rotation=normal primary"),
             "{text}"
         );
-        assert!(text.contains("modes: 1920x1080@60, 1280x720@59.94"), "{text}");
+        assert!(
+            text.contains("modes: 1920x1080@60, 1280x720@59.94"),
+            "{text}"
+        );
     }
 
     #[test]

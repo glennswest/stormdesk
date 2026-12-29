@@ -25,9 +25,7 @@ use tracing::{info, warn};
 use crate::outputs::{FromLink, Link};
 use crate::ui::{MonitorBox, SettingsWindow};
 
-/// The monitor canvas's width, in logical pixels (as `ui/settings.slint` sizes it), and the margin kept
-/// around the monitors. Its height is the window's to say.
-const CANVAS_WIDTH: f32 = 560.0;
+/// The margin kept around the monitors on their canvas, in logical pixels.
 const MARGIN: f32 = 16.0;
 
 /// How often the page looks for news from the link and updates the countdown.
@@ -70,8 +68,8 @@ struct Page {
     status: String,
     /// The canvas's mapping: desktop bounds and pixels per logical pixel, with the offset.
     view: (Rect, f32, (f32, f32)),
-    /// The canvas's height when it was last shown.
-    height: f32,
+    /// The canvas's size when it was last shown.
+    canvas: (f32, f32),
     /// The monitors' boxes. Rows change in place, so a box being dragged is not made again
     /// under the pointer.
     boxes: Rc<VecModel<MonitorBox>>,
@@ -326,8 +324,8 @@ impl Page {
 
     fn show(&mut self, w: &SettingsWindow) {
         let b = self.layout.bounds();
-        self.height = w.get_canvas_height();
-        let canvas = (CANVAS_WIDTH, self.height);
+        self.canvas = (w.get_canvas_width(), w.get_canvas_height());
+        let canvas = self.canvas;
         let k = if b.w > 0 && b.h > 0 {
             ((canvas.0 - 2.0 * MARGIN) / b.w as f32).min((canvas.1 - 2.0 * MARGIN) / b.h as f32)
         } else {
@@ -449,7 +447,7 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
             1.0,
             (0.0, 0.0),
         ),
-        height: 0.0,
+        canvas: (0.0, 0.0),
     }));
 
     // Each callback changes the page, then shows it again.
@@ -525,7 +523,8 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         let news: Vec<FromLink> = page.link.events.try_iter().collect();
         let changed = !news.is_empty()
             || page.countdown.is_some()
-            || (page.height - w.get_canvas_height()).abs() > 0.5;
+            || (page.canvas.0 - w.get_canvas_width()).abs() > 0.5
+            || (page.canvas.1 - w.get_canvas_height()).abs() > 0.5;
         for e in news {
             page.handle(e);
         }
