@@ -163,6 +163,8 @@ fn the_cursor_is_after(count: usize, scale: f64, fonts: Option<&str>) {
         .stdin(Stdio::from(stream))
         .spawn()
         .unwrap();
+    // It holds a copy of the connection, which would keep the window when the program has ended.
+    drop(command);
     wait_title(&mut comp, "typed");
     // Without the title bar, which is on top of what the terminal draws.
     let w = terminal(&comp).unwrap();
@@ -227,7 +229,10 @@ fn the_cursor_is_after(count: usize, scale: f64, fonts: Option<&str>) {
     );
 
     tap(&mut comp, KEY_ENTER);
-    assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
+    assert!(
+        comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap(),
+        "{what}: the window goes with the shell"
+    );
     assert!(child.wait().unwrap().success());
 }
 
