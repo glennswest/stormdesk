@@ -18,6 +18,7 @@ Prefix: SET · Phase: M3
 | SET-012 | MUST | M1 | `stormdesk-settings list`, `get KEY` and `set KEY VALUE` read and change the settings of the schema from a shell or a script in the user's session, without a window. A value that the key does not accept is refused, with those it does. The arrangement of monitors is not among them (SET-014). (#129) |
 | SET-013 | MUST | M1 | The Accessibility page has a switch each for high contrast (THEME-007), large text (`larger`), a large pointer (`large`), finding the pointer with Ctrl (COMP-028) and reduced motion (COMP-013). A size above the usual that was chosen elsewhere shows as on; off is the usual size. (#129) |
 | SET-014 | MUST | M1 | `stormdesk-settings monitors` lists the monitors in use, with their modes; `monitor NAME CHANGE...` changes one, called by its connector: `mode=1920x1080` or with `@60`, `scale=1.5`, `rotation=left`, `primary`. It is used at once and saved as by the Displays page's Keep, without its countdown; what the monitor cannot do is refused, with what it can. From outside the session, as by ssh, it finds the user's session on the machine. (#129) |
+| SET-015 | MUST | M1 | The Date & Time page, also `stormdesk-settings --page "Date & Time"`, shows the time, the date and the time zone, and has the clock's hours (PANEL-003). Where the system has a time service (`/run/lite/timedate.sock`, #117) it changes the zone, found by its city, turns time from the network on and off and says whether the clock is in step, and sets it by hand while that is off. The service decides who may; what it refuses is said with its reason. Without the service the page says so. (#117) |
 | SET-010 | MUST | M1 | The Users page lists the accounts (LOGIN-002), each with a switch "Automatic login"; one at a time is on. A change asks for the user's own password and is made by `sudo stormdesk-login --automatic` (LOGIN-015), so only who may administer the machine can make it. The password goes to `sudo` alone, by its standard input, and is not kept. When it is refused, or there is no `sudo`, the switch goes back and the page says why. (#132) |
 
 **SET-010-a** — Given a user who may use `sudo`, when the switch is turned on and the password typed, then the
@@ -64,6 +65,8 @@ second is primary.
 lacks is refused with those it has.
 **SET-014-b** — Given a session, when a terminal in it turns the monitor, then the desktop is turned at once, and back.
 (`cargo xtask drm-test`)
+**SET-015-a** — Given a time service, when the page asks and changes, then it sends one line each time and shows the answer; a
+refusal's reason is shown.
 **SET-012-b** — Given a session, when a terminal in it sets a key, then `get` has the new value and the desktop follows.
 (`cargo xtask drm-test`)
 **SET-011-a** — Given the largest text on a screen of 900 × 600 logical pixels, when Tab goes down the Mouse & Touchpad page,

@@ -14,7 +14,7 @@ A single bar along a screen edge that gives access to apps, running windows, sys
 |---|---|---|---|
 | PANEL-001 | MUST | M1 | One panel per output (PANEL-010), bottom edge, 40 logical px, exclusive zone. |
 | PANEL-002 | MUST | M1 | Zones left→right: menu button (stormdesk's mark and "Menu", the mark alone on a vertical panel, #109), pinned launchers + window list, spacer, tray, status icons, clock. |
-| PANEL-003 | MUST | M1 | Clock shows local time HH:MM per locale; updates on the minute boundary; click opens a calendar popup. |
+| PANEL-003 | MUST | M1 | Clock shows local time HH:MM, of 24 hours or twice 12 as the user's locale has it or as `clock.hours` (`automatic`, `24`, `12`) says; updates on the minute boundary, and within a second when the time zone or the clock is changed (#117); click opens a calendar popup: today's date, a month in weeks from the locale's first day, arrows or Page Up and Page Down to other months, Home back to this one, and a button to the Date & Time page (SET-015). |
 | PANEL-004 | MUST | M1 | Tray hosts StatusNotifierItems: icon, tooltip, left-click Activate, right-click menu (dbusmenu). |
 | PANEL-005 | MUST | M2 | Status icons: network, sound (scroll changes volume ±5%), battery when present, notifications count. |
 | PANEL-006 | SHOULD | M3 | Panel edge (bottom/top/left/right), height (24–64 px), auto-hide, and per-output panels configurable. |
@@ -34,6 +34,8 @@ a window-list button's menu. Super alone opening the application menu comes with
 **PANEL-010-a** — Given two outputs, there is a panel on each, sized to its output; when a third is
 plugged in it gets one; when one is unplugged its panel goes and the others stay.
 **PANEL-003-a** — Given time 09:59:59.5, when 0.5 s elapse, then the clock reads 10:00 within 100 ms.
+**PANEL-003-b** — Given any month, then the calendar has each of its days under its weekday, in six weeks that begin on Monday
+or Sunday.
 **PANEL-004-a** — Given an app registers a StatusNotifierItem, then its icon appears in the tray within
 500 ms, and right-click shows its menu.
 **PANEL-009-a** — Given window A focused, when the user presses Super+Alt+P, then the panel has the

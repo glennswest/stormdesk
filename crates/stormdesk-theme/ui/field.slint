@@ -8,6 +8,7 @@ export component Field inherits Rectangle {
     in property <bool> enabled: true;
     in-out property <string> text <=> input.text;
     callback accepted();
+    callback edited(string);
     public function take-focus() { input.focus(); }
 
     height: Tokens.panel-height;
@@ -40,5 +41,6 @@ export component Field inherits Rectangle {
         vertical-alignment: center;
         accessible-label: root.hint;
         accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
     }
 }

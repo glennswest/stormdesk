@@ -9,13 +9,14 @@
 //! - `mouse.*` and `touchpad.*`: passed on to the compositor, which reads the devices (COMP-026).
 //! - `panel.height`: the panel's height and exclusive zone.
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
+//! - `clock.hours`: whether the clock counts 24 hours (PANEL-003).
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
 
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
 use stormdesk_proto::ipc::Pointing;
 use stormdesk_proto::settings::{
-    FONT, HIGH_CONTRAST, TEXT_SIZE, Value, key, pointer_size, text_size,
+    CLOCK_HOURS, FONT, HIGH_CONTRAST, TEXT_SIZE, Value, key, pointer_size, text_size,
 };
 use tracing::warn;
 
@@ -50,6 +51,8 @@ pub struct ShellSettings {
     pub pointing: Pointing,
     pub panel_height: u32,
     pub edge: Edge,
+    /// Whether the clock counts twice 12 hours; as the locale has it where the user did not say.
+    pub twelve_hours: Option<bool>,
     pub all_workspaces: bool,
 }
 
@@ -71,6 +74,7 @@ pub const KEYS: &[&str] = &[
     "touchpad.ignore-while-typing",
     "panel.height",
     "panel.edge",
+    CLOCK_HOURS,
     "window-list.all-workspaces",
 ];
 
@@ -86,6 +90,7 @@ impl Default for ShellSettings {
             pointing: Pointing::default(),
             panel_height: stormdesk_theme::PANEL_HEIGHT,
             edge: Edge::Bottom,
+            twelve_hours: None,
             all_workspaces: false,
         };
         for id in KEYS {
@@ -131,6 +136,13 @@ impl ShellSettings {
                     "left" => Edge::Left,
                     "right" => Edge::Right,
                     _ => Edge::Bottom,
+                }
+            }
+            (CLOCK_HOURS, Value::Str(s)) => {
+                self.twelve_hours = match s.as_str() {
+                    "12" => Some(true),
+                    "24" => Some(false),
+                    _ => None,
                 }
             }
             ("window-list.all-workspaces", Value::Bool(b)) => self.all_workspaces = *b,
@@ -205,6 +217,7 @@ mod tests {
                 pointing: Pointing::default(),
                 panel_height: 40,
                 edge: Edge::Bottom,
+                twelve_hours: None,
                 all_workspaces: false,
             }
         );
@@ -230,6 +243,8 @@ mod tests {
         assert!(s.dark);
         assert!(s.apply(TEXT_SIZE, "largest"));
         assert_eq!(s.text_size, 150);
+        assert!(s.apply(CLOCK_HOURS, "12"));
+        assert_eq!(s.twelve_hours, Some(true));
         assert!(s.apply(FONT, "Some Sans"));
         assert_eq!(s.font, "Some Sans");
         assert!(s.apply("appearance.pointer-size", "large"));

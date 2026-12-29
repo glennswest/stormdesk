@@ -85,6 +85,9 @@ pub const FONT: &str = "appearance.font";
 /// The font family of the terminal's text; empty for the system's monospace one (TERM-011).
 pub const TERMINAL_FONT: &str = "terminal.font";
 
+/// Whether the clock counts 24 hours or twice 12 (PANEL-003).
+pub const CLOCK_HOURS: &str = "clock.hours";
+
 /// The values of [`TEXT_SIZE`] and [`TERMINAL_TEXT_SIZE`].
 const TEXT_SIZES: &[&str] = &["small", "normal", "large", "larger", "largest"];
 
@@ -256,6 +259,13 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Choice(&["bottom", "top", "left", "right"]),
         default: || Value::Str("bottom".into()),
         description: "Screen edge the panel is attached to",
+    },
+    // PANEL-003; applied by the shell's panel. Automatic is as the user's locale has it.
+    Key {
+        id: CLOCK_HOURS,
+        kind: Kind::Choice(&["automatic", "24", "12"]),
+        default: || Value::Str("automatic".into()),
+        description: "Hours of the clock",
     },
     // WLIST-009; applied by the shell's window list.
     Key {

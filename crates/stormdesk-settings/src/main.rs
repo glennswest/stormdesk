@@ -19,6 +19,7 @@ mod displays_page;
 mod fonts;
 mod monitors;
 mod outputs;
+mod time_page;
 mod users_page;
 
 use std::path::PathBuf;
@@ -40,6 +41,7 @@ const PAGES: &[&str] = &[
     "Mouse & Touchpad",
     "Users",
     "Accessibility",
+    "Date & Time",
     "About",
 ];
 
@@ -52,6 +54,7 @@ fn page_of(id: &str) -> &'static str {
         _ if id == "appearance.pointer-size" => "Mouse & Touchpad",
         Some("mouse" | "touchpad") => "Mouse & Touchpad",
         Some("panel" | "window-list") => "Panel",
+        Some("clock") => "Date & Time",
         _ => "Appearance",
     }
 }
@@ -226,6 +229,7 @@ const FOLLOWED: &[&str] = &[
     "touchpad.ignore-while-typing",
     "panel.height",
     "panel.edge",
+    "clock.hours",
     "window-list.all-workspaces",
 ];
 
@@ -374,6 +378,14 @@ fn main() -> anyhow::Result<()> {
     let w = build(args.iter().any(|a| a == "--dark"))?;
     connect_settings(&w).context("following the settings")?;
     users_page::attach(&w, users_page::System::default());
+    let _time = time_page::attach(&w, time_page::SOCKET.into());
+    // SET-015: the clock's calendar asks for a page.
+    if let [first, page] = args.as_slice()
+        && first == "--page"
+        && let Some(i) = PAGES.iter().position(|p| p == page)
+    {
+        w.set_current_page(i32::try_from(i).unwrap_or(-1));
+    }
     let conn = wayland_client::Connection::connect_to_env()
         .context("stormdesk-settings needs a Wayland session")?;
     let _displays = displays_page(&w, conn, files);

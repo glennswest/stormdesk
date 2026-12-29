@@ -2,6 +2,7 @@
 //! against the spec IDs cited in each module.
 
 pub mod apps;
+pub mod calendar;
 pub mod desktop_entry;
 pub mod displays;
 pub mod icon_theme;

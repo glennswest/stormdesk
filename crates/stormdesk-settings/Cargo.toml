@@ -23,6 +23,9 @@ tracing-subscriber.workspace = true
 # (SET-006).
 wayland-client.workspace = true
 smithay-client-toolkit.workspace = true
+# The Date & Time page (SET-015): the clock, and the time service's answers.
+chrono.workspace = true
+serde_json.workspace = true
 # Which font families are installed (THEME-013); the one Slint uses.
 fontique = "0.12"
 # Its windows, on the Rust Wayland client (#65, ADR-0009).

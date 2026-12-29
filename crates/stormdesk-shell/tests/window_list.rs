@@ -520,6 +520,40 @@ fn menu_001_b_super_opens_and_closes_the_menu() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// PANEL-008-a, PANEL-003: a click on the clock opens the calendar, whose arrows turn the month; Esc closes
+/// it, as does a click outside it.
+#[test]
+fn panel_008_a_the_calendar_opens_and_closes() {
+    let dir = scratch("calendar");
+    let mut shell = with_two_apps(&dir);
+    // The clock is as wide as the menu button, at the other end.
+    let clock = (1920.0 - 44.0, BUTTON_Y);
+    let picture = |s: &Shell| {
+        let layers = s.comp.state().layers();
+        let l = layers.iter().find(|l| l.namespace == MENU_NAMESPACE)?;
+        let b = l.buffer.as_ref()?;
+        // Where the month's days are, above the clock.
+        let days = (740..960).flat_map(|y| (1650..1900).map(move |x| (x, y)));
+        Some(days.map(|(x, y)| b.argb(x, y)).collect::<Vec<_>>())
+    };
+    shell.button(clock, BTN_LEFT);
+    shell.until("the calendar", |s| picture(s).is_some());
+    shell.settle();
+    let first = picture(&shell);
+    shell.key(KEY_RIGHT);
+    shell.until("the next month", |s| picture(s) != first);
+    shell.key(KEY_ESC);
+    shell.until("the calendar closes", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.button(clock, BTN_LEFT);
+    shell.until("the calendar again", |s| s.has_layer(MENU_NAMESPACE));
+    shell.settle();
+    shell.button((400.0, 300.0), BTN_LEFT);
+    shell.until("a click outside", |s| !s.has_layer(MENU_NAMESPACE));
+    shell.no_request();
+    shell.finish();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// COMP-010-b: a click on a menu that opened under a pointer at rest is the menu's, each time.
 #[test]
 fn comp_010_b_a_click_without_a_movement_reaches_the_menu() {

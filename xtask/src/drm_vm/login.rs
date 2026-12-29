@@ -344,6 +344,33 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     picture(vm, "font")?;
     vm.type_line("stormdesk-settings set appearance.font ''")?;
     vm.wait_for("the usual font again", STEP, |s| menu(s) == usual)?;
+    // PANEL-003: the clock's calendar, and Settings on the clock's page from it.
+    vm.point(w - 80, h - 40, (w, h))?;
+    vm.click()?;
+    // Its card is 284 wide and 404 high in the corner: this is beside its last button.
+    vm.wait_for("the calendar", STEP, |s| {
+        is(s, w - 2 * 280, h - 2 * 54, LIGHT.surface[2])
+    })?;
+    picture(vm, "calendar")?;
+    vm.keys(&["right"])?;
+    picture(vm, "calendar-next")?;
+    vm.point(w - 2 * 140, h - 2 * 80, (w, h))?;
+    vm.click()?;
+    vm.wait_for("Settings from the calendar", STEP, |s| {
+        is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "time")?;
+    // Its close button.
+    vm.point(w - 2 * 20, 2 * 16, (w, h))?;
+    vm.click()?;
+    vm.wait_for("Settings closed", STEP, |s| {
+        !is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
+    // The terminal gets the keyboard again.
+    vm.point(w / 2, h / 2 + 200, (w, h))?;
+    vm.click()?;
+    vm.point(160, h - 2 * 496, (w, h))?;
     // SET-014-b: turned right by the command, the panel is at the display's left; and back.
     vm.type_line("stormdesk-settings monitor virtual-1 rotation=right")?;
     vm.wait_for("the panel at the left of the turned display", STEP, |s| {

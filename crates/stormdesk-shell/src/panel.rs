@@ -23,9 +23,11 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use chrono::Timelike as _;
 use slint::{
     ComponentHandle, Model as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
 };
+use stormdesk_model::calendar::{self, Regional};
 use stormdesk_model::apps::{AppIndex, GENERIC_ICON};
 use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
@@ -99,14 +101,24 @@ fn config_home() -> Option<PathBuf> {
 /// A panel and a button's place in it.
 type MenuPlace = (u32, (f32, f32, f32, f32));
 
+/// What a menu is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKind {
+    Entries,
+    /// The application menu.
+    Apps,
+    /// The clock's (PANEL-003).
+    Calendar,
+}
+
 /// A menu a panel asks its host to show: which panel, the button's place in it (x, y, width,
-/// height, logical px) and the entries, top to bottom; or the application menu (`apps`).
+/// height, logical px) and the entries, top to bottom, where it has some.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuRequest {
     pub panel: u32,
     pub anchor: (f32, f32, f32, f32),
     pub entries: Vec<String>,
-    pub apps: bool,
+    pub kind: MenuKind,
 }
 
 /// What a menu entry does.
@@ -207,6 +219,9 @@ pub struct Shared {
     /// Desktop-file IDs, in the order they were added.
     favourites: RefCell<Vec<String>>,
     all_workspaces: Cell<bool>,
+    /// How the user's locale writes the time, and what the user said of it (PANEL-003).
+    regional: Regional,
+    twelve_hours: Cell<Option<bool>>,
     /// The colour scheme and reduced motion the compositor was told.
     dark: Cell<bool>,
     reduce_motion: Cell<bool>,
@@ -271,6 +286,8 @@ impl Shared {
             menu: RefCell::new(menu),
             favourites: RefCell::new(saved.favourites),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
+            regional: Regional::of(&locale()),
+            twelve_hours: Cell::new(opts.settings.twelve_hours),
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
             high_contrast: Cell::new(false),
@@ -677,8 +694,39 @@ impl Shared {
             panel,
             anchor,
             entries: Vec::new(),
-            apps: true,
+            kind: MenuKind::Apps,
         });
+    }
+
+    /// PANEL-003: ask the host for the calendar.
+    pub fn calendar(&self, panel: u32, anchor: (f32, f32, f32, f32)) {
+        self.dismiss();
+        *self.pending_menu.borrow_mut() = Some(MenuRequest {
+            panel,
+            anchor,
+            entries: Vec::new(),
+            kind: MenuKind::Calendar,
+        });
+    }
+
+    /// Whether weeks begin on Sunday where the user is.
+    pub(crate) fn from_sunday(&self) -> bool {
+        self.regional.from_sunday
+    }
+
+    /// The panel's clock now; a vertical panel has no room for the half of the day.
+    fn clock_text(&self, vertical: bool) -> SharedString {
+        let now = chrono::Local::now();
+        let twelve = self.twelve_hours.get().unwrap_or(self.regional.twelve_hours);
+        let text = calendar::time(now.hour(), now.minute(), twelve);
+        let short = text.split(' ').next().filter(|_| vertical);
+        short.unwrap_or(&text).into()
+    }
+
+    /// Settings, on the page of the date and time (SET-015).
+    pub(crate) fn time_settings(self: &Rc<Self>) {
+        let command = ["stormdesk-settings", "--page", "Date & Time"];
+        self.start("stormdesk-settings", command.map(str::to_owned).to_vec());
     }
 
     /// Keep the pins and the order (WLIST-002, WLIST-008).
@@ -802,7 +850,7 @@ impl Shared {
             panel,
             anchor,
             entries,
-            apps: false,
+            kind: MenuKind::Entries,
         });
     }
 
@@ -913,13 +961,11 @@ fn write_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// A running panel: the Slint component, the window list it shows and the timer that keeps its
-/// clock current.
+/// A running panel: the Slint component and the window list it shows.
 pub struct PanelHandle {
     panel: Panel,
     id: u32,
     shared: Rc<Shared>,
-    _clock: Timer,
     timers: Vec<Timer>,
     /// The menu shown as a window of its own (the regular-window path).
     menu_window: Rc<RefCell<Option<MenuView>>>,
@@ -1075,10 +1121,35 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
     shared.set_all_workspaces(settings.all_workspaces);
+    shared.twelve_hours.set(settings.twelve_hours);
+    panel.set_clock(shared.clock_text(settings.edge.is_vertical()));
 }
 
-fn clock_text() -> SharedString {
-    chrono::Local::now().format("%H:%M").to_string().into()
+/// The locale the time is written in.
+fn locale() -> String {
+    ["LC_ALL", "LC_TIME", "LANG"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
+}
+
+/// How long from this many milliseconds into a second until just into the next, so that the clock shows
+/// a new minute when it begins (PANEL-003-a).
+fn until_next_second(millis: u32) -> Duration {
+    // A leap second has up to 1999.
+    Duration::from_millis(u64::from(1000 - millis % 1000) + 5)
+}
+
+/// Keep the clock of `panel` right, as long as there is one. Looked at every second, so that another time
+/// zone or a clock that is set shows as soon.
+fn keep_time(panel: slint::Weak<Panel>, shared: Rc<Shared>) {
+    let wait = until_next_second(chrono::Local::now().timestamp_subsec_millis());
+    Timer::single_shot(wait, move || {
+        if let Some(p) = panel.upgrade() {
+            p.set_clock(shared.clock_text(p.get_vertical()));
+            keep_time(panel, shared);
+        }
+    });
 }
 
 fn demo_list() -> WindowList {
@@ -1150,7 +1221,6 @@ pub fn build(
     id: u32,
 ) -> Result<PanelHandle, PlatformError> {
     let panel = Panel::new()?;
-    panel.set_clock(clock_text());
     panel.set_groups(ModelRc::from(shared.items.clone()));
 
     let s = shared.clone();
@@ -1177,23 +1247,27 @@ pub fn build(
             s.main_menu(id, anchor(gap, gap, w, h));
         }
     });
-    // The calendar arrives with #17.
-    panel.on_clock_clicked(|| debug!("clock activated"));
-
-    // PANEL-003: tick every second; the text changes on the minute boundary.
-    let weak = panel.as_weak();
-    let clock = Timer::default();
-    clock.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+    let (s, weak) = (shared.clone(), panel.as_weak());
+    panel.on_clock_clicked(move || {
         if let Some(p) = weak.upgrade() {
-            p.set_clock(clock_text());
+            let (gap, along, across) = (p.get_gap(), p.get_menu_size(), p.get_across());
+            let size = p.window().size().to_logical(p.window().scale_factor());
+            s.calendar(
+                id,
+                if p.get_vertical() {
+                    anchor(gap, size.height - along - gap, across, along)
+                } else {
+                    anchor(size.width - along - gap, gap, along, across)
+                },
+            );
         }
     });
+    keep_time(panel.as_weak(), shared.clone());
 
     let handle = PanelHandle {
         panel,
         id,
         shared,
-        _clock: clock,
         timers: Vec::new(),
         menu_window: Rc::new(RefCell::new(None)),
     };
@@ -1225,6 +1299,26 @@ mod tests {
         )
     }
 
+    /// PANEL-003-a: the clock is looked at within 100 ms of each second's begin.
+    #[test]
+    fn panel_003_a_the_clock_is_looked_at_as_a_second_begins() {
+        for millis in [0, 1, 500, 999, 1000, 1999] {
+            let at = u128::from(millis % 1000) + until_next_second(millis).as_millis();
+            assert!((1000..1100).contains(&at), "{millis}: {at}");
+        }
+    }
+
+    /// PANEL-003: 24 hours or twice 12 as the user says; no half of the day on a vertical panel.
+    #[test]
+    fn the_clock_counts_as_the_user_says() {
+        let shared = Shared::new(PanelOptions::default(), Wiring::default());
+        shared.twelve_hours.set(Some(true));
+        assert!(shared.clock_text(false).ends_with('M'));
+        assert!(!shared.clock_text(true).ends_with('M'));
+        shared.twelve_hours.set(Some(false));
+        assert_eq!(shared.clock_text(false).len(), 5);
+    }
+
     /// MENU-001: the menu button asks for the application menu. MENU-009: apps that come later are in
     /// it, and favourites that are not installed are left out.
     #[test]
@@ -1238,7 +1332,7 @@ mod tests {
             },
         );
         shared.main_menu(1, (4.0, 4.0, 80.0, 32.0));
-        assert!(shared.take_menu().unwrap().apps);
+        assert!(shared.take_menu().unwrap().kind == MenuKind::Apps);
         assert!(shared.menu_favourites().is_empty() && shared.menu_categories().is_empty());
 
         let mut index = AppIndex::new();

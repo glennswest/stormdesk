@@ -54,6 +54,7 @@ async fn reads_stored_settings_then_follows_changes() {
         ("touchpad.ignore-while-typing", "true"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
+        ("clock.hours", "12"),
         ("window-list.all-workspaces", "false"),
     ]));
     let (a, b) = tokio::net::UnixStream::pair().unwrap();
@@ -93,6 +94,7 @@ async fn reads_stored_settings_then_follows_changes() {
             },
             panel_height: 32,
             edge: Edge::Top,
+            twelve_hours: Some(true),
             all_workspaces: false,
         }
     );
@@ -163,6 +165,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
         ("touchpad.ignore-while-typing", "true"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
+        ("clock.hours", "12"),
         ("window-list.all-workspaces", "false"),
     ]));
     server

@@ -2,7 +2,7 @@
 // No literal colours, sizes or durations here: use Tokens (THEME-003).
 
 import { Tokens } from "tokens.slint";
-import { PowerDialog } from "widgets.slint";
+import { Button, PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
 import { Product } from "product.slint";
 export { Product, Tokens }
@@ -505,6 +505,174 @@ export component GroupMenu inherits Window {
             item := TouchArea {
                 clicked => { root.chosen(i); }
             }
+        }
+    }
+}
+
+// A day of the calendar.
+export struct CalendarDay {
+    day: string,
+    // Not one of the month before or after.
+    of-month: bool,
+    today: bool,
+}
+
+// The clock's calendar (PANEL-003): today's date, a month, and the way to the settings of the clock.
+export component CalendarMenu inherits Window {
+    default-font-family: Tokens.font-family;
+    in property <bool> dark;
+    in property <bool> overlay;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> anchor-w;
+    in property <length> anchor-h;
+    in property <string> edge: "bottom";
+    in property <string> today;
+    in property <string> month;
+    in property <[string]> weekdays;
+    in property <[CalendarDay]> days;
+    // Months to go on by; 0 is back to today's.
+    callback turned(int);
+    callback settings();
+    callback dismissed();
+
+    title: "stormdesk calendar";
+    no-frame: true;
+    background: root.overlay ? transparent : Tokens.surface-2;
+
+    property <length> cell: Tokens.panel-height - Tokens.space-1;
+    property <length> card-w: 7 * root.cell + 2 * Tokens.space-4;
+    property <length> card-h: 10 * root.cell + 2 * Tokens.space-4 + Tokens.space-3;
+    preferred-width: root.overlay ? 1280px : root.card-w;
+    preferred-height: root.overlay ? 720px : root.card-h;
+
+    init => {
+        Tokens.dark = root.dark;
+        keys.focus();
+    }
+    changed dark => { Tokens.dark = root.dark; }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.PageUp {
+                root.turned(-1);
+                return accept;
+            }
+            if event.text == Key.RightArrow || event.text == Key.PageDown {
+                root.turned(1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.turned(0);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.overlay: TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    Rectangle {
+        x: !root.overlay ? 0px
+            : root.edge == "left" ? root.anchor-x + root.anchor-w + Tokens.space-1
+            : root.edge == "right" ? root.anchor-x - root.card-w - Tokens.space-1
+            : clamp(root.anchor-x, 0px, max(0px, root.width - root.card-w - Tokens.space-1));
+        y: !root.overlay ? 0px
+            : root.edge == "top" ? root.anchor-y + root.anchor-h + Tokens.space-1
+            : root.edge == "bottom" ? root.anchor-y - root.card-h - Tokens.space-1
+            : clamp(root.anchor-y, 0px, max(0px, root.height - root.card-h - Tokens.space-1));
+        width: root.card-w;
+        height: root.card-h;
+        background: Tokens.surface-2;
+        border-radius: Tokens.radius-2;
+        border-width: 1px;
+        border-color: Tokens.outline;
+        drop-shadow-offset-y: Tokens.shadow-offset-2;
+        drop-shadow-blur: Tokens.shadow-blur-2;
+        drop-shadow-color: Tokens.shadow-color-2;
+
+        // A click on it is not a click outside it.
+        TouchArea { }
+
+        Text {
+            x: Tokens.space-4;
+            y: Tokens.space-4;
+            width: parent.width - 2 * Tokens.space-4;
+            height: root.cell;
+            text: root.today;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: Tokens.space-4;
+            y: Tokens.space-4 + root.cell;
+            width: 5 * root.cell;
+            height: root.cell;
+            text: root.month;
+            color: Tokens.text-secondary;
+            font-size: Tokens.font-1;
+            vertical-alignment: center;
+        }
+        for by[i] in [-1, 1]: Rectangle {
+            x: Tokens.space-4 + (5 + i) * root.cell;
+            y: Tokens.space-4 + root.cell;
+            width: root.cell;
+            height: root.cell;
+            border-radius: Tokens.radius-1;
+            background: turn.has-hover ? Tokens.surface-3 : transparent;
+            accessible-role: button;
+            accessible-label: by < 0 ? "Month before" : "Month after";
+            accessible-action-default => { root.turned(by); }
+            Path {
+                width: Tokens.space-2;
+                height: Tokens.space-3;
+                commands: by < 0 ? "M 8 0 L 0 6 L 8 12" : "M 0 0 L 8 6 L 0 12";
+                stroke: Tokens.text-primary;
+                stroke-width: 2px;
+            }
+            turn := TouchArea {
+                clicked => { root.turned(by); }
+            }
+        }
+        for name[i] in root.weekdays: Text {
+            x: Tokens.space-4 + i * root.cell;
+            y: Tokens.space-4 + 2 * root.cell;
+            width: root.cell;
+            height: root.cell;
+            text: name;
+            color: Tokens.text-secondary;
+            font-size: Tokens.font-0;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        for d[i] in root.days: Rectangle {
+            x: Tokens.space-4 + mod(i, 7) * root.cell + 2px;
+            y: Tokens.space-4 + (3 + floor(i / 7)) * root.cell + 2px;
+            width: root.cell - 4px;
+            height: root.cell - 4px;
+            border-radius: Tokens.radius-1;
+            background: d.today ? Tokens.accent : transparent;
+            Text {
+                text: d.day;
+                color: d.today ? Tokens.accent-text : d.of-month ? Tokens.text-primary : Tokens.text-disabled;
+                font-size: Tokens.font-1;
+            }
+        }
+        Button {
+            x: Tokens.space-4;
+            y: Tokens.space-4 + 9 * root.cell + Tokens.space-3;
+            width: parent.width - 2 * Tokens.space-4;
+            height: root.cell;
+            text: "Date & Time settings";
+            clicked => { root.settings(); }
         }
     }
 }

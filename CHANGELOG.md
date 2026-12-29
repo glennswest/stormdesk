@@ -14,6 +14,8 @@
 - **feat:** the picture can be turned left, right or upside down, on the Displays page (#129, COMP-029).
 - **feat:** `stormdesk-settings monitors` and `monitor NAME scale=1.5 rotation=left …` change monitors from a shell (#129, SET-014).
 - **feat:** the font of the desktop and that of the terminal can be chosen on the Appearance page (#129, THEME-013, TERM-011).
+- **feat:** a click on the clock opens a calendar; the clock counts 24 hours or twice 12 (#17, #117, PANEL-003).
+- **feat:** a Date & Time page: time zone, time from the network, the clock by hand, over the system's time service (#117, SET-015).
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 

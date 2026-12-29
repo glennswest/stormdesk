@@ -20,7 +20,7 @@ pub enum Command {
     Monitor(String, Vec<Change>),
 }
 
-const USAGE: &str = "usage: stormdesk-settings [--dark]
+const USAGE: &str = "usage: stormdesk-settings [--dark | --page NAME]
        stormdesk-settings list
        stormdesk-settings get KEY
        stormdesk-settings set KEY VALUE
@@ -49,7 +49,7 @@ impl Command {
     pub fn parse(args: &[String]) -> anyhow::Result<Option<Self>> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         Ok(Some(match args[..] {
-            [] | ["--dark"] => return Ok(None),
+            [] | ["--dark"] | ["--page", _] => return Ok(None),
             ["list"] => Self::List,
             ["get", id] => Self::Get(known(id)?.id),
             ["set", id, value] => {
@@ -110,6 +110,7 @@ mod tests {
     fn set_012_a_only_what_a_key_accepts() {
         assert_eq!(parse("").unwrap(), None);
         assert_eq!(parse("--dark").unwrap(), None);
+        assert_eq!(parse("--page Panel").unwrap(), None);
         assert_eq!(parse("list").unwrap(), Some(Command::List));
         assert_eq!(
             parse("get appearance.text-size").unwrap(),

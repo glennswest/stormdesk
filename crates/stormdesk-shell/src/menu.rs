@@ -5,12 +5,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use chrono::Datelike as _;
 use slint::{ComponentHandle, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel};
+use stormdesk_model::calendar::{self, Date};
 use stormdesk_model::menu::{Category, Hover};
 use stormdesk_proto::ipc::After;
 
-use crate::panel::{MenuRequest, Shared};
-use crate::ui::{AppEntry, AppMenu, GroupMenu, Product, Tokens};
+use crate::panel::{MenuKind, MenuRequest, Shared};
+use crate::ui::{AppEntry, AppMenu, CalendarDay, CalendarMenu, GroupMenu, Product, Tokens};
 
 /// What the first of the categories is called: it shows every app.
 const ALL_APPS: &str = "All apps";
@@ -20,10 +22,11 @@ const ALL_APPS_ICON: &str = "applications-all";
 /// How often a category the pointer rests on is looked at.
 const LOOK: Duration = Duration::from_millis(25);
 
-/// A menu that is open: one of a button's, or the application menu.
+/// A menu that is open: one of a button's, the application menu, or the calendar.
 pub enum MenuView {
     Entries(GroupMenu),
     Apps(AppMenu),
+    Calendar(CalendarMenu),
 }
 
 impl std::fmt::Debug for MenuView {
@@ -31,6 +34,7 @@ impl std::fmt::Debug for MenuView {
         f.write_str(match self {
             Self::Entries(_) => "Entries",
             Self::Apps(_) => "Apps",
+            Self::Calendar(_) => "Calendar",
         })
     }
 }
@@ -45,8 +49,14 @@ impl MenuView {
         overlay: Option<&str>,
         done: impl Fn() + Clone + 'static,
     ) -> Result<Self, PlatformError> {
-        if req.apps {
-            return app_menu(shared, req, dark, overlay, done).map(Self::Apps);
+        match req.kind {
+            MenuKind::Entries => {}
+            MenuKind::Apps => {
+                return app_menu(shared, req, dark, overlay, done).map(Self::Apps);
+            }
+            MenuKind::Calendar => {
+                return calendar_menu(shared, dark, overlay, done).map(Self::Calendar);
+            }
         }
         let menu = GroupMenu::new()?;
         menu.set_dark(dark);
@@ -73,6 +83,7 @@ impl MenuView {
         match self {
             Self::Entries(m) => m.window(),
             Self::Apps(m) => m.window(),
+            Self::Calendar(m) => m.window(),
         }
     }
 
@@ -80,6 +91,7 @@ impl MenuView {
         match self {
             Self::Entries(m) => m.show(),
             Self::Apps(m) => m.show(),
+            Self::Calendar(m) => m.show(),
         }
     }
 
@@ -87,6 +99,7 @@ impl MenuView {
         match self {
             Self::Entries(m) => m.hide(),
             Self::Apps(m) => m.hide(),
+            Self::Calendar(m) => m.hide(),
         }
     }
 
@@ -105,8 +118,79 @@ impl MenuView {
                 m.set_anchor_w(w);
                 m.set_anchor_h(h);
             }
+            Self::Calendar(m) => {
+                m.set_anchor_x(x);
+                m.set_anchor_y(y);
+                m.set_anchor_w(w);
+                m.set_anchor_h(h);
+            }
         }
     }
+}
+
+/// The calendar (PANEL-003), on this month.
+fn calendar_menu(
+    shared: &Rc<Shared>,
+    dark: bool,
+    overlay: Option<&str>,
+    done: impl Fn() + Clone + 'static,
+) -> Result<CalendarMenu, PlatformError> {
+    let menu = CalendarMenu::new()?;
+    menu.set_dark(dark);
+    shared.dress(&menu.global::<Tokens>());
+    menu.set_overlay(overlay.is_some());
+    if let Some(edge) = overlay {
+        menu.set_edge(edge.into());
+    }
+    let now = chrono::Local::now();
+    let today = Date {
+        year: now.year(),
+        month: now.month(),
+        day: now.day(),
+    };
+    menu.set_today(today.long().into());
+    let from_sunday = shared.from_sunday();
+    let names = (0..7).map(|i| {
+        let name = calendar::WEEKDAYS[(i + if from_sunday { 6 } else { 0 }) % 7];
+        SharedString::from(&name[..2])
+    });
+    menu.set_weekdays(ModelRc::new(VecModel::from_iter(names)));
+    let show = move |menu: &CalendarMenu, (year, month): (i32, u32)| {
+        let name = calendar::MONTHS[(month as usize - 1) % 12];
+        menu.set_month(format!("{name} {year}").into());
+        let days = calendar::weeks(year, month, from_sunday);
+        let days = days.into_iter().map(|d| CalendarDay {
+            day: d.day.to_string().into(),
+            of_month: d.month == month,
+            today: d == today,
+        });
+        menu.set_days(ModelRc::new(VecModel::from_iter(days)));
+    };
+    let shown = Cell::new((today.year, today.month));
+    show(&menu, shown.get());
+    let weak = menu.as_weak();
+    menu.on_turned(move |by| {
+        let (year, month) = shown.get();
+        shown.set(if by == 0 {
+            (today.year, today.month)
+        } else {
+            calendar::month_after(year, month, by)
+        });
+        if let Some(menu) = weak.upgrade() {
+            show(&menu, shown.get());
+        }
+    });
+    let (s, d) = (shared.clone(), done.clone());
+    menu.on_settings(move || {
+        d();
+        s.time_settings();
+    });
+    let s = shared.clone();
+    menu.on_dismissed(move || {
+        done();
+        s.dismiss();
+    });
+    Ok(menu)
 }
 
 fn model(shared: &Shared, apps: Vec<(String, String)>) -> ModelRc<AppEntry> {

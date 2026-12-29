@@ -64,6 +64,7 @@ component PagePicture inherits Rectangle {
             : root.page == "Displays" ? "M 3 4 L 21 4 L 21 16 L 3 16 Z M 12 16 L 12 20 M 8 20 L 16 20"
             : root.page == "Mouse & Touchpad"
                 ? "M 12 3 A 6 6 0 0 1 18 9 L 18 15 A 6 6 0 0 1 6 15 L 6 9 A 6 6 0 0 1 12 3 Z M 12 7 L 12 11"
+            : root.page == "Date & Time" ? "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 7 L 12 12 L 16 14"
             : root.page == "Users" ? "M 12 4 A 4 4 0 0 1 12 12 A 4 4 0 0 1 12 4 Z M 4 20 A 8 6 0 0 1 20 20 Z"
             : "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 11 L 12 17 M 12 7 L 12 8";
     }
@@ -203,6 +204,25 @@ export component SettingsWindow inherits Window {
     callback automatic-login(string, bool, string);
     property <bool> on-users: root.pages[root.current-page] == "Users";
 
+    // The Date & Time page (SET-015).
+    in property <string> time-now;
+    in property <string> date-now;
+    in property <string> time-offset;
+    in property <string> time-zone;
+    in property <bool> time-network;
+    in property <bool> time-synchronized;
+    // Whether the system has a service that sets the clock.
+    in property <bool> time-service;
+    in-out property <bool> time-busy;
+    in property <string> time-status;
+    in property <[string]> zones;
+    callback time-opened();
+    callback zone-searched(string);
+    callback zone-chosen(string);
+    callback network-chosen(bool);
+    callback time-written(string);
+    out property <bool> on-time: root.pages[root.current-page] == "Date & Time";
+
     // The Accessibility page (SET-013): a switch, by its row, on or off.
     in property <[EaseRow]> eases;
     callback eased(int, bool);
@@ -285,6 +305,99 @@ export component SettingsWindow inherits Window {
                     text: root.appearance-status;
                     color: Tokens.error;
                     wrap: word-wrap;
+                }
+                if root.on-time: VerticalLayout {
+                    spacing: Tokens.space-3;
+                    init => { root.time-opened(); }
+                    HorizontalLayout {
+                        spacing: Tokens.space-4;
+                        Text {
+                            text: root.time-now;
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-4;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.date-now;
+                            color: Tokens.text-secondary;
+                            font-size: Tokens.font-1;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+                    if root.time-status != "": Text {
+                        text: root.time-status;
+                        color: Tokens.error;
+                        wrap: word-wrap;
+                    }
+                    if root.time-service: HorizontalLayout {
+                        height: Tokens.panel-height;
+                        spacing: Tokens.space-4;
+                        Text {
+                            text: "Time from the network";
+                            color: Tokens.text-primary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: !root.time-network ? "" : root.time-synchronized ? "In step" : "Not in step yet";
+                            color: Tokens.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                label: "Time from the network";
+                                on: root.time-network;
+                                enabled: !root.time-busy;
+                                toggled(on) => { root.network-chosen(on); }
+                            }
+                        }
+                    }
+                    if root.time-service && !root.time-network: HorizontalLayout {
+                        spacing: Tokens.space-4;
+                        by-hand := Field {
+                            hint: "2026-12-31 18:30";
+                            horizontal-stretch: 1;
+                            accepted => { root.time-written(self.text); }
+                        }
+                        Button {
+                            text: "Set";
+                            enabled: !root.time-busy && by-hand.text != "";
+                            clicked => { root.time-written(by-hand.text); }
+                        }
+                    }
+                    if root.time-service: Text {
+                        text: "Time zone: " + root.time-zone + " (" + root.time-offset + ")";
+                        color: Tokens.text-primary;
+                        overflow: elide;
+                    }
+                    if root.time-service: Field {
+                        hint: "Search for a city";
+                        edited(text) => { root.zone-searched(text); }
+                    }
+                    for zone in root.zones: Rectangle {
+                        height: Tokens.panel-height - Tokens.space-2;
+                        border-radius: Tokens.radius-1;
+                        background: over.has-hover ? Tokens.surface-3 : Tokens.surface-2;
+                        accessible-role: button;
+                        accessible-label: zone;
+                        accessible-action-default => { root.zone-chosen(zone); }
+                        Text {
+                            x: Tokens.space-3;
+                            text: zone;
+                            color: Tokens.text-primary;
+                        }
+                        over := TouchArea {
+                            enabled: !root.time-busy;
+                            clicked => {
+                                root.zone-chosen(zone);
+                                root.zone-searched("");
+                            }
+                        }
+                    }
                 }
                 // In large text there are more rows than a small screen has room for.
                 Rectangle {
