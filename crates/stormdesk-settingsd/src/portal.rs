@@ -64,7 +64,9 @@ fn wanted(patterns: &[String], namespace: &str) -> bool {
 
 impl Portal {
     async fn appearance(&self) -> zbus::Result<HashMap<String, OwnedValue>> {
-        let colours = Colours::of(&self.store.lock().await);
+        let store = self.store.lock().await;
+        let colours = Colours::of(&store);
+        drop(store);
         let accent = OwnedValue::try_from(zvariant::Value::from(accent_color(colours)))
             .map_err(zbus::Error::Variant)?;
         Ok(HashMap::from([

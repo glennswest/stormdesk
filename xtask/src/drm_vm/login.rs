@@ -319,7 +319,10 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     let mut seen = false;
     for _ in 0..5 {
         vm.keys(&["ctrl"])?;
-        if vm.wait_for("the ring", Duration::from_secs(1), ring).is_ok() {
+        if vm
+            .wait_for("the ring", Duration::from_secs(1), ring)
+            .is_ok()
+        {
             std::fs::copy(&vm.picture, vm.picture.with_extension("ring.ppm"))?;
             seen = true;
             break;

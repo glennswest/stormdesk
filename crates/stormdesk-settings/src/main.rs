@@ -394,7 +394,11 @@ mod tests {
         for e in EASES {
             assert!(e.is_on(e.on) && !e.is_on(e.off), "{}", e.label);
             let k = key(e.id).unwrap();
-            assert!(k.parse(e.on).is_some() && k.parse(e.off).is_some(), "{}", e.label);
+            assert!(
+                k.parse(e.on).is_some() && k.parse(e.off).is_some(),
+                "{}",
+                e.label
+            );
             assert!(!e.is_on(&(k.default)().to_string()), "{}", e.label);
             assert!(FOLLOWED.contains(&e.id), "{}", e.label);
         }

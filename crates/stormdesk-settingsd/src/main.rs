@@ -106,7 +106,9 @@ impl Service {
         };
         Self::changed(&emitter, id, &effective.to_string()).await?;
         if [portal::SCHEME_KEY, settings::HIGH_CONTRAST].contains(&id) {
-            let colours = exports::Colours::of(&self.store.lock().await);
+            let store = self.store.lock().await;
+            let colours = exports::Colours::of(&store);
+            drop(store);
             exports::write(&self.config_home, colours);
             let portal = SignalEmitter::new(conn, portal::PATH)?;
             portal::Portal::colours_changed(&portal, colours).await?;
@@ -398,7 +400,10 @@ mod tests {
             read("accent-color").await.unwrap(),
         ))
         .unwrap();
-        assert_eq!(accent, portal::accent_color(exports::Colours::of(&store::Store::default())));
+        assert_eq!(
+            accent,
+            portal::accent_color(exports::Colours::of(&store::Store::default()))
+        );
         assert!(read("no-such-key").await.is_err());
         let all: HashMap<String, HashMap<String, zbus::zvariant::OwnedValue>> = portal
             .call("ReadAll", &(vec!["org.freedesktop.*"],))
