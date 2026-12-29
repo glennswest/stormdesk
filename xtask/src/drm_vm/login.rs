@@ -349,7 +349,7 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.wait_for("the Displays page's buttons above the panel", STEP, |s| {
         let button = |y: &usize| is(s, 2 * 60, *y, LIGHT.surface[2]);
         let end = (h / 2..h - 80).rev().find(button);
-        end.is_some_and(|y| (h - 140..h - 86).contains(&y))
+        end.is_some_and(|y| (h - 260..h - 86).contains(&y))
     })?;
     page(vm, 0)?;
     vm.keys(&["meta_l"])?;

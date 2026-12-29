@@ -157,9 +157,7 @@ export component SettingsWindow inherits Window {
     in property <bool> confirming;
     in property <int> seconds-left;
     in property <string> displays-status;
-    // The monitor canvas gives way where large text needs the room: the rest of the page is 96px of padding
-    // and gaps and 178px of rows that grow with the text, and a line where there is something to say.
-    out property <length> canvas-height: max(120px, min(240px, root.height - 104px - 178px * Tokens.room - (root.displays-status != "" ? 32px * Tokens.room : 0px)));
+    out property <length> canvas-height: canvas.height;
     // Where the monitor canvas is in the window, for tests that drag monitors on it.
     out property <length> canvas-x: canvas.absolute-position.x;
     out property <length> canvas-y: canvas.absolute-position.y;
@@ -362,7 +360,10 @@ export component SettingsWindow inherits Window {
                     alignment: start;
                     canvas := Rectangle {
                         width: 560px;
-                        height: root.canvas-height;
+                        // It gives way where large text needs the room.
+                        min-height: 120px;
+                        preferred-height: 240px;
+                        max-height: 240px;
                         background: Tokens.surface-2;
                         clip: true;
                         for m[i] in root.monitors: Rectangle {
