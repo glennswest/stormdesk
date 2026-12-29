@@ -236,10 +236,10 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     let first = vm.wait_for("the greeter, twice as large", BOOT, |s| {
         // The card is 360 wide, so 720 here.
         let edge = |x: usize| is(s, x, s.height / 2, DARK.surface[1]);
-        edge(s.width / 2 - 340) && edge(s.width / 2 + 340)
+        // The firmware's picture, before, is smaller than that.
+        (s.width, s.height) == (1800, 1200) && edge(s.width / 2 - 340) && edge(s.width / 2 + 340)
     })?;
     let (w, h) = (first.width, first.height);
-    ensure!((w, h) == (1800, 1200), "the display is {w}x{h}");
     ensure!(logo(&first, vm.logo, true), "the greeter has no logo");
     picture(vm, "greeter")?;
     vm.type_line(PASSWORD)?;
