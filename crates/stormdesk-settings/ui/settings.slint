@@ -35,6 +35,20 @@ export struct EaseRow {
     on: bool,
 }
 
+// A network interface and its zone on the Firewall page (SET-016), or a zone alone.
+export struct FirewallNet {
+    name: string,
+    zone: string,
+    label: string,
+}
+
+// What the firewall lets in.
+export struct FirewallService {
+    name: string,
+    label: string,
+    on: bool,
+}
+
 // Who can log in, on the Users page (SET-010).
 export struct UserRow {
     name: string,
@@ -65,6 +79,7 @@ component PagePicture inherits Rectangle {
             : root.page == "Mouse & Touchpad"
                 ? "M 12 3 A 6 6 0 0 1 18 9 L 18 15 A 6 6 0 0 1 6 15 L 6 9 A 6 6 0 0 1 12 3 Z M 12 7 L 12 11"
             : root.page == "Date & Time" ? "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 7 L 12 12 L 16 14"
+            : root.page == "Firewall" ? "M 12 3 L 20 6 L 20 12 C 20 17 16 20 12 21 C 8 20 4 17 4 12 L 4 6 Z M 8 12 L 11 15 L 16 9"
             : root.page == "Users" ? "M 12 4 A 4 4 0 0 1 12 12 A 4 4 0 0 1 12 4 Z M 4 20 A 8 6 0 0 1 20 20 Z"
             : "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 11 L 12 17 M 12 7 L 12 8";
     }
@@ -223,6 +238,32 @@ export component SettingsWindow inherits Window {
     callback time-written(string);
     out property <bool> on-time: root.pages[root.current-page] == "Date & Time";
 
+    // The Firewall page (SET-016). A change is asked for, then answered with the password.
+    in property <bool> firewall-there;
+    in property <bool> firewall-on;
+    in property <bool> firewall-panic;
+    in-out property <bool> firewall-busy;
+    in property <string> firewall-state;
+    in property <string> firewall-status;
+    in property <[FirewallNet]> firewall-nets;
+    in property <[FirewallNet]> firewall-zones;
+    // The zone whose rules are shown.
+    in-out property <string> firewall-zone;
+    in property <string> firewall-zone-label;
+    in property <bool> firewall-open;
+    in property <[FirewallService]> firewall-services;
+    in property <[string]> firewall-ports;
+    in property <string> firewall-rules;
+    in property <string> firewall-question;
+    property <bool> firewall-advanced;
+    callback firewall-opened();
+    // What kind, what about, the zone, and on or off.
+    callback firewall-asked(string, string, string, bool);
+    // The password; empty is no.
+    callback firewall-answered(string);
+    property <bool> on-firewall: root.pages[root.current-page] == "Firewall";
+    changed on-firewall => { if !root.on-firewall { root.firewall-answered(""); } }
+
     // The Accessibility page (SET-013): a switch, by its row, on or off.
     in property <[EaseRow]> eases;
     callback eased(int, bool);
@@ -309,6 +350,170 @@ export component SettingsWindow inherits Window {
                     text: root.appearance-status;
                     color: Tokens.error;
                     wrap: word-wrap;
+                }
+                if root.on-firewall: VerticalLayout {
+                    spacing: Tokens.space-3;
+                    init => { root.firewall-opened(); }
+                    if root.firewall-status != "": Text {
+                        text: root.firewall-status;
+                        color: Tokens.error;
+                        wrap: word-wrap;
+                    }
+                    if root.firewall-there: HorizontalLayout {
+                        height: Tokens.panel-height;
+                        spacing: Tokens.space-4;
+                        Text {
+                            text: root.firewall-state;
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                label: "Firewall";
+                                on: root.firewall-on;
+                                enabled: !root.firewall-busy && root.firewall-question == "";
+                                toggled(on) => { root.firewall-asked("power", "", "", on); }
+                            }
+                        }
+                    }
+                    if root.firewall-there && root.firewall-panic: HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Let traffic through again";
+                            primary: true;
+                            enabled: !root.firewall-busy;
+                            clicked => { root.firewall-asked("panic", "", "", false); }
+                        }
+                    }
+                    if root.firewall-there && root.firewall-on: VerticalLayout {
+                        spacing: Tokens.space-3;
+                        for net in root.firewall-nets: VerticalLayout {
+                            spacing: Tokens.space-2;
+                            HorizontalLayout {
+                                spacing: Tokens.space-4;
+                                Text {
+                                    text: "Network on " + net.name + ": " + net.label;
+                                    color: Tokens.text-primary;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    text: "Its rules";
+                                    enabled: !root.firewall-busy && net.zone != root.firewall-zone;
+                                    clicked => {
+                                        root.firewall-zone = net.zone;
+                                        root.firewall-opened();
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Tokens.space-2;
+                                for zone in root.firewall-zones: Button {
+                                    text: zone.label;
+                                    primary: zone.zone == net.zone;
+                                    enabled: !root.firewall-busy;
+                                    clicked => {
+                                        if zone.zone != net.zone {
+                                            root.firewall-asked("net", net.name, zone.zone, true);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.firewall-open ? root.firewall-zone-label + " networks can reach everything on this computer."
+                                : "What " + root.firewall-zone-label + " networks can reach";
+                            color: Tokens.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        for service in root.firewall-services: HorizontalLayout {
+                            // In a zone that lets all in they change nothing.
+                            visible: !root.firewall-open;
+                            height: root.firewall-open ? 0px : Tokens.panel-height - Tokens.space-2;
+                            spacing: Tokens.space-4;
+                            Text {
+                                text: service.label;
+                                color: Tokens.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Switch {
+                                    label: service.label;
+                                    on: service.on;
+                                    enabled: !root.firewall-busy && root.firewall-question == "";
+                                    toggled(on) => {
+                                        root.firewall-asked("service", service.name, root.firewall-zone, on);
+                                    }
+                                }
+                            }
+                        }
+                        for port in root.firewall-ports: HorizontalLayout {
+                            spacing: Tokens.space-4;
+                            Text {
+                                text: "Port " + port;
+                                color: Tokens.text-primary;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: "Remove";
+                                enabled: !root.firewall-busy;
+                                clicked => { root.firewall-asked("port", port, root.firewall-zone, false); }
+                            }
+                        }
+                        if !root.firewall-open: HorizontalLayout {
+                            spacing: Tokens.space-2;
+                            number := Field {
+                                hint: "Add a port, as 8080";
+                                horizontal-stretch: 1;
+                            }
+                            for kind in ["TCP", "UDP"]: Button {
+                                text: "Add " + kind;
+                                enabled: !root.firewall-busy && number.text != "";
+                                clicked => {
+                                    root.firewall-asked("port", number.text + (kind == "TCP" ? "/tcp" : "/udp"), root.firewall-zone, true);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: root.firewall-advanced ? "Hide advanced" : "Advanced";
+                                clicked => { root.firewall-advanced = !root.firewall-advanced; }
+                            }
+                        }
+                        if root.firewall-advanced: VerticalLayout {
+                            spacing: Tokens.space-3;
+                            Text {
+                                text: root.firewall-rules;
+                                color: Tokens.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Tokens.space-2;
+                                Button {
+                                    text: "Block all traffic";
+                                    enabled: !root.firewall-busy && !root.firewall-panic;
+                                    clicked => { root.firewall-asked("panic", "", "", true); }
+                                }
+                                Button {
+                                    text: "Reset to defaults";
+                                    enabled: !root.firewall-busy;
+                                    clicked => { root.firewall-asked("reset", "", "", true); }
+                                }
+                            }
+                        }
+                    }
                 }
                 if root.on-time: VerticalLayout {
                     spacing: Tokens.space-3;
@@ -739,6 +944,54 @@ export component SettingsWindow inherits Window {
                                             root.asking-for = "";
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // SET-016: what the change exposes, and who asks for it.
+            if root.on-firewall && root.firewall-question != "": Rectangle {
+                background: Tokens.surface-0.with-alpha(0.7);
+                TouchArea { }
+                Rectangle {
+                    width: min(parent.width - 2 * Tokens.space-4, 420px * Tokens.room);
+                    height: asking.preferred-height;
+                    background: Tokens.surface-2;
+                    border-radius: Tokens.radius-2;
+                    FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                root.firewall-answered("");
+                                return accept;
+                            }
+                            reject
+                        }
+                        asking := VerticalLayout {
+                            padding: Tokens.space-5;
+                            spacing: Tokens.space-4;
+                            Text {
+                                text: root.firewall-question;
+                                color: Tokens.text-primary;
+                                font-size: Tokens.font-1;
+                                wrap: word-wrap;
+                            }
+                            secret := Field {
+                                hint: "Your password";
+                                secret: true;
+                                init => { self.take-focus(); }
+                                accepted => { if self.text != "" { root.firewall-answered(self.text); } }
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: Tokens.space-4;
+                                Button { text: "Cancel"; clicked => { root.firewall-answered(""); } }
+                                Button {
+                                    text: "Change";
+                                    primary: true;
+                                    enabled: secret.text != "";
+                                    clicked => { root.firewall-answered(secret.text); }
                                 }
                             }
                         }

@@ -63,14 +63,19 @@ fn show(w: &SettingsWindow, system: &System) {
 
 /// Run the change, with `password`. The error is what the page says.
 fn change(command: &[OsString], who: &str, password: &str) -> Result<(), String> {
-    let (program, args) = command.split_first().ok_or("nothing makes the change")?;
+    as_administrator(command, &["--automatic", who], password)
+}
+
+/// Run `command`, which asks for `password`, with `args` after it. The error is what a page says.
+pub fn as_administrator(command: &[OsString], args: &[&str], password: &str) -> Result<(), String> {
+    let (program, first) = command.split_first().ok_or("nothing makes the change")?;
     let failed = |e: io::Error| match e.kind() {
         io::ErrorKind::NotFound => "this system has no sudo.".to_owned(),
         _ => e.to_string(),
     };
     let mut child = Command::new(program)
+        .args(first)
         .args(args)
-        .args(["--automatic", who])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -84,12 +89,15 @@ fn change(command: &[OsString], who: &str, password: &str) -> Result<(), String>
     if out.status.success() {
         return Ok(());
     }
-    // What stormdesk-login itself says, which may follow sudo's prompt on its line; what sudo says is not
-    // for a person at a page.
+    // What the command itself says, which may follow sudo's prompt on its line; what sudo says is not for a
+    // person at a page.
     let text = String::from_utf8_lossy(&out.stderr);
     Err(text
         .lines()
-        .find_map(|l| Some(l.split_once("Error: ")?.1))
+        .find_map(|l| {
+            let own = l.split_once("Error: ").map(|(_, why)| why);
+            own.or_else(|| l.find("Failed to ").map(|at| &l[at..]))
+        })
         .map_or_else(
             || "the password is wrong, or you may not administer this computer.".into(),
             str::to_owned,
