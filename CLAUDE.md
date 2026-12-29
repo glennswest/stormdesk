@@ -166,6 +166,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   rotation, high contrast; the settings as a command are on `main`, without the monitors') and #130's (Super+P; the choice on the Displays page and
   remembering it are published since 2026-12-29, bb558f3; the sign of the way chosen is on `main`,
   dragging by a tap is #91's and on `main`). The private protocol is version 9.
+- Proven on StormKernel in QEMU by the stormcos-lite session (2026-12-29): the upgrade from the Go's version to bb558f3 keeps the
+  automatic login (#132). The Go itself has not upgraded yet; nothing newer is published until it has.
 - Built and tested (2026-12-29, after bb558f3), to be published once the Go has upgraded: the Displays page in large
   text (#130) and the boot screen that waits for a slow greeter (#135). On `main`, not built yet: dragging by a tap (#91), Super+P's
   sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer, Ctrl shows the
