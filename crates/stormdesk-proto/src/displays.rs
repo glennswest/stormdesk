@@ -20,6 +20,7 @@
 //! width = 3840
 //! height = 2160
 //! refresh = 60000
+//! rotation = "left"
 //! ```
 //!
 //! A monitor is named by its identity ([`identity`]) or, where that is not known in advance (an
@@ -132,6 +133,45 @@ fn is_built_in(connector: &str) -> bool {
     ["eDP-", "LVDS-", "DSI-"]
         .iter()
         .any(|kind| connector.starts_with(kind))
+}
+
+/// How the picture is turned on a monitor that does not stand upright (COMP-029).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Rotation {
+    #[default]
+    Normal,
+    /// A quarter against the clock: its top is at the monitor's left edge.
+    Left,
+    UpsideDown,
+    /// A quarter with the clock: its top is at the monitor's right edge.
+    Right,
+}
+
+impl Rotation {
+    pub const ALL: [Self; 4] = [Self::Normal, Self::Left, Self::UpsideDown, Self::Right];
+
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+
+    /// The size of the picture on a monitor of `size`, and the other way round.
+    pub fn turned<T>(self, size: (T, T)) -> (T, T) {
+        match self {
+            Self::Normal | Self::UpsideDown => size,
+            Self::Left | Self::Right => (size.1, size.0),
+        }
+    }
+
+    /// The place in the picture, from 0 to 1 to the right and down, that is `at` on the monitor.
+    pub fn upright(self, (x, y): (f64, f64)) -> (f64, f64) {
+        match self {
+            Self::Normal => (x, y),
+            Self::Left => (1.0 - y, x),
+            Self::UpsideDown => (1.0 - x, 1.0 - y),
+            Self::Right => (y, 1.0 - x),
+        }
+    }
 }
 
 /// How one set of monitors is used.
@@ -309,6 +349,8 @@ pub struct Placement {
     /// The mode's refresh rate, in millihertz.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh: Option<i32>,
+    #[serde(default, skip_serializing_if = "Rotation::is_normal")]
+    pub rotation: Rotation,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub primary: bool,
 }
@@ -327,6 +369,22 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// COMP-029: the picture's top left is where the rotation says, and its corners are the monitor's.
+    #[test]
+    fn a_rotation_turns_the_picture() {
+        assert_eq!(Rotation::Left.upright((0.0, 1.0)), (0.0, 0.0));
+        assert_eq!(Rotation::Right.upright((1.0, 0.0)), (0.0, 0.0));
+        assert_eq!(Rotation::UpsideDown.upright((1.0, 1.0)), (0.0, 0.0));
+        assert_eq!(Rotation::Left.turned((3, 2)), (2, 3));
+        let file = ArrangementFile::parse(
+            "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\nrotation = \"upside-down\"\n",
+        )
+        .unwrap();
+        let p = &file.arrangement[0].monitor[0];
+        assert_eq!(p.rotation, Rotation::UpsideDown);
+        assert_eq!(ArrangementFile::parse(&file.to_toml().unwrap()), Ok(file));
+    }
 
     fn placement(identity: &str, x: i32, primary: bool) -> Placement {
         Placement {

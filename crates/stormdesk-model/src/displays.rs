@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use stormdesk_proto::displays::{Arrangement, MonitorName, Placement};
+use stormdesk_proto::displays::{Arrangement, MonitorName, Placement, Rotation};
 
 /// The scales the page offers.
 pub const SCALES: &[f64] = &[1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
@@ -48,6 +48,7 @@ pub struct Display {
     /// The top left in the desktop.
     pub position: (i32, i32),
     pub scale: f64,
+    pub rotation: Rotation,
     pub primary: bool,
 }
 
@@ -75,12 +76,13 @@ impl Rect {
 }
 
 impl Display {
-    /// Its size in the desktop: the mode at the scale, rounded up as the compositor rounds.
+    /// Its size in the desktop: the mode, turned, at the scale, rounded up as the compositor rounds.
     pub fn size(&self) -> (i32, i32) {
         let s = if self.scale > 0.0 { self.scale } else { 1.0 };
+        let (width, height) = self.rotation.turned((self.mode.width, self.mode.height));
         (
-            (f64::from(self.mode.width) / s).ceil() as i32,
-            (f64::from(self.mode.height) / s).ceil() as i32,
+            (f64::from(width) / s).ceil() as i32,
+            (f64::from(height) / s).ceil() as i32,
         )
     }
 
@@ -105,6 +107,7 @@ impl Display {
             width: Some(self.mode.width),
             height: Some(self.mode.height),
             refresh: Some(self.mode.refresh),
+            rotation: self.rotation,
             primary: self.primary,
         }
     }
@@ -267,6 +270,16 @@ impl Layout {
         }
     }
 
+    /// Turn the picture of monitor `i` (COMP-029); the others move out of its way.
+    pub fn set_rotation(&mut self, i: usize, rotation: Rotation) -> bool {
+        let Some(d) = self.displays.get_mut(i) else {
+            return false;
+        };
+        d.rotation = rotation;
+        self.settle(i);
+        true
+    }
+
     /// Make monitor `i` the primary, the one that holds the panel and new windows first.
     pub fn set_primary(&mut self, i: usize) -> bool {
         if i >= self.displays.len() {
@@ -364,6 +377,7 @@ mod tests {
             mode,
             position: at,
             scale,
+            rotation: Rotation::Normal,
             primary: false,
         }
     }
@@ -426,6 +440,17 @@ mod tests {
         assert!(l.connected(), "{:?}", l.displays);
         let one = Layout::new(vec![display("A", (1920, 1080), (0, 0), 1.0)], &[]);
         assert!(!one.clone().drop_at(0, (100, 100)));
+    }
+
+    /// COMP-029: a turned monitor is as wide as it was high, and its neighbour stays beside it.
+    #[test]
+    fn a_turned_monitor_takes_its_turned_size() {
+        let mut l = two();
+        assert!(l.set_rotation(0, Rotation::Left));
+        assert_eq!(l.displays[0].size(), (1080, 1920));
+        assert_eq!(l.displays[0].placement().rotation, Rotation::Left);
+        assert!(l.displays[0].rect().shares_edge(&l.displays[1].rect()));
+        assert!(!l.set_rotation(2, Rotation::Left));
     }
 
     #[test]

@@ -16,7 +16,8 @@
 #![forbid(unsafe_code)]
 
 pub use stormdesk_proto::displays::{
-    Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement, Screens, ScreensFor,
+    Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement, Rotation, Screens,
+    ScreensFor,
     screens_for,
 };
 
@@ -119,6 +120,7 @@ pub struct OutputLayout {
     pub connector: String,
     pub mode: MonitorMode,
     pub scale: f64,
+    pub rotation: Rotation,
     /// Logical pixels: the output's top left in the desktop.
     pub position: (i32, i32),
     pub primary: bool,
@@ -127,7 +129,7 @@ pub struct OutputLayout {
 impl OutputLayout {
     /// The output's area in the desktop, in logical pixels.
     pub fn rect(&self) -> Rect {
-        let (w, h) = logical_size(self.mode.size(), self.scale);
+        let (w, h) = logical_size(self.rotation.turned(self.mode.size()), self.scale);
         Rect::new(self.position.0, self.position.1, w, h)
     }
 }
@@ -214,6 +216,7 @@ pub fn resolve(
                 connector: m.connector.clone(),
                 mode: o.mode.or(saved).unwrap_or_else(|| m.preferred_mode()),
                 scale: o.scale.or(p.scale).unwrap_or(m.scale),
+                rotation: p.rotation,
                 position: (p.x, p.y),
                 primary: p.primary,
             }
@@ -264,6 +267,7 @@ fn side_by_side(monitors: &[Monitor], override_of: &dyn Fn(&str) -> Override) ->
                 connector: m.connector.clone(),
                 mode,
                 scale,
+                rotation: Rotation::Normal,
                 position: (x, 0),
                 primary: i == 0,
             };

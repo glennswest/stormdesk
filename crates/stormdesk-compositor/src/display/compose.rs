@@ -18,6 +18,7 @@ use smithay::utils::{Logical, Physical, Point, Rectangle, Transform};
 use smithay::wayland::compositor::{SurfaceData, TraversalAction, with_surface_tree_downward};
 use stormdesk_theme::{MOTION_MS, Shadow, Variant};
 
+use crate::arrangement::Rotation;
 use crate::backend::shm;
 use crate::decoration::TITLE_BAR;
 use crate::policy::Rect;
@@ -367,6 +368,57 @@ impl Canvas {
             memory.chunks_mut(bands).enumerate().for_each(copy);
         } else {
             memory.par_chunks_mut(bands).enumerate().for_each(copy);
+        }
+    }
+
+    /// [`Self::copy`] to the memory of a monitor on which the picture is turned (COMP-029).
+    pub(crate) fn copy_turned(
+        &self,
+        areas: &[Area],
+        memory: &mut [u8],
+        pitch: usize,
+        rotation: Rotation,
+    ) {
+        let (w, h) = self.size;
+        for a in areas.iter().filter_map(|a| a.intersection(self.whole())) {
+            if a.is_empty() {
+                continue;
+            }
+            let mut part = vec![Texel::default(); pixels_in(&[a]) as usize];
+            let across = a.size.w as usize;
+            part.par_chunks_mut(across)
+                .zip(a.loc.y..a.loc.y + a.size.h)
+                .with_min_len(BAND)
+                .for_each(|(row, y)| self.show_row(a.loc.x, y, row));
+            // Where it is on the monitor.
+            let (left, top) = match rotation {
+                Rotation::Normal => (a.loc.x, a.loc.y),
+                Rotation::Left => (a.loc.y, w - a.loc.x - a.size.w),
+                Rotation::UpsideDown => (w - a.loc.x - a.size.w, h - a.loc.y - a.size.h),
+                Rotation::Right => (h - a.loc.y - a.size.h, a.loc.x),
+            };
+            let (wide, high) = rotation.turned((a.size.w as usize, a.size.h as usize));
+            let left = left as usize * 4;
+            memory
+                .par_chunks_mut(pitch.max(1))
+                .skip(top as usize)
+                .take(high)
+                .enumerate()
+                .with_min_len(BAND)
+                .for_each(|(y, row)| {
+                    let Some(row) = row.get_mut(left..left + wide * 4) else {
+                        return;
+                    };
+                    for (x, to) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        let (px, py) = match rotation {
+                            Rotation::Normal => (x, y),
+                            Rotation::Left => (high - 1 - y, x),
+                            Rotation::UpsideDown => (wide - 1 - x, high - 1 - y),
+                            Rotation::Right => (y, wide - 1 - x),
+                        };
+                        *to = part[py * across + px];
+                    }
+                });
         }
     }
 
@@ -1272,6 +1324,40 @@ mod tests {
         assert_eq!(u32::from_le_bytes(to), RED);
         assert_eq!(mix(RED, BLUE, 0), RED);
         assert_eq!(mix(RED, BLUE, 128), 0xff7f_007f);
+    }
+
+    /// COMP-029: the picture is turned as a whole and in parts, and nothing else is written.
+    #[test]
+    fn comp_029_a_the_picture_is_turned() {
+        // 3 wide and 2 high, each pixel another.
+        let pixels: Vec<u32> = (0..6).map(|i| 0xff00_0000 | (i + 1)).collect();
+        let mut canvas = Canvas::new((3, 2));
+        for (to, p) in canvas.texels.iter_mut().zip(&pixels) {
+            *to = p.to_le_bytes();
+        }
+        let copied = |areas: &[Area], rotation: Rotation| -> Vec<u32> {
+            let (w, h) = rotation.turned((3usize, 2usize));
+            // A pixel more in each row than is shown.
+            let pitch = (w + 1) * 4;
+            let mut memory = vec![0; pitch * h];
+            canvas.copy_turned(areas, &mut memory, pitch, rotation);
+            memory
+                .chunks(pitch)
+                .flat_map(|row| {
+                    assert_eq!(row[w * 4..], [0; 4], "beside the picture");
+                    row[..w * 4].as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p) & 0xff)
+                })
+                .collect()
+        };
+        let whole = [area(0, 0, 3, 2)];
+        assert_eq!(copied(&whole, Rotation::Normal), [1, 2, 3, 4, 5, 6]);
+        assert_eq!(copied(&whole, Rotation::Left), [3, 6, 2, 5, 1, 4]);
+        assert_eq!(copied(&whole, Rotation::UpsideDown), [6, 5, 4, 3, 2, 1]);
+        assert_eq!(copied(&whole, Rotation::Right), [4, 1, 5, 2, 6, 3]);
+        let part = [area(1, 1, 2, 1)];
+        assert_eq!(copied(&part, Rotation::Left), [0, 6, 0, 5, 0, 0]);
+        assert_eq!(copied(&part, Rotation::Right), [0, 0, 5, 0, 6, 0]);
+        assert_eq!(copied(&part, Rotation::UpsideDown), [6, 5, 0, 0, 0, 0]);
     }
 
     #[test]

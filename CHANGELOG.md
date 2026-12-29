@@ -11,6 +11,7 @@
 - **fix:** the pages of Settings scroll where large text leaves no room for all rows (#129, SET-011).
 - **feat:** high contrast, light and dark, for every window of the desktop and for other programs that ask the portal
   (#129, THEME-007), and an Accessibility page with one-touch switches (SET-013).
+- **feat:** the picture can be turned left, right or upside down, on the Displays page (#129, COMP-029).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 
 ### 2026-12-29 (from the boot screen to the login)

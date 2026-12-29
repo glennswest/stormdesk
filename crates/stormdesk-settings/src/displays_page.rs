@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use stormdesk_model::displays::{Countdown, Layout, Rect, SCALES};
-use stormdesk_proto::displays::{ArrangementFile, MonitorName, Screens, ScreensFor, screens_for};
+use stormdesk_proto::displays::{
+    ArrangementFile, MonitorName, Rotation, Screens, ScreensFor, screens_for,
+};
 use tracing::{info, warn};
 
 use crate::outputs::{FromLink, Link};
@@ -102,6 +104,16 @@ fn names(connected: &[(String, String)]) -> Vec<MonitorName<'_>> {
             connector,
         })
         .collect()
+}
+
+/// How the page names a rotation of the picture (COMP-029).
+fn turn_label(rotation: Rotation) -> &'static str {
+    match rotation {
+        Rotation::Normal => "Normal",
+        Rotation::Left => "Turned left",
+        Rotation::UpsideDown => "Upside down",
+        Rotation::Right => "Turned right",
+    }
 }
 
 /// What the page calls each way to use the monitors.
@@ -358,6 +370,10 @@ impl Page {
             w.set_scale_index(index(
                 SCALES.iter().position(|s| (s - d.scale).abs() < 1e-6),
             ));
+            let turns: Vec<SharedString> =
+                Rotation::ALL.iter().map(|r| turn_label(*r).into()).collect();
+            w.set_rotations(ModelRc::from(Rc::new(VecModel::from(turns))));
+            w.set_rotation_index(index(Rotation::ALL.iter().position(|r| *r == d.rotation)));
             w.set_selected_name(describe(d).into());
             w.set_selected_primary(d.primary);
         }
@@ -465,6 +481,12 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         }
     });
     w.on_scale_chosen(move |i| scale(i, (0.0, 0.0)));
+    let rotation = on(|p, i, _| {
+        if let Some(r) = usize::try_from(i).ok().and_then(|i| Rotation::ALL.get(i)) {
+            p.layout.set_rotation(p.selected, *r);
+        }
+    });
+    w.on_rotation_chosen(move |i| rotation(i, (0.0, 0.0)));
     let screens = on(|p, i, _| {
         if let Ok(i) = usize::try_from(i) {
             p.choose_screens(i);

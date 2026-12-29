@@ -157,6 +157,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> mode-index;
     in property <[string]> scales;
     in-out property <int> scale-index;
+    // How the picture is turned (COMP-029).
+    in property <[string]> rotations;
+    in-out property <int> rotation-index;
     // How the connected monitors are used (COMP-027): one choice where there is only one.
     in property <[string]> screens;
     in-out property <int> screens-index;
@@ -181,6 +184,7 @@ export component SettingsWindow inherits Window {
     callback monitor-dropped(int, length, length);
     callback mode-chosen(int);
     callback scale-chosen(int);
+    callback rotation-chosen(int);
     callback screens-chosen(int);
     callback make-primary();
     callback apply-displays();
@@ -512,6 +516,12 @@ export component SettingsWindow inherits Window {
                         model: root.scales;
                         current-index <=> root.scale-index;
                         selected => { root.scale-chosen(self.current-index); }
+                    }
+                    Text { text: "Picture"; color: Tokens.text-primary; vertical-alignment: center; }
+                    ComboBox {
+                        model: root.rotations;
+                        current-index <=> root.rotation-index;
+                        selected => { root.rotation-chosen(self.current-index); }
                     }
                 }
                 HorizontalLayout {

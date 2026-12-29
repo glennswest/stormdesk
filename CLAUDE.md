@@ -174,7 +174,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer, Ctrl shows the
   pointer (COMP-028, private protocol 10: a new session after the upgrade), Settings' rows scroll (#129). Open: #137, a password typed early was lost once in a slow build.
 - On `main`, not built yet (2026-12-29): high contrast (THEME-007, also in the exports and the portal), the Accessibility page (SET-013),
-  `stormdesk-settings get` and `set` run in `drm-test` (SET-012-b). Left of #129: fonts, rotation, other toolkits' text size, the
+  `stormdesk-settings get` and `set` run in `drm-test` (SET-012-b). The picture turned (COMP-029) likewise. Left of #129: fonts, other toolkits' text size, the
   monitors as a command, the Go.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.

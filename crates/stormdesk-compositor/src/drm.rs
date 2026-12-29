@@ -32,7 +32,7 @@ use smithay::utils::DeviceFd;
 use stormdesk_proto::login::KEEP_ENV;
 use tracing::{debug, info, warn};
 
-use crate::arrangement::{Monitor, MonitorMode, natural_scale};
+use crate::arrangement::{Monitor, MonitorMode, Rotation, natural_scale};
 use crate::devices::{self, Device, DeviceEvent, Kind, Properties, Retry};
 use crate::display::{CardError, Screen, failed};
 use crate::edid::{self, Identity};
@@ -1105,20 +1105,20 @@ fn assign<T: Copy + PartialEq>(free: &[Vec<T>]) -> Vec<Option<T>> {
     given
 }
 
-/// The part of the desktop a touch screen, tablet or virtual pointer covers: the output it is
+/// The part of the desktop, and how it is turned on its monitor, that a touch screen, tablet or virtual pointer covers: the output it is
 /// `named` for (udev's `WL_OUTPUT`), else the whole desktop (`whole`) or the primary output.
-fn device_area(outputs: &[OutputInfo], named: Option<&str>, whole: bool) -> Option<Rect> {
+fn device_area(outputs: &[OutputInfo], named: Option<&str>, whole: bool) -> Option<(Rect, Rotation)> {
     if let Some(o) = outputs.iter().find(|o| Some(o.name.as_str()) == named) {
-        return Some(o.geometry);
+        return Some((o.geometry, o.rotation));
     }
     if !whole {
         return outputs
             .iter()
             .find(|o| o.primary)
             .or_else(|| outputs.first())
-            .map(|o| o.geometry);
+            .map(|o| (o.geometry, o.rotation));
     }
-    outputs.iter().map(|o| o.geometry).reduce(|a, b| {
+    let all = outputs.iter().map(|o| o.geometry).reduce(|a, b| {
         let (x, y) = (a.x.min(b.x), a.y.min(b.y));
         Rect::new(
             x,
@@ -1126,11 +1126,13 @@ fn device_area(outputs: &[OutputInfo], named: Option<&str>, whole: bool) -> Opti
             (a.x + a.w).max(b.x + b.w) - x,
             (a.y + a.h).max(b.y + b.h) - y,
         )
-    })
+    })?;
+    Some((all, Rotation::Normal))
 }
 
 /// Where the place `at` (from 0 to 1 across and down) of a device covering `area` is.
-fn place(at: (f64, f64), area: Rect) -> (f64, f64) {
+fn place(at: (f64, f64), (area, rotation): (Rect, Rotation)) -> (f64, f64) {
+    let at = rotation.upright(at);
     (
         f64::from(area.x) + at.0 * f64::from(area.w),
         f64::from(area.y) + at.1 * f64::from(area.h),
@@ -1149,6 +1151,7 @@ mod tests {
             mode: (geometry.w, geometry.h),
             refresh: 60_000,
             scale: 1.0,
+            rotation: Rotation::Normal,
             primary,
             usable: geometry,
         }
@@ -1172,15 +1175,26 @@ mod tests {
         let left = Rect::new(0, 100, 800, 600);
         let right = Rect::new(800, 0, 1000, 500);
         let outputs = [output("A", left, false), output("B", right, true)];
-        assert_eq!(device_area(&outputs, Some("A"), false), Some(left));
-        assert_eq!(device_area(&outputs, None, false), Some(right), "primary");
+        let upright = |r| Some((r, Rotation::Normal));
+        assert_eq!(device_area(&outputs, Some("A"), false), upright(left));
+        assert_eq!(
+            device_area(&outputs, None, false),
+            upright(right),
+            "primary"
+        );
         assert_eq!(
             device_area(&outputs, Some("gone"), true),
-            Some(Rect::new(0, 0, 1800, 700))
+            upright(Rect::new(0, 0, 1800, 700))
         );
         assert_eq!(device_area(&[], None, true), None);
         assert_eq!(device_area(&[], None, false), None);
-        assert_eq!(place((0.5, 0.25), right), (1300.0, 125.0));
+        assert_eq!(
+            place((0.5, 0.25), (right, Rotation::Normal)),
+            (1300.0, 125.0)
+        );
+        // COMP-029: a finger at the bottom left of a monitor whose picture is turned left is at its top left.
+        let corner = place((0.0, 1.0), (right, Rotation::Left));
+        assert_eq!(corner, (f64::from(right.x), f64::from(right.y)));
     }
 
     #[test]

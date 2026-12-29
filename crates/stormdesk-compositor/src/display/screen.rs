@@ -16,9 +16,9 @@ use smithay::utils::{Rectangle, Transform};
 
 use super::compose::{Area, Canvas, gather};
 use super::{CardError, failed};
-use crate::arrangement::fit;
+use crate::arrangement::{Rotation, fit};
 use crate::render::Artwork;
-use crate::state::State;
+use crate::state::{State, rotation_of};
 
 /// A buffer a monitor can show.
 struct Shown {
@@ -51,8 +51,14 @@ impl Shown {
         })
     }
 
-    /// Bring it up to date with `canvas`, which is in the middle of the monitor's `full` size.
-    fn copy(&mut self, fd: &DrmDeviceFd, canvas: &Canvas, full: (i32, i32)) -> std::io::Result<()> {
+    /// Bring it up to date with `canvas`, which is in the middle of the monitor's `full` size, turned.
+    fn copy(
+        &mut self,
+        fd: &DrmDeviceFd,
+        canvas: &Canvas,
+        full: (i32, i32),
+        rotation: Rotation,
+    ) -> std::io::Result<()> {
         // The buffer outlives this use of its handle.
         let mut handle = *self.buffer.handle();
         let pitch = handle.pitch() as usize;
@@ -61,11 +67,15 @@ impl Shown {
             memory.fill(0);
             self.clean = true;
         }
-        let (w, h) = canvas.size();
+        let (w, h) = rotation.turned(canvas.size());
         let beside = |full: i32, part: i32| usize::try_from((full - part) / 2).unwrap_or(0);
         let first = beside(full.1, h) * pitch + beside(full.0, w) * 4;
         if let Some(memory) = memory.get_mut(first..) {
-            canvas.copy(&self.stale, memory, pitch);
+            if rotation.is_normal() {
+                canvas.copy(&self.stale, memory, pitch);
+            } else {
+                canvas.copy_turned(&self.stale, memory, pitch, rotation);
+            }
         }
         self.stale.clear();
         Ok(())
@@ -79,6 +89,8 @@ pub(crate) struct Screen {
     canvas: Canvas,
     /// The mode's size: the canvas is smaller where it shows another monitor's desktop.
     full: (i32, i32),
+    /// How the canvas is turned on it.
+    rotation: Rotation,
     /// Turned off, until the next frame.
     dark: bool,
     buffers: [Shown; 2],
@@ -106,6 +118,7 @@ impl Screen {
             surface,
             canvas: Canvas::new(size(mode)),
             full: size(mode),
+            rotation: Rotation::Normal,
             dark: false,
             buffers,
             old: Vec::new(),
@@ -159,8 +172,12 @@ impl Screen {
         self.owed = true;
     }
 
-    /// Draw on a canvas of this size.
-    fn lay(&mut self, size: (i32, i32)) {
+    /// Draw on a canvas of this size, turned.
+    fn lay(&mut self, size: (i32, i32), rotation: Rotation) {
+        if self.rotation != rotation {
+            self.rotation = rotation;
+            self.begin_again();
+        }
         if self.canvas.size() != size {
             self.canvas = Canvas::new(size);
             self.begin_again();
@@ -188,7 +205,7 @@ impl Screen {
         logical: (i32, i32),
     ) -> Result<bool, CardError> {
         let (scale, size) = fit(logical, self.full);
-        self.lay(size);
+        self.lay(size, Rotation::Normal);
         let changed = self.canvas.draw_for(art, state, (name, on), scale);
         self.queue(&changed)
     }
@@ -200,7 +217,10 @@ impl Screen {
         state: &State,
         name: &str,
     ) -> Result<bool, CardError> {
-        self.lay(self.full);
+        let rotation = state
+            .output_named(name)
+            .map_or(Rotation::Normal, |o| rotation_of(&o));
+        self.lay(rotation.turned(self.full), rotation);
         let changed = self.canvas.draw(art, state, name);
         self.queue(&changed)
     }
@@ -216,7 +236,7 @@ impl Screen {
             gather(&mut b.stale, changed);
         }
         let back = &mut self.buffers[self.back];
-        back.copy(self.surface.device_fd(), &self.canvas, self.full)
+        back.copy(self.surface.device_fd(), &self.canvas, self.full, self.rotation)
             .map_err(failed("filling a buffer"))?;
         let (w, h) = self.full;
         let plane = PlaneState {

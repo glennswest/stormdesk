@@ -15,11 +15,13 @@ use smithay_client_toolkit::reexports::protocols_wlr::output_management::v1::cli
     zwlr_output_mode_v1::{self, ZwlrOutputModeV1},
 };
 use stormdesk_model::displays::{Display, Layout, Mode};
+use stormdesk_proto::displays::Rotation;
 use tracing::{debug, warn};
 use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::wl_output::Transform;
 use wayland_client::protocol::wl_registry::WlRegistry;
-use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_child};
+use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, WEnum, event_created_child};
 
 /// What the link tells the page.
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +111,16 @@ pub fn spawn(conn: Connection) -> Result<Link, LinkError> {
     Ok(Link { apply, events })
 }
 
+/// A rotation as the protocol names it: a quarter against the clock is 90 there.
+fn transform(rotation: Rotation) -> Transform {
+    match rotation {
+        Rotation::Normal => Transform::Normal,
+        Rotation::Left => Transform::_90,
+        Rotation::UpsideDown => Transform::_180,
+        Rotation::Right => Transform::_270,
+    }
+}
+
 struct Head {
     head: ZwlrOutputHeadV1,
     name: String,
@@ -119,6 +131,7 @@ struct Head {
     current: Option<ObjectId>,
     position: (i32, i32),
     scale: f64,
+    rotation: Rotation,
     enabled: bool,
 }
 
@@ -172,6 +185,7 @@ impl State {
                     mode,
                     position: h.position,
                     scale: h.scale,
+                    rotation: h.rotation,
                     primary: false,
                 })
             })
@@ -220,6 +234,7 @@ impl State {
             }
             c.set_position(d.position.0, d.position.1);
             c.set_scale(d.scale);
+            c.set_transform(transform(d.rotation));
         }
         config.apply();
     }
@@ -257,6 +272,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for State {
                 current: None,
                 position: (0, 0),
                 scale: 1.0,
+                rotation: Rotation::Normal,
                 enabled: false,
             }),
             zwlr_output_manager_v1::Event::Done { serial } => {
@@ -310,6 +326,15 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
             Event::CurrentMode { mode } => h.current = Some(mode.id()),
             Event::Position { x, y } => h.position = (x, y),
             Event::Scale { scale } => h.scale = scale,
+            Event::Transform {
+                transform: WEnum::Value(t),
+            } => {
+                // One that is mirrored, which stormdesk's compositor does not do, counts as upright.
+                h.rotation = Rotation::ALL
+                    .into_iter()
+                    .find(|r| transform(*r) == t)
+                    .unwrap_or_default();
+            }
             Event::Make { make } => h.make = make,
             Event::Model { model } => h.model = model,
             Event::SerialNumber { serial_number } => h.serial = serial_number,

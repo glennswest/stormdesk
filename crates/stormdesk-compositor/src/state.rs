@@ -113,7 +113,7 @@ use stormdesk_theme::Variant;
 use tracing::{debug, info, warn};
 
 use crate::arrangement::{
-    self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Screens, ScreensFor, Source,
+    self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Rotation, Screens, ScreensFor, Source,
 };
 use crate::backend::shm::{ShmImage, copy_buffer};
 use crate::decoration::{self, Look, Painter, Part, Sign, SignPainter, TITLE_BAR};
@@ -223,6 +223,8 @@ pub struct OutputInfo {
     /// Its mode's refresh rate, in millihertz.
     pub refresh: i32,
     pub scale: f64,
+    /// How the picture is turned on it (COMP-029).
+    pub rotation: Rotation,
     pub primary: bool,
     /// Its area minus the exclusive zones of its layer surfaces (COMP-010).
     pub usable: Rect,
@@ -2799,6 +2801,7 @@ impl State {
             current: m.modes.first().copied().unwrap_or((0, 0).into()),
             position: (0, 0),
             scale: m.scale,
+            rotation: Rotation::Normal,
             primary: false,
         };
         self.connectors
@@ -2824,6 +2827,7 @@ impl State {
                     current,
                     position: (loc.x, loc.y),
                     scale: slot.output.current_scale().fractional_scale(),
+                    rotation: rotation_of(&slot.output),
                     primary: slot.primary,
                     ..off(m)
                 })
@@ -2852,6 +2856,7 @@ impl State {
                     mode: o.current_mode().map_or((0, 0), |m| (m.size.w, m.size.h)),
                     refresh: o.current_mode().map_or(0, |m| m.refresh),
                     scale: o.current_scale().fractional_scale(),
+                    rotation: rotation_of(o),
                     primary: slot.primary,
                     usable: self.usable_of(o),
                 }
@@ -2963,7 +2968,7 @@ impl State {
             slot.primary = l.primary;
             slot.output.change_current_state(
                 Some(mode(l.mode)),
-                Some(Transform::Normal),
+                Some(transform(l.rotation)),
                 Some(output_scale(l.scale)),
                 Some(l.position.into()),
             );
@@ -3125,6 +3130,26 @@ impl State {
 
 /// An output and a place on it, relative to its top left.
 type OnOutput = (Output, Point<i32, Logical>);
+
+/// A rotation as the protocols name it: a quarter against the clock is 90 there.
+fn transform(rotation: Rotation) -> Transform {
+    match rotation {
+        Rotation::Normal => Transform::Normal,
+        Rotation::Left => Transform::_90,
+        Rotation::UpsideDown => Transform::_180,
+        Rotation::Right => Transform::_270,
+    }
+}
+
+/// How the picture is turned on `output`, which only [`transform`] turned.
+pub(crate) fn rotation_of(output: &Output) -> Rotation {
+    match output.current_transform() {
+        Transform::_90 => Rotation::Left,
+        Transform::_180 => Rotation::UpsideDown,
+        Transform::_270 => Rotation::Right,
+        _ => Rotation::Normal,
+    }
+}
 
 /// A monitor's mode as an output's.
 fn mode(m: MonitorMode) -> Mode {

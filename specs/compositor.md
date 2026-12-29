@@ -43,6 +43,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-025 | MUST | M1 | A monitor on bare metal starts at the scale that suits its size: the one of 1, 1.25, 1.5, 1.75, 2, 2.5 and 3 that brings its pixels an inch, from the millimetres its connector gives, nearest to 108. It is 1 below 130 pixels an inch, and where the size is missing, only a shape (160 × 90 mm) or not that of square pixels; no scale leaves less than 800 × 600 logical px. The panel, menus, windows, title bars, text and the pointer follow it, and so do the boot screen and the greeter. A scale saved in a display arrangement (COMP-015, SET-006) goes before it. (#125) |
 | COMP-027 | MUST | M1 | Super+P uses the connected monitors in the next way, at once: extended (each a part of the desktop, as at the start), mirrored, only the external ones, only the machine's own (eDP, LVDS or DSI), and extended again; without a monitor of the machine's own, or without another, only those ways there are. Mirrored, the desktop is the machine's own monitor's (else the first's), and every other one draws it sharp in its own mode, as large as it fits, with black beside it. A monitor that is not used is turned off. Those that are used are arranged as if the others were not connected (COMP-015). The choice is remembered for exactly these monitors, by their identity, in the user's arrangements file, and used again when they are connected again; an administrator's default may have one too. Monitors with no choice are extended. After Super+P the desktop says for 2 s, in the middle of every output, which way it is now, also where there is only one screen. (#130) |
 | COMP-028 | MUST | M1 | Where the user chose it (`mouse.find-with-ctrl`, off), Ctrl pressed and let go with nothing in between shows where the pointer is: a ring around it, for 1 s, that goes with it. (#129) |
+| COMP-029 | MUST | M1 | The picture on a monitor can be turned a quarter to the left or the right, or upside down, for one that does not stand upright: `rotation` (`left`, `right`, `upside-down`) in its display arrangement (COMP-015), or by output management. The output has its turned size in the desktop, and a touch screen on it follows. A monitor that mirrors another is not turned. (#129) |
 | COMP-026 | MUST | M1 | How mice and touchpads behave is the user's choice, applied at once to every device in use and those plugged in later; the shell tells the compositor. `mouse.speed` and `touchpad.speed` (slowest, slow, normal, fast, fastest) move the pointer 0.5, 0.75, 1, 1.5 or 2 times as far; without `mouse.acceleration` a swept mouse goes no further than a slow one; `mouse.left-handed` exchanges a mouse's left and right buttons, not a touchpad's. `touchpad.tap-to-click` (on, also at the login): a touch of at most 200 ms in which no finger goes further than 1.5 mm clicks as a press of the pad with as many fingers does. `touchpad.natural-scroll`: the content goes with the fingers. `touchpad.ignore-while-typing` is COMP-022's rest after a key. A finger that lands within 200 ms after a one-finger tap drags: the left button stays down until it lifts, and a second tap is a second click; the click of a single tap ends after those 200 ms. (#91, #129) |
 
 ## Client errors
@@ -106,6 +107,10 @@ has a part of the desktop of its own. (`cargo xtask drm-test`)
 or the session starts again with both, then only the second is used; with another monitor, both are.
 **COMP-026-d** — Given a touchpad, when a finger taps, lands again within 200 ms and moves, then what is under the
 pointer is dragged until the finger lifts; when it taps again instead, then it is a double click.
+**COMP-029-a** — Given a picture turned left, then its top left is at the monitor's bottom left, for all of it and for a
+part that changes; a finger there is at the desktop's top left.
+**COMP-029-b** — Given a session, when an arrangement that turns the picture is saved, then the panel is at the turned
+bottom without a restart. (`cargo xtask drm-test`)
 **COMP-028-a** — Given that choice, when Ctrl is pressed and let go, then a ring is around the pointer for 1 s; when
 Ctrl was held for a shortcut or a click, then there is none.
 **COMP-027-d** — Given a laptop with a second monitor, when Super+P is pressed, then "Mirrored" is in the middle of the
@@ -203,6 +208,7 @@ scale = 1.5                     # optional; the monitor's own otherwise
 width = 3840                    # optional mode, used if the monitor offers it
 height = 2160
 refresh = 60000                 # optional, millihertz; with a mode
+rotation = "left"               # optional: left, right or upside-down (COMP-029)
 primary = true                  # optional; the first monitor otherwise
 ```
 

@@ -404,6 +404,14 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
         is(s, 1200, 400, LIGHT.accent)
     })?;
     picture(vm, "large-menu")?;
+    vm.keys(&["esc"])?;
+    // COMP-029-b: turned left, the desktop's bottom, with the panel, is at the display's right. This place
+    // is between the window's button and the clock.
+    vm.tell("turn-left")?;
+    vm.wait_for("the panel at the right of the turned display", STEP, |s| {
+        is(s, w - 72, 349, LIGHT.surface[1]) && !is(s, w - 160, 349, LIGHT.surface[1])
+    })?;
+    picture(vm, "turned")?;
     println!("    all of it twice as large on a small screen: seen");
     Ok(())
 }

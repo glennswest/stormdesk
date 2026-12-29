@@ -329,6 +329,15 @@ while read -r command; do
         done
         echo 2 > $card/connectors/k2/status
         echo 1 > $card/enabled ;;
+    turn-left)
+        # COMP-029, as the Displays page saves it.
+        for c in /sys/class/drm/card*-*; do
+            if grep -qx connected $c/status; then basename $c | sed 's/^card[0-9]*-//' > /run/connector; fi
+        done
+        install -d -o 2000 -g 2000 /home/ann/.config /home/ann/.config/stormdesk
+        printf '[[arrangement]]\\n[[arrangement.monitor]]\\nconnector = \"%s\"\\nx = 0\\ny = 0\\nrotation = \"left\"\\n' \
+            \"$(cat /run/connector)\" > /home/ann/.config/stormdesk/displays.toml
+        chown 2000:2000 /home/ann/.config/stormdesk/displays.toml ;;
     late-out) echo 2 > $card/connectors/k2/status ;;
     late-in) echo 1 > $card/connectors/k2/status ;;
     go-on) touch /run/go-on ;;

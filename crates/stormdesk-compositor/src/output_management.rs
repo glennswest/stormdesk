@@ -26,7 +26,7 @@ use smithay::reexports::wayland_server::{
 };
 use tracing::{debug, warn};
 
-use crate::arrangement::{Arrangement, MonitorMode, Placement};
+use crate::arrangement::{Arrangement, MonitorMode, Placement, Rotation};
 use crate::state::State;
 
 /// The protocol version served: 3 (make, model and serial; release requests).
@@ -47,6 +47,7 @@ pub struct HeadState {
     /// Logical pixels.
     pub position: (i32, i32),
     pub scale: f64,
+    pub rotation: Rotation,
     pub primary: bool,
 }
 
@@ -218,13 +219,23 @@ fn send_head(
     Some(sent)
 }
 
-/// The mode, position and scale of a head that is on.
+/// A rotation as the protocol names it.
+fn transform(rotation: Rotation) -> Transform {
+    match rotation {
+        Rotation::Normal => Transform::Normal,
+        Rotation::Left => Transform::_90,
+        Rotation::UpsideDown => Transform::_180,
+        Rotation::Right => Transform::_270,
+    }
+}
+
+/// The mode, position, rotation and scale of a head that is on.
 fn send_use(h: &SentHead, c: &HeadState) {
     if let Some(m) = h.mode_object(c.current) {
         h.head.current_mode(m);
     }
     h.head.position(c.position.0, c.position.1);
-    h.head.transform(Transform::Normal);
+    h.head.transform(transform(c.rotation));
     h.head.scale(c.scale);
 }
 
@@ -249,6 +260,9 @@ fn send_changes(h: &mut SentHead, c: &HeadState) {
     }
     if c.position != h.state.position {
         h.head.position(c.position.0, c.position.1);
+    }
+    if c.rotation != h.state.rotation {
+        h.head.transform(transform(c.rotation));
     }
     if c.scale != h.state.scale {
         h.head.scale(c.scale);
@@ -296,9 +310,13 @@ fn arrangement_for(
         let Ok(s) = settings.lock() else {
             return Err("a head's settings are unreadable");
         };
-        if s.transform.is_some_and(|t| t != Transform::Normal) {
-            return Err("rotating a monitor is not offered");
-        }
+        let rotation = match s.transform {
+            None => h.rotation,
+            Some(t) => Rotation::ALL
+                .into_iter()
+                .find(|r| transform(*r) == t)
+                .ok_or("a mirrored picture is not offered")?,
+        };
         let mode = match (s.mode, s.custom) {
             (Some(m), _) => m,
             (None, Some((w, ht, r))) => *h
@@ -319,6 +337,7 @@ fn arrangement_for(
             width: Some(mode.width),
             height: Some(mode.height),
             refresh: Some(mode.refresh),
+            rotation,
             primary: h.primary,
         });
     }
@@ -594,6 +613,7 @@ mod tests {
             current: (1920, 1080).into(),
             position: (0, 0),
             scale: 1.0,
+            rotation: Rotation::Normal,
             primary: connector == "A",
         }
     }
@@ -644,7 +664,11 @@ mod tests {
             heads: vec![settings("A", f)],
             ..Configuration::default()
         };
-        assert!(arrangement_for(&heads, &with(|s| s.transform = Some(Transform::_90))).is_err());
+        let turned = arrangement_for(&heads, &with(|s| s.transform = Some(Transform::_90)));
+        assert_eq!(turned.unwrap().monitor[0].rotation, Rotation::Left);
+        assert!(
+            arrangement_for(&heads, &with(|s| s.transform = Some(Transform::Flipped))).is_err()
+        );
         assert!(arrangement_for(&heads, &with(|s| s.custom = Some((7, 7, 0)))).is_err());
         let off = Configuration {
             disabled: vec!["A".into()],
