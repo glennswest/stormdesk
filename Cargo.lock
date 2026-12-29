@@ -4668,6 +4668,7 @@ dependencies = [
  "slint-build",
  "smithay-client-toolkit",
  "stormdesk-compositor",
+ "stormdesk-login",
  "stormdesk-model",
  "stormdesk-platform",
  "stormdesk-proto",

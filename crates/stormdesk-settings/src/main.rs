@@ -16,6 +16,7 @@ use ui::*;
 
 mod displays_page;
 mod outputs;
+mod users_page;
 
 use std::path::PathBuf;
 
@@ -26,7 +27,7 @@ use stormdesk_proto::displays;
 use stormdesk_proto::settings::{KEYS, Key, Kind, Value, key};
 use tracing::warn;
 
-const PAGES: &[&str] = &["Appearance", "Panel", "Displays", "About"];
+const PAGES: &[&str] = &["Appearance", "Panel", "Displays", "Users", "About"];
 
 /// The page the settings of `id` are on.
 fn page_of(id: &str) -> &'static str {
@@ -228,6 +229,7 @@ fn main() -> anyhow::Result<()> {
         .context("stormdesk-settings needs a Wayland session")?;
     let w = build(std::env::args().any(|a| a == "--dark"))?;
     connect_settings(&w).context("following the settings")?;
+    users_page::attach(&w, users_page::System::default());
     let conn = wayland_client::Connection::connect_to_env()
         .context("stormdesk-settings needs a Wayland session")?;
     let _displays = displays_page(

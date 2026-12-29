@@ -55,6 +55,53 @@ export component Button inherits Rectangle {
     }
 }
 
+// On or off. It shows `on` and only asks for the change: `toggled` gives what is wanted.
+export component Switch inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    width: 44px;
+    height: 24px;
+    border-radius: self.height / 2;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Tokens.focus-ring : root.on ? Tokens.accent : Tokens.text-secondary;
+    background: !root.enabled ? Tokens.surface-2 : root.on ? Tokens.accent : Tokens.surface-1;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(!root.on); } }
+    Rectangle {
+        x: root.on ? parent.width - self.width - 4px : 4px;
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: !root.enabled ? Tokens.text-disabled : root.on ? Tokens.accent-text : Tokens.text-secondary;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.toggled(!root.on);
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.toggled(!root.on);
+        }
+    }
+}
+
 // A choice among strings, shown in a list under it when opened. `selected` gives the index
 // chosen by pointer or keyboard (Up and Down step through, Space or Enter opens).
 export component ComboBox inherits Rectangle {

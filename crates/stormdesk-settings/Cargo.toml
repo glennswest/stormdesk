@@ -13,6 +13,8 @@ stormdesk-proto.workspace = true
 stormdesk-model.workspace = true
 slint.workspace = true
 stormdesk-theme.workspace = true
+# The accounts and login.conf, as the login reads them (SET-010).
+stormdesk-login.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

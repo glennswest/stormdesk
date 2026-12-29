@@ -2,7 +2,8 @@
 // back (SET-001). Keys come from the typed schema.
 
 import { Tokens } from "tokens.slint";
-import { Button, ComboBox } from "widgets.slint";
+import { Button, ComboBox, Switch } from "widgets.slint";
+import { Field } from "field.slint";
 import { AboutView, Licence } from "about.slint";
 import { Product } from "product.slint";
 export { Product }
@@ -28,6 +29,13 @@ export struct MonitorBox {
     selected: bool,
 }
 
+// Who can log in, on the Users page (SET-010).
+export struct UserRow {
+    name: string,
+    full-name: string,
+    automatic: bool,
+}
+
 // A page's picture, on the accent.
 component PagePicture inherits Rectangle {
     in property <string> page;
@@ -46,6 +54,7 @@ component PagePicture inherits Rectangle {
                 ? "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 3 L 12 21 M 12 8 L 19 8 M 12 12 L 20 12 M 12 16 L 19 16"
             : root.page == "Panel" ? "M 3 4 L 21 4 L 21 20 L 3 20 Z M 3 15 L 21 15 M 6 17.5 L 10 17.5"
             : root.page == "Displays" ? "M 3 4 L 21 4 L 21 16 L 3 16 Z M 12 16 L 12 20 M 8 20 L 16 20"
+            : root.page == "Users" ? "M 12 4 A 4 4 0 0 1 12 12 A 4 4 0 0 1 12 4 Z M 4 20 A 8 6 0 0 1 20 20 Z"
             : "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 11 L 12 17 M 12 7 L 12 8";
     }
 }
@@ -163,6 +172,16 @@ export component SettingsWindow inherits Window {
     callback revert-displays();
     property <bool> on-displays: root.pages[root.current-page] == "Displays";
 
+    // The Users page (SET-010). A change waits for the password, then for the answer.
+    in property <[UserRow]> users;
+    in property <string> users-status;
+    in-out property <bool> users-busy;
+    in-out property <string> asking-for;
+    in-out property <bool> asking-on;
+    // The user, on or off, and the password of who asks.
+    callback automatic-login(string, bool, string);
+    property <bool> on-users: root.pages[root.current-page] == "Users";
+
     // The About page (ADR-0002).
     in property <string> version;
     in property <[Licence]> licences;
@@ -202,7 +221,7 @@ export component SettingsWindow inherits Window {
                 // Not so wide that a choice is far from what it is about.
                 x: 0px;
                 width: min(parent.width, 680px);
-                visible: !root.on-displays && !root.on-about;
+                visible: !root.on-displays && !root.on-users && !root.on-about;
                 padding: Tokens.space-5;
                 spacing: Tokens.space-3;
                 PageHead {
@@ -257,6 +276,56 @@ export component SettingsWindow inherits Window {
                     }
                 }
                 Rectangle { vertical-stretch: 1; }
+            }
+            if root.on-users: VerticalLayout {
+                x: 0px;
+                width: min(parent.width, 680px);
+                padding: Tokens.space-5;
+                spacing: Tokens.space-3;
+                alignment: start;
+                PageHead {
+                    page: "Users";
+                    back => { root.current-page = -1; }
+                }
+                Text {
+                    text: "Automatic login: who starts this computer has this user's desktop, without a password.";
+                    color: Tokens.text-secondary;
+                    wrap: word-wrap;
+                }
+                if root.users-status != "": Text {
+                    text: root.users-status;
+                    color: Tokens.error;
+                    wrap: word-wrap;
+                }
+                for u in root.users: HorizontalLayout {
+                    height: Tokens.panel-height;
+                    spacing: Tokens.space-4;
+                    Text {
+                        text: u.full-name;
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-1;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: "Automatic login";
+                        color: Tokens.text-secondary;
+                        font-size: Tokens.font-1;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            label: "Automatic login of " + u.full-name;
+                            on: u.automatic;
+                            enabled: !root.users-busy && root.asking-for == "";
+                            toggled(on) => {
+                                root.asking-on = on;
+                                root.asking-for = u.name;
+                            }
+                        }
+                    }
+                }
             }
             VerticalLayout {
                 visible: root.on-displays;
@@ -367,6 +436,60 @@ export component SettingsWindow inherits Window {
                     vertical-stretch: 1;
                     version: root.version;
                     licences: root.licences;
+                }
+            }
+            // SET-010: who asks says who they are.
+            if root.on-users && root.asking-for != "": Rectangle {
+                background: Tokens.surface-0.with-alpha(0.7);
+                TouchArea { }
+                Rectangle {
+                    width: 380px;
+                    height: 190px;
+                    background: Tokens.surface-2;
+                    border-radius: Tokens.radius-2;
+                    FocusScope {
+                        focus-on-click: false;
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                root.asking-for = "";
+                                return accept;
+                            }
+                            reject
+                        }
+                        VerticalLayout {
+                            padding: Tokens.space-5;
+                            spacing: Tokens.space-4;
+                            Text {
+                                text: "Type your own password to change this.";
+                                color: Tokens.text-primary;
+                                font-size: Tokens.font-2;
+                            }
+                            password := Field {
+                                hint: "Password";
+                                secret: true;
+                                init => { self.take-focus(); }
+                                accepted => { confirm.clicked(); }
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                spacing: Tokens.space-4;
+                                Button { text: "Cancel"; clicked => { root.asking-for = ""; } }
+                                confirm := Button {
+                                    text: "Change";
+                                    primary: true;
+                                    enabled: password.text != "";
+                                    clicked => {
+                                        if password.text != "" {
+                                            root.users-busy = true;
+                                            root.automatic-login(root.asking-for, root.asking-on, password.text);
+                                            password.text = "";
+                                            root.asking-for = "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             // SET-006: after Apply, keep or revert; it reverts by itself when the time runs out.

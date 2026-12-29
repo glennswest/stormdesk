@@ -413,6 +413,9 @@ pub const FONT_FAMILY: &str = "Noto Sans";
 /// [`slint_tokens`]. They import `tokens.slint` from the same directory.
 pub const SLINT_WIDGETS: &str = include_str!("../ui/widgets.slint");
 
+/// A line of text to fill in, for `import { Field } from "field.slint";`.
+pub const SLINT_FIELD: &str = include_str!("../ui/field.slint");
+
 /// The About view: Slint's attribution and the licences of the software in stormdesk (ADR-0002).
 pub const SLINT_ABOUT: &str = include_str!("../ui/about.slint");
 
@@ -442,12 +445,13 @@ pub fn third_party() -> impl Iterator<Item = ThirdParty> {
         })
 }
 
-/// Write `tokens.slint`, `widgets.slint`, `product.slint` and `about.slint` into `dir`, for a build script
+/// Write `tokens.slint`, `widgets.slint`, `field.slint`, `product.slint` and `about.slint` into `dir`, for a build script
 /// to put on Slint's include path.
 pub fn write_slint_theme(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     std::fs::write(dir.join("tokens.slint"), slint_tokens())?;
     std::fs::write(dir.join("widgets.slint"), SLINT_WIDGETS)?;
+    std::fs::write(dir.join("field.slint"), SLINT_FIELD)?;
     std::fs::write(dir.join("product.slint"), SLINT_PRODUCT)?;
     std::fs::write(dir.join("about.slint"), SLINT_ABOUT)
 }
