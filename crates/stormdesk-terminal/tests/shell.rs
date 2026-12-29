@@ -164,7 +164,11 @@ fn the_cursor_is_after(count: usize, scale: f64, fonts: Option<&str>) {
         .spawn()
         .unwrap();
     wait_title(&mut comp, "typed");
-    let g = terminal(&comp).unwrap().geometry;
+    // Without the title bar, which is on top of what the terminal draws.
+    let w = terminal(&comp).unwrap();
+    let (mut g, drawn) = (w.geometry, w.surface_size.unwrap().1);
+    g.y += g.h - drawn;
+    g.h = drawn;
     let centre = (f64::from(g.x + g.w / 2), f64::from(g.y + g.h / 2));
     comp.state_mut().pointer_motion(centre, 1);
     comp.state_mut().pointer_button(BTN_LEFT, true, 2);
