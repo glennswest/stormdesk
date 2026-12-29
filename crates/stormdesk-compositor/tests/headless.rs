@@ -169,7 +169,10 @@ struct Running {
 impl Running {
     fn finish(self) {
         let _ = self.stop.send(());
-        self.thread.join().unwrap();
+        // Not waited for if it still runs: it may be waiting for this thread's compositor to answer.
+        if self.thread.is_finished() {
+            self.thread.join().unwrap();
+        }
     }
 }
 
