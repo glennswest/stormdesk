@@ -144,6 +144,8 @@ pub struct Pointing {
     pub natural_scroll: bool,
     /// Fingers that land on a touchpad while the user types do nothing.
     pub ignore_while_typing: bool,
+    /// Ctrl, pressed and let go alone, shows where the pointer is.
+    pub find_with_ctrl: bool,
 }
 
 impl Default for Pointing {
@@ -156,6 +158,7 @@ impl Default for Pointing {
             tap_to_click: true,
             natural_scroll: false,
             ignore_while_typing: true,
+            find_with_ctrl: false,
         }
     }
 }

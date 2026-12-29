@@ -136,6 +136,7 @@ const FOLLOWED: &[&str] = &[
     "mouse.speed",
     "mouse.acceleration",
     "mouse.left-handed",
+    "mouse.find-with-ctrl",
     "touchpad.speed",
     "touchpad.tap-to-click",
     "touchpad.natural-scroll",

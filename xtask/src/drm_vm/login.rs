@@ -351,6 +351,13 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
         let end = (h / 2..h - 80).rev().find(button);
         end.is_some_and(|y| (h - 260..h - 86).contains(&y))
     })?;
+    // SET-011-a: more rows than there is room for; the keyboard goes down to those below.
+    page(vm, 3)?;
+    picture(vm, "large-mouse")?;
+    for _ in 0..10 {
+        vm.keys(&["tab"])?;
+    }
+    picture(vm, "large-mouse-end")?;
     page(vm, 0)?;
     vm.keys(&["meta_l"])?;
     // The first app is chosen: its row begins lower than with the usual size.

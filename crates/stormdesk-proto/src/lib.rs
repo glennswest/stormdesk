@@ -14,8 +14,8 @@ pub mod window_list;
 /// 4: the colour scheme (COMP-024). 5: reduced motion (COMP-013).
 /// 6: the boot screen, the log and switching terminals (BOOT). 7: what follows a logout (SESS-005).
 /// 8: the pointer's size (THEME-011). 9: how mice and touchpads behave (COMP-026), and how
-/// large text is (THEME-012).
-pub const PROTO_VERSION: u32 = 9;
+/// large text is (THEME-012). 10: finding the pointer (COMP-028).
+pub const PROTO_VERSION: u32 = 10;
 
 /// The layer-shell namespace of the shell's panel surfaces; the compositor gives the panel the
 /// keyboard by it (PANEL-009).

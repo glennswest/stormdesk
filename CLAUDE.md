@@ -168,7 +168,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   dragging by a tap is #91's and on `main`). The private protocol is version 9.
 - Built and tested (2026-12-29, after bb558f3), to be published once the Go has upgraded: the Displays page in large
   text (#130) and the boot screen that waits for a slow greeter (#135). On `main`, not built yet: dragging by a tap (#91), Super+P's
-  sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer (#129). Open: #137, a password typed early was lost once in a slow build.
+  sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer, Ctrl shows the
+  pointer (COMP-028, private protocol 10: a new session after the upgrade), Settings' rows scroll (#129). Open: #137, a password typed early was lost once in a slow build.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

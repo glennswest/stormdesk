@@ -414,7 +414,7 @@ fn comp_001_the_scene_is_front_to_back() {
     let kinds: Vec<(i32, i32)> = scene
         .iter()
         .map(|i| match i {
-            SceneItem::Cursor { at, .. } => (at.x as i32, at.y as i32),
+            SceneItem::Cursor { at, .. } | SceneItem::Ring { at } => (at.x as i32, at.y as i32),
             SceneItem::Surface { at, .. }
             | SceneItem::Title { at, .. }
             | SceneItem::Sign { at, .. } => (at.x, at.y),

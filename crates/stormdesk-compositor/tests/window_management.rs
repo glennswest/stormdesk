@@ -1905,6 +1905,48 @@ fn sess_004_log_out_anyway() {
     b.finish();
 }
 
+/// COMP-028-a: Ctrl alone shows where the pointer is, where the user chose that; Ctrl with a key or a
+/// click does not.
+#[test]
+fn comp_028_a_ctrl_alone_shows_the_pointer() {
+    use stormdesk_compositor::state::codes::{BTN_LEFT, KEY_LEFTCTRL, KEY_P};
+    use stormdesk_proto::ipc::Pointing;
+
+    let mut comp = Headless::new((800, 600)).unwrap();
+    let ring = |s: &State| {
+        s.scene("headless-1").into_iter().find_map(|i| match i {
+            SceneItem::Ring { at } => Some((at.x, at.y)),
+            _ => None,
+        })
+    };
+    let ctrl_alone = |s: &mut State| {
+        s.key(KEY_LEFTCTRL, true, 1);
+        s.key(KEY_LEFTCTRL, false, 2);
+    };
+    let s = comp.state_mut();
+    s.pointer_motion((300.0, 200.0), 0);
+    ctrl_alone(s);
+    assert_eq!(ring(s), None, "not chosen");
+    let chosen = Pointing {
+        find_with_ctrl: true,
+        ..Pointing::default()
+    };
+    assert!(s.shell_request(&ShellToCompositor::SetPointing(chosen)));
+    s.key(KEY_LEFTCTRL, true, 3);
+    s.key(KEY_P, true, 4);
+    s.key(KEY_P, false, 5);
+    s.key(KEY_LEFTCTRL, false, 6);
+    assert_eq!(ring(s), None, "a shortcut");
+    s.key(KEY_LEFTCTRL, true, 7);
+    s.pointer_button(BTN_LEFT, true, 8);
+    s.pointer_button(BTN_LEFT, false, 9);
+    s.key(KEY_LEFTCTRL, false, 10);
+    assert_eq!(ring(s), None, "a click");
+    ctrl_alone(s);
+    assert_eq!(ring(s), Some((300.0, 200.0)));
+    assert!(comp.run_until(LIMIT, |s| ring(s).is_none()).unwrap());
+}
+
 /// MENU-001-b: Super alone asks the shell for the menu; with another key or a click it does not.
 #[test]
 fn menu_001_b_super_alone_asks_for_the_menu() {

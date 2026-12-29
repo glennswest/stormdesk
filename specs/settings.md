@@ -14,7 +14,7 @@ Prefix: SET · Phase: M3
 | SET-007 | MUST | M1 | The About page shows the operating system's logo and name (THEME-010), the desktop's version, Slint's attribution (ADR-0002) and the licences of the software in stormdesk (#84). |
 | SET-008 | MUST | M1 | The Appearance page switches between light and dark with two buttons, the one in use marked; the whole desktop changes at once (THEME-009). Where settingsd cannot store it, the page says why. The pages show the values in use, not the defaults. (#81) Below them are reduced motion and the size of text (THEME-012, TERM-012). (#129) |
 | SET-009 | MUST | M1 | A page shows only its own settings, each with the values it can have and the one in use, and stores a choice at once; one that cannot be stored goes back to the value in use, and the page says why. The Panel page has the panel's edge and height (in steps of 8) and whether the window list shows every workspace. (#81) |
-| SET-011 | MUST | M1 | The Mouse & Touchpad page has the pointer's size (THEME-011) and how mice and touchpads behave (COMP-026). (#129) |
+| SET-011 | MUST | M1 | The Mouse & Touchpad page has the pointer's size (THEME-011) and how mice and touchpads behave (COMP-026, COMP-028). Where a page has more rows than room, they scroll, and the row that gets the keyboard comes into view. (#129) |
 | SET-012 | MUST | M1 | `stormdesk-settings list`, `get KEY` and `set KEY VALUE` read and change the settings of the schema from a shell or a script in the user's session, without a window. A value that the key does not accept is refused, with those it does. The arrangement of monitors is not among them. (#129) |
 | SET-010 | MUST | M1 | The Users page lists the accounts (LOGIN-002), each with a switch "Automatic login"; one at a time is on. A change asks for the user's own password and is made by `sudo stormdesk-login --automatic` (LOGIN-015), so only who may administer the machine can make it. The password goes to `sudo` alone, by its standard input, and is not kept. When it is refused, or there is no `sudo`, the switch goes back and the page says why. (#132) |
 
@@ -56,6 +56,8 @@ countdown ends, and nothing is saved.
 **SET-006-b** — Given the same drag with the second made primary, when it is applied and kept,
 then the user's file holds the arrangement for these monitors, the compositor uses it, and the
 second is primary.
+**SET-011-a** — Given the largest text on a screen of 900 × 600 logical pixels, when Tab goes down the Mouse & Touchpad page,
+then its last row comes into view.
 **SET-012-a** — Given `set panel.height 480`, then nothing changes, the program says that it can be 24 to 64, and fails.
 **SET-006-c** — Given two monitors, when mirroring is chosen, then the page shows one; when it is not kept, both are
 back where they were; when it is kept, it is in the user's file, and the arrangement is still there.

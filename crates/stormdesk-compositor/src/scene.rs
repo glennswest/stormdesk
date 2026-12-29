@@ -40,6 +40,8 @@ pub enum SceneItem {
     },
     /// What the compositor says for a moment (COMP-027).
     Sign { sign: Sign, at: Point<i32, Logical> },
+    /// A ring around the pointer, which is `at` (COMP-028).
+    Ring { at: Point<f64, Logical> },
     /// The theme's background (THEME-008), over the whole output.
     Background { dark: bool },
     /// A named cursor, with the point it points at.

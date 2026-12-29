@@ -131,6 +131,8 @@ pub mod codes {
     pub const BTN_RIGHT: u32 = 0x111;
     /// The left Super key.
     pub const KEY_LEFTMETA: u32 = 125;
+    pub const KEY_LEFTCTRL: u32 = 29;
+    pub const KEY_RIGHTCTRL: u32 = 97;
     /// The right Super key.
     pub const KEY_RIGHTMETA: u32 = 126;
     pub const KEY_LEFTALT: u32 = 56;
@@ -236,6 +238,9 @@ struct OutputSlot {
 
 /// How long the outputs say how the monitors are used (COMP-027).
 const SIGN: Duration = Duration::from_secs(2);
+
+/// How long the ring is around the pointer (COMP-028).
+const RING: Duration = Duration::from_secs(1);
 
 /// How long the global of an output that went can still be bound.
 const GONE_OUTPUT: Duration = Duration::from_secs(30);
@@ -664,6 +669,10 @@ pub struct State {
     to_shell: Vec<CompositorToShell>,
     /// Super is down, and nothing else was pressed since (MENU-001).
     super_alone: bool,
+    /// Ctrl is down, and nothing else happened since (COMP-028).
+    ctrl_alone: bool,
+    /// Until when a ring is around the pointer.
+    ring: Option<Instant>,
     logout: Logout,
     /// What the machine does after it (SESS-005).
     after: After,
@@ -805,6 +814,8 @@ impl State {
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
             super_alone: false,
+            ctrl_alone: false,
+            ring: None,
             logout: Logout::No,
             after: After::LogIn,
             layer_focus_return: None,
@@ -1720,6 +1731,7 @@ impl State {
     pub fn pointer_button(&mut self, button: u32, pressed: bool, time: u32) {
         self.last_time = time;
         self.super_alone = false;
+        self.ctrl_alone = false;
         let serial = SERIAL_COUNTER.next_serial();
         if pressed {
             if !self.buttons.contains(&button) {
@@ -1901,8 +1913,14 @@ impl State {
         self.last_time = time;
         // MENU-001: Super pressed and let go with nothing in between.
         let is_super = [codes::KEY_LEFTMETA, codes::KEY_RIGHTMETA].contains(&code);
+        let is_ctrl = [codes::KEY_LEFTCTRL, codes::KEY_RIGHTCTRL].contains(&code);
         if pressed {
             self.super_alone = is_super;
+            self.ctrl_alone = is_ctrl;
+        } else if is_ctrl && std::mem::take(&mut self.ctrl_alone) {
+            if self.pointing.find_with_ctrl {
+                self.ring = Some(Instant::now() + RING);
+            }
         } else if is_super && std::mem::take(&mut self.super_alone) {
             self.to_shell.push(CompositorToShell::HotCorner {
                 action: HotCornerAction::OpenMenu,
@@ -2460,14 +2478,15 @@ impl State {
         self.sign = Some((label, Instant::now() + SIGN));
     }
 
-    /// Until when a sign is on the outputs.
+    /// When the next of a sign and the pointer's ring is to go.
     pub(crate) fn sign_ends(&self) -> Option<Instant> {
-        self.sign.map(|(_, end)| end)
+        self.sign.map(|(_, end)| end).into_iter().chain(self.ring).min()
     }
 
-    /// Take the sign away once its time is over. Whether it was.
+    /// Take the sign and the ring away once their time is over. Whether one was.
     pub(crate) fn end_sign(&mut self, now: Instant) -> bool {
-        self.sign.take_if(|(_, end)| *end <= now).is_some()
+        let sign = self.sign.take_if(|(_, end)| *end <= now).is_some();
+        self.ring.take_if(|end| *end <= now).is_some() || sign
     }
 
     /// How sets of monitors are used, from the user's and the administrator's files. What changed
@@ -3279,6 +3298,7 @@ impl State {
     /// A scroll wheel turned by `value` (in surface pixels; positive is down or right), with
     /// `v120` the wheel's steps in 120ths of a notch where the device counts them.
     pub fn pointer_axis(&mut self, horizontal: bool, value: f64, v120: Option<i32>, time: u32) {
+        self.ctrl_alone = false;
         self.last_time = time;
         let axis = if horizontal {
             Axis::Horizontal
@@ -3345,6 +3365,7 @@ impl State {
         vertical: Option<(f64, Option<i32>)>,
         time: u32,
     ) {
+        self.ctrl_alone = false;
         self.last_time = time;
         let mut frame = AxisFrame::new(time).source(source);
         for (axis, amount) in [(Axis::Horizontal, horizontal), (Axis::Vertical, vertical)] {
@@ -3535,6 +3556,7 @@ impl State {
     ) {
         let at = self.pointer.current_location() - area.loc.to_f64();
         let whole: Point<i32, Logical> = at.to_i32_floor();
+        let ring = self.ring.map(|_| SceneItem::Ring { at });
         match &self.cursor {
             CursorImageStatus::Hidden => {}
             CursorImageStatus::Surface(s) if s.alive() => {
@@ -3564,6 +3586,7 @@ impl State {
                 cursor: false,
             });
         }
+        items.extend(ring);
     }
 
     /// Where the top left of a window's or layer surface's buffer is, in the desktop.

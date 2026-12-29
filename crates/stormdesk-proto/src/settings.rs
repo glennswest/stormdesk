@@ -108,12 +108,13 @@ pub fn speed(value: &str) -> u16 {
 }
 
 impl Pointing {
-    /// Take the value of a key, if it is one of COMP-026's.
+    /// Take the value of a key, if it is one of COMP-026's or COMP-028's.
     pub fn set(&mut self, id: &str, value: &Value) {
         match (id, value) {
             ("mouse.speed", Value::Str(s)) => self.mouse_speed = speed(s),
             ("mouse.acceleration", Value::Bool(b)) => self.mouse_acceleration = *b,
             ("mouse.left-handed", Value::Bool(b)) => self.left_handed = *b,
+            ("mouse.find-with-ctrl", Value::Bool(b)) => self.find_with_ctrl = *b,
             ("touchpad.speed", Value::Str(s)) => self.touchpad_speed = speed(s),
             ("touchpad.tap-to-click", Value::Bool(b)) => self.tap_to_click = *b,
             ("touchpad.natural-scroll", Value::Bool(b)) => self.natural_scroll = *b,
@@ -180,6 +181,13 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Bool,
         default: || Value::Bool(false),
         description: "Left-handed mouse",
+    },
+    // COMP-028; likewise.
+    Key {
+        id: "mouse.find-with-ctrl",
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        description: "Ctrl shows the pointer",
     },
     Key {
         id: "touchpad.speed",
@@ -266,6 +274,7 @@ mod tests {
             tap_to_click: false,
             natural_scroll: true,
             ignore_while_typing: false,
+            find_with_ctrl: true,
         };
         for k in KEYS {
             p.set(k.id, &(k.default)());

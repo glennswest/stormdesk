@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rayon::prelude::*;
 use smithay::input::pointer::CursorIcon;
 use smithay::utils::{Logical, Point};
-use stormdesk_theme::{Background, Variant};
+use stormdesk_theme::{Background, LIGHT, Rgb, Variant};
 use tracing::{debug, warn};
 
 use crate::decoration::{Look, Sign, TITLE_BAR};
@@ -22,6 +22,8 @@ pub struct Artwork {
     titles: HashMap<(u64, u64), (Look, Arc<Picture>)>,
     /// The sign shown last, by scale.
     signs: HashMap<u64, (Sign, Arc<Picture>)>,
+    /// The ring around the pointer, by scale.
+    rings: HashMap<u64, Arc<Picture>>,
     cursors: Cursors,
     /// Backgrounds by output, light or dark.
     backgrounds: HashMap<String, (bool, Arc<Picture>)>,
@@ -39,6 +41,7 @@ impl Artwork {
         Self {
             titles: HashMap::new(),
             signs: HashMap::new(),
+            rings: HashMap::new(),
             cursors: Cursors::from_env(),
             backgrounds: HashMap::new(),
         }
@@ -97,6 +100,15 @@ impl Artwork {
         self.signs.get(&key).map(|(_, p)| Arc::clone(p))
     }
 
+    /// The ring that shows where the pointer is, for an output at `scale`.
+    pub(crate) fn ring(&mut self, scale: f64) -> Option<Arc<Picture>> {
+        let key = scale.to_bits();
+        if !self.rings.contains_key(&key) {
+            self.rings.insert(key, Arc::new(ring(scale)?));
+        }
+        self.rings.get(&key).map(Arc::clone)
+    }
+
     /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`; `size`
     /// logical pixels large, or as the environment has it.
     pub(crate) fn cursor(
@@ -108,6 +120,31 @@ impl Artwork {
         let (picture, hotspot) = self.cursors.get(icon, size, scale);
         (Arc::clone(picture), *hotspot)
     }
+}
+
+/// The ring's size, in logical pixels.
+const RING: i32 = 144;
+
+/// A ring in the accent colour between two white ones, so that it shows on anything.
+fn ring(scale: f64) -> Option<Picture> {
+    let side = ((f64::from(RING) * scale).round() as i32).max(1);
+    let middle = f64::from(side) / 2.0;
+    let Rgb(r, g, b) = LIGHT.accent;
+    // How much of a pixel is in a band of `half` to each side of the ring's line, 12 from the edge.
+    let part = |away: f64, half: f64| {
+        let off = (away - (middle - 12.0 * scale)).abs();
+        (half * scale - off + 0.5).clamp(0.0, 1.0)
+    };
+    let mut argb = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let away = (f64::from(x) + 0.5 - middle).hypot(f64::from(y) + 0.5 - middle);
+            let (all, colour) = (part(away, 7.0), part(away, 4.0));
+            let mixed = |c: u8| (all * (255.0 + (f64::from(c) - 255.0) * colour)).round() as u8;
+            argb.push([mixed(b), mixed(g), mixed(r), (all * 255.0).round() as u8]);
+        }
+    }
+    Picture::new(argb, (side, side), (RING, RING))
 }
 
 /// The theme's background in `size` pixels, drawn by every processor.
@@ -315,6 +352,18 @@ mod tests {
             Some(0),
             "an animation's first picture"
         );
+    }
+
+    /// COMP-028: nothing in the middle, where the pointer is, and nothing at the corners.
+    #[test]
+    fn the_ring_is_around_the_pointer() {
+        let ring = ring(1.5).unwrap();
+        assert_eq!((ring.pixels(), ring.size()), ((216, 216), (RING, RING)));
+        let at = |x: usize, y: usize| ring.argb()[y * 216 + x];
+        assert_eq!((at(108, 108), at(0, 0)), ([0; 4], [0; 4]));
+        let Rgb(r, g, b) = LIGHT.accent;
+        assert_eq!(at(18, 108), [b, g, r, 0xff]);
+        assert_eq!(at(10, 108), [0xff; 4]);
     }
 
     #[test]

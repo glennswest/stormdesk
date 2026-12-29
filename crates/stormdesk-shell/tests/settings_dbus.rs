@@ -45,6 +45,7 @@ async fn reads_stored_settings_then_follows_changes() {
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),
         ("mouse.left-handed", "true"),
+        ("mouse.find-with-ctrl", "true"),
         ("touchpad.speed", "normal"),
         ("touchpad.tap-to-click", "true"),
         ("touchpad.natural-scroll", "false"),
@@ -83,6 +84,7 @@ async fn reads_stored_settings_then_follows_changes() {
             pointing: Pointing {
                 mouse_speed: 75,
                 left_handed: true,
+                find_with_ctrl: true,
                 ..Pointing::default()
             },
             panel_height: 32,
@@ -148,6 +150,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),
         ("mouse.left-handed", "true"),
+        ("mouse.find-with-ctrl", "true"),
         ("touchpad.speed", "normal"),
         ("touchpad.tap-to-click", "true"),
         ("touchpad.natural-scroll", "false"),

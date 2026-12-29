@@ -6,6 +6,9 @@
 - **feat:** tap, then touch again and move: the touchpad drags. Two taps are a double click (#91, COMP-026).
 - **feat:** Super+P says in the middle of the screen which way the monitors are used now (#130, COMP-027).
 - **feat:** `stormdesk-settings list`, `get KEY` and `set KEY VALUE` for scripts and ssh (#129, SET-012).
+- **feat:** Ctrl by itself shows where the pointer is, where that is chosen under Mouse & Touchpad (#129, COMP-028). The
+  private protocol is version 10: an upgrade needs a new session.
+- **fix:** the pages of Settings scroll where large text leaves no room for all rows (#129, SET-011).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 
 ### 2026-12-29 (from the boot screen to the login)

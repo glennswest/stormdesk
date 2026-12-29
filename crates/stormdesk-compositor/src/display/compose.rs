@@ -113,6 +113,7 @@ enum Id {
     Title(u64),
     Shadow(u64),
     Sign,
+    Ring,
     Background,
     Cursor,
     #[cfg(test)]
@@ -403,6 +404,13 @@ impl Canvas {
                 SceneItem::Title { window, look, at } => {
                     if let Some(bar) = art.title(state, window, look, scale) {
                         items.push(picture(Id::Title(window), bar, at.to_f64(), scale));
+                    }
+                }
+                SceneItem::Ring { at } => {
+                    if let Some(p) = art.ring(scale) {
+                        let half = f64::from(p.size().0) / 2.0;
+                        let at = at - Point::from((half, half));
+                        items.push(picture(Id::Ring, p, at, scale));
                     }
                 }
                 SceneItem::Sign { sign, at } => {
