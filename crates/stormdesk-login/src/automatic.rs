@@ -11,6 +11,13 @@ use crate::accounts::{self, Account};
 
 pub const FILE: &str = "/etc/stormdesk/login.conf";
 
+/// What a new file says about itself. No package has the file: an upgrade would put the package's in its
+/// place where the package manager does not keep changed ones.
+const ABOUT: &str = "\
+# The login of stormdesk. A user named here has the desktop when this computer starts, without a password.
+# Settings, Users changes it, and so does: stormdesk-login --automatic NAME (or: off)
+";
+
 const SECTION: &str = "[daemon]";
 const ENABLE: &str = "AutomaticLoginEnable";
 const NAME: &str = "AutomaticLogin";
@@ -98,7 +105,11 @@ pub fn read(path: &Path, owner: u32) -> io::Result<String> {
 
 /// LOGIN-015: change who is logged in, for a file of `owner`'s.
 pub fn set(path: &Path, owner: u32, name: Option<&str>) -> io::Result<()> {
-    let text = with_user(&read(path, owner)?, name);
+    let mut text = read(path, owner)?;
+    if text.is_empty() {
+        text = ABOUT.into();
+    }
+    let text = with_user(&text, name);
     let dir = path.parent().unwrap_or(Path::new("/"));
     DirBuilder::new().recursive(true).mode(0o755).create(dir)?;
     let new = path.with_extension(format!("conf.{}", std::process::id()));
@@ -226,6 +237,8 @@ mod tests {
         let now = || user(&read(&path, me).unwrap());
         set(&path, me, Some("ann")).unwrap();
         assert_eq!(now().as_deref(), Some("ann"));
+        let new = format!("{ABOUT}[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=ann\n");
+        assert_eq!(fs::read_to_string(&path).unwrap(), new);
         let text = "# ours\n[daemon]\n#AutomaticLogin=\nOther=1\nAutomaticLogin=old\n\n[x]\n\
                     AutomaticLogin=y\n";
         fs::write(&path, text).unwrap();

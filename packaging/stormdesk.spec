@@ -68,7 +68,6 @@ cp -a %{STAGE}/. %{buildroot}/
 %attr(0755,root,root) /usr/bin/stormdesk-early
 %config(noreplace) %attr(0644,root,root) /etc/pam.d/stormdesk-autologin
 %dir /etc/stormdesk
-%config(noreplace) %attr(0644,root,root) /etc/stormdesk/login.conf
 %dir /usr/libexec/stormdesk
 %attr(0755,root,root) /usr/libexec/stormdesk/early-files
 /usr/lib/systemd/system/stormdesk-login.service

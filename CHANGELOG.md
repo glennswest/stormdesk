@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (login.conf)
+- **fix:** an upgrade of `stormdesk-greeter` leaves `/etc/stormdesk/login.conf` alone: the package has it no more, as
+  stormdnf does not keep changed configuration files yet. Coming from 0.1.0-20261229024748.g32278c833800, the one
+  package that had it, set the automatic login again after the upgrade (#132).
+
 ### 2026-12-28 (external displays)
 - **feat:** Super+P goes through the ways to use a second screen: extend, mirror, only the external one, only the
   machine's own (#130, COMP-027).
