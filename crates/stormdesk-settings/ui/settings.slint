@@ -272,6 +272,9 @@ export component SettingsWindow inherits Window {
                         height: 100%;
                         content-height: max(rows.preferred-height, self.height);
                         rows := VerticalLayout {
+                            // What is smaller than its parent is in the middle by itself.
+                            x: 0px;
+                            y: 0px;
                             width: 100%;
                             height: self.preferred-height;
                             for k[r] in root.keys: line := Rectangle {

@@ -334,6 +334,10 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     picture(vm, "mouse")?;
     page(vm, 0)?;
     picture(vm, "appearance")?;
+    // Its rows begin right below Light and Dark: here is the first one's list.
+    vm.wait_for("the first row at the top", STEP, |s| {
+        is(s, 2 * 505, 2 * (32 + 120), LIGHT.surface[1])
+    })?;
     // The second row has the size of text, and the list its fifth.
     vm.point(2 * 580, 2 * (32 + 172), (w, h))?;
     vm.click()?;
