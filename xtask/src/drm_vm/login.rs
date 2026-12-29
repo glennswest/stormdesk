@@ -16,6 +16,7 @@ const fn on(name: &'static str, displays: &'static [&'static str]) -> Machine<'s
         name,
         displays,
         firmware: false,
+        small: false,
     }
 }
 
@@ -27,11 +28,22 @@ const SMALL: &[&str] = &["virtio-gpu-pci,xres=1024,yres=768"];
 /// What most monitors show.
 const LARGE: &[&str] = &["virtio-gpu-pci,xres=1920,yres=1080"];
 
+/// A small tablet's, with [`small_monitor`].
+const DENSE: &[&str] = &["virtio-gpu-pci,xres=1800,yres=1200"];
+
 /// Each in a guest of its own, with the target it boots to.
-pub(super) const CHECKS: [(Machine, &str, Check); 8] = [
+pub(super) const CHECKS: [(Machine, &str, Check); 9] = [
     (on("login", VIRTIO), "drm-test-login", check),
     (on("login-small", SMALL), "drm-test-login", check),
     (on("login-large", LARGE), "drm-test-login", check),
+    (
+        Machine {
+            small: true,
+            ..on("login-dense", DENSE)
+        },
+        "drm-test-login",
+        check_dense,
+    ),
     (on("tabs", VIRTIO), "drm-test-tabs", check_tabs),
     (on("good-boot", SMALL), "drm-test-tabs", check_good_boot),
     (on("early", VIRTIO), "drm-test-early", check_early),
@@ -215,6 +227,80 @@ fn check(vm: &mut Vm) -> Result<()> {
         std::thread::sleep(Duration::from_millis(200));
     }
     println!("    the machine shut down from the menu: seen");
+    Ok(())
+}
+
+/// COMP-025-b: on a small screen with many pixels all is drawn twice as large, by itself: the login, the
+/// panel, the menu, the pointer, and the terminal, whose cursor is where the text goes (TERM-011).
+fn check_dense(vm: &mut Vm) -> Result<()> {
+    let first = vm.wait_for("the greeter, twice as large", BOOT, |s| {
+        // The card is 360 wide, so 720 here.
+        let edge = |x: usize| is(s, x, s.height / 2, DARK.surface[1]);
+        edge(s.width / 2 - 340) && edge(s.width / 2 + 340)
+    })?;
+    let (w, h) = (first.width, first.height);
+    ensure!((w, h) == (1800, 1200), "the display is {w}x{h}");
+    ensure!(logo(&first, vm.logo, true), "the greeter has no logo");
+    picture(vm, "greeter")?;
+    vm.type_line(PASSWORD)?;
+    vm.wait_for_log("logged in", 1)?;
+    let Rgb(r, g, b) = LIGHT.surface[1];
+    vm.wait_for("the desktop with a panel of 80 pixels", STEP, |s| {
+        s.at(w / 2, h - 72) == [r, g, b] && s.bare(w / 2, h - 90) && s.bare(200, 200)
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+
+    // The pointer is 32 large, so 64 here: black, with a white edge.
+    vm.point(300, 300, (w, h))?;
+    let count = |s: &Screen, colour: [u8; 3]| {
+        let pixels = (290..370).flat_map(|y| (290..370).map(move |x| (x, y)));
+        pixels.filter(|(x, y)| s.at(*x, *y) == colour).count()
+    };
+    vm.wait_for("the pointer, twice as large", STEP, |s| {
+        count(s, [0; 3]) > 300 && count(s, [0xff; 3]) > 100
+    })?;
+
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("the menu", STEP, |s| {
+        is(s, 1200, h - 900, LIGHT.accent) && s.bare(w - 100, h - 200)
+    })?;
+    picture(vm, "menu")?;
+    // Terminal is the first favourite.
+    vm.point(160, h - 2 * 496, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the terminal", STEP, |s| {
+        s.at(w / 2, h / 2 + 200) == TERMINAL
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    // Longer than a line, so that it wraps.
+    vm.type_line(&format!("echo {}", "il".repeat(50)))?;
+    vm.type_line("uname -a | tee out")?;
+    std::thread::sleep(Duration::from_secs(2));
+    vm.tell("read-out")?;
+    vm.wait_for_log(&format!("written by {UID}: Linux "), 1)?;
+    vm.type_text("ls -l | tee out")?;
+    picture(vm, "terminal")?;
+    vm.keys(&["ret"])?;
+    vm.type_line("exit")?;
+    vm.wait_for("the terminal closed", STEP, |s| s.bare(w / 2, h / 2 + 200))?;
+
+    // Settings, made to fit: its Displays page has the scale in use.
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("the menu for Settings", STEP, |s| {
+        is(s, 1200, h - 900, LIGHT.accent)
+    })?;
+    vm.point(160, h - 2 * 464, (w, h))?;
+    vm.click()?;
+    vm.wait_for("Settings", STEP, |s| {
+        is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
+    picture(vm, "tiles")?;
+    // The third tile of its first row, below the title bar.
+    vm.point(2 * (24 + 2 * 184 + 84), 2 * (32 + 132), (w, h))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "displays")?;
+    println!("    all of it twice as large on a small screen: seen");
     Ok(())
 }
 

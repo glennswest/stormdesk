@@ -21,6 +21,7 @@ A window with a shell in it: `stormdesk-terminal`, the one app the first release
 | TERM-008 | MUST | M1 | The window's title is the one the program sets, else the shell's name. |
 | TERM-009 | MUST | M1 | A program's output cannot make the terminal send text of the program's choice to the shell: requests for the title or the clipboard are not answered, and control characters other than tab and newline are taken out of a paste. |
 | TERM-010 | MUST | M1 | The menu and the About view follow the light or dark scheme (THEME-009); the text area is dark in both, with colours of its own. |
+| TERM-011 | MUST | M1 | The text is drawn in a monospace font: the system's choice where its characters are all as wide, else the first installed family of which that is true, those called "mono" before the others. Where there is none, each character is drawn in a cell of its own. So the cursor, the selection and the text are at the same place at every scale. (#124) |
 
 ## Acceptance tests
 **TERM-003-a** — Given `ESC[1;38;5;196;48;2;1;2;3mX`, then X is bold, palette colour 196 on (1, 2, 3).
@@ -29,5 +30,7 @@ leaves it, then the screen and the cursor are as before.
 **TERM-005-a** — Given a 3-row screen and 5 lines printed, then two are in the scrollback, oldest first.
 **TERM-007-a** — Given a line longer than the width, when both its rows are selected, then the copy
 has no line break in it.
+**TERM-011-a** — Given text typed at a scale of 1, 1.5 or 2, along a line or wrapped onto the next, then the cursor's
+block is right after the last character; so it is on a system without a font configuration.
 **TERM-009-a** — Given a paste with `ESC[201~` in it while bracketed paste is on, then the program
 gets the escape character taken out, so the paste cannot end early.

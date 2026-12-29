@@ -131,6 +131,49 @@ pub fn logical_size(mode: (i32, i32), scale: f64) -> (i32, i32) {
     )
 }
 
+/// The scales a monitor can start at, all of them on the Displays page (SET-006).
+const SCALES: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
+/// The pixels an inch at which things are drawn as large as they are meant to be.
+const DENSITY: f64 = 108.0;
+/// A monitor with fewer pixels an inch than this is not scaled.
+const DENSE: f64 = 130.0;
+/// The logical pixels that a scale leaves at least, along the longer and the shorter side.
+const ROOM: (i32, i32) = (800, 600);
+/// What some monitors give for their size, which is only their shape.
+const SHAPES: [(u32, u32); 6] = [
+    (16, 9),
+    (16, 10),
+    (160, 90),
+    (160, 100),
+    (1600, 900),
+    (1600, 1000),
+];
+
+/// COMP-025: the scale for a monitor of `mode` pixels that is `size` millimetres large: the one that
+/// brings it nearest to [`DENSITY`]. 1 where the size is not known or cannot be true.
+pub fn natural_scale(mode: (i32, i32), size: Option<(u32, u32)>) -> f64 {
+    let Some((w, h)) = size.filter(|s| s.0 > 0 && s.1 > 0 && !SHAPES.contains(s)) else {
+        return 1.0;
+    };
+    let across = f64::from(mode.0) * 25.4 / f64::from(w);
+    let down = f64::from(mode.1) * 25.4 / f64::from(h);
+    let density = (across * down).sqrt();
+    // Pixels are square.
+    if !(0.7..=1.4).contains(&(across / down)) || density < DENSE {
+        return 1.0;
+    }
+    let roomy = |scale: f64| {
+        let (w, h) = logical_size(mode, scale);
+        w.max(h) >= ROOM.0 && w.min(h) >= ROOM.1
+    };
+    let off = |scale: &f64| (scale - density / DENSITY).abs();
+    SCALES
+        .into_iter()
+        .filter(|s| roomy(*s))
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .unwrap_or(1.0)
+}
+
 /// The arrangement for `monitors` (in connector order), with `overrides` (by connector) applied.
 pub fn resolve(
     monitors: &[Monitor],
@@ -521,5 +564,45 @@ mod tests {
         assert_eq!(fit_into(Rect::new(586, 334, 308, 232), area), (545, 301));
         assert_eq!(fit_into(Rect::new(10, 10, 100, 100), area), (10, 10));
         assert_eq!(fit_into(Rect::new(-50, 600, 1000, 100), area), (0, 433));
+    }
+
+    /// COMP-025-a.
+    #[test]
+    fn comp_025_a_the_scale_follows_the_monitors_size() {
+        for (what, mode, size, scale) in [
+            ("a 10 inch tablet", (1800, 1200), Some((210, 140)), 2.0),
+            ("the same on its side", (1200, 1800), Some((140, 210)), 2.0),
+            ("a 15.6 inch laptop", (1920, 1080), Some((344, 194)), 1.25),
+            ("one with four times", (3840, 2160), Some((344, 194)), 2.5),
+            ("a 24 inch monitor", (1920, 1080), Some((531, 299)), 1.0),
+            ("a 27 inch one, 4K", (3840, 2160), Some((597, 336)), 1.5),
+            ("a small screen", (1280, 800), Some((150, 94)), 1.25),
+            ("a smaller one", (800, 480), Some((108, 65)), 1.0),
+            ("a projector", (1920, 1080), None, 1.0),
+            ("no size", (3840, 2160), Some((0, 0)), 1.0),
+            ("a shape", (3840, 2160), Some((160, 90)), 1.0),
+            ("not square", (3840, 2160), Some((300, 300)), 1.0),
+        ] {
+            assert_eq!(natural_scale(mode, size), scale, "{what}");
+        }
+    }
+
+    /// COMP-025: what an arrangement says goes before it.
+    #[test]
+    fn a_saved_scale_goes_before_the_monitors_own() {
+        let mut m = monitor("eDP-1", "1", (1800, 1200));
+        m.scale = 2.0;
+        let saved = Arrangement {
+            monitor: vec![Placement {
+                connector: Some("eDP-1".into()),
+                scale: Some(1.5),
+                ..Placement::default()
+            }],
+        };
+        let monitors = [m];
+        let (own, _) = resolve(&monitors, &[], &[], &[]);
+        assert_eq!((own[0].scale, own[0].rect().w), (2.0, 900));
+        let (theirs, _) = resolve(&monitors, &[saved], &[], &[]);
+        assert_eq!((theirs[0].scale, theirs[0].rect().w), (1.5, 1200));
     }
 }

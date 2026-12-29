@@ -42,14 +42,39 @@ const NAMED: [(u8, u8, u8); 16] = [
     (0xf2, 0xf5, 0xf8),
 ];
 
-/// The system's monospace family (Slint takes fonts by family name only).
-pub fn monospace_family() -> String {
+/// The families to look for a monospace one in, the likeliest first: the system's own choice, those
+/// that are called so, the rest. A system without a font configuration has no choice of its own, and
+/// names all its families in its place.
+fn families() -> Vec<String> {
     let mut fonts = fontique::Collection::new(fontique::CollectionOptions::default());
-    let id = fonts
+    let ids: Vec<_> = fonts
         .generic_families(fontique::GenericFamily::Monospace)
-        .next();
-    id.and_then(|id| fonts.family_name(id).map(str::to_owned))
-        .unwrap_or_else(|| "monospace".into())
+        .collect();
+    let mut all: Vec<String> = ids
+        .into_iter()
+        .take(1)
+        .filter_map(|id| fonts.family_name(id).map(str::to_owned))
+        .collect();
+    let mut others: Vec<String> = fonts.family_names().map(str::to_owned).collect();
+    others.sort_by_key(|name| (!name.to_lowercase().contains("mono"), name.clone()));
+    all.extend(others);
+    all
+}
+
+/// TERM-011: have `window` draw in the first family whose characters are all as wide (Slint takes fonts by
+/// family name only). Whether there is one.
+fn choose_font(window: &TerminalWindow) -> bool {
+    let families = families();
+    for name in &families {
+        window.set_mono_family(name.into());
+        if window.get_even() {
+            return true;
+        }
+    }
+    warn!("no monospace font: each character is drawn in a cell of its own");
+    let first = families.first().map_or("monospace", String::as_str);
+    window.set_mono_family(first.into());
+    false
 }
 
 fn colour(c: Colour, default: Color) -> Color {
@@ -83,9 +108,14 @@ fn colours(s: Style, inverted: bool, selected: bool) -> (Color, Color) {
     (fg, bg)
 }
 
-/// A row as runs of cells that look the same. ASCII runs together; any other character is a run
-/// of its own, as it may come from another font with other widths.
-fn runs(line: &Line, cursor: Option<usize>, selected: impl Fn(usize) -> bool) -> Vec<Run> {
+/// A row as runs of cells that look the same. ASCII runs together where the font is `even`; any
+/// other character is a run of its own, as it may come from another font with other widths.
+fn runs(
+    line: &Line,
+    even: bool,
+    cursor: Option<usize>,
+    selected: impl Fn(usize) -> bool,
+) -> Vec<Run> {
     let mut out: Vec<Run> = Vec::new();
     let mut joins = false;
     for (col, cell) in line.cells.iter().enumerate() {
@@ -93,7 +123,7 @@ fn runs(line: &Line, cursor: Option<usize>, selected: impl Fn(usize) -> bool) ->
             continue;
         }
         let (fg, bg) = colours(cell.style, cursor == Some(col), selected(col));
-        let simple = cell.text.is_ascii();
+        let simple = even && cell.text.is_ascii();
         let run = Run {
             text: SharedString::from(cell.text.as_str()),
             col: int(col),
@@ -127,7 +157,7 @@ fn runs(line: &Line, cursor: Option<usize>, selected: impl Fn(usize) -> bool) ->
         && !last.underline
         && !last.strike
     {
-        // Only runs of ASCII have blanks at the end, one cell each.
+        // Only runs of ASCII have blanks at the end after something else, one cell each.
         let text = last.text.trim_end_matches(' ');
         let blanks = last.text.len() - text.len();
         if blanks > 0 {
@@ -198,6 +228,8 @@ struct Inner {
     window: slint::Weak<TerminalWindow>,
     term: Terminal,
     pty: Option<Pty>,
+    /// Whether the font's characters are all as wide.
+    even: bool,
     rows: Rc<VecModel<ModelRc<Run>>>,
     /// What each row shows, to change only the ones that differ.
     shown: Vec<Vec<Run>>,
@@ -254,7 +286,7 @@ impl Inner {
             let new = self
                 .term
                 .line(line)
-                .map(|l| runs(l, at, selected))
+                .map(|l| runs(l, self.even, at, selected))
                 .unwrap_or_default();
             let known = row < self.rows.row_count();
             if known && self.shown[row] == new {
@@ -281,7 +313,9 @@ impl Inner {
         let Some(w) = self.window.upgrade() else {
             return;
         };
-        let fit = |space: f32, cell: f32| (space / cell).floor().clamp(1.0, 1000.0) as usize;
+        // What is short of a cell by less than can be seen is a rounded one.
+        let fit =
+            |space: f32, cell: f32| (space / cell + 0.01).floor().clamp(1.0, 1000.0) as usize;
         let size = (
             fit(width, w.get_cell_width()).max(2),
             fit(height, w.get_cell_height()),
@@ -381,7 +415,7 @@ impl View {
     /// Open a terminal; `this` is the executable to start `program` through ([`crate::pty`]).
     pub fn new(this: PathBuf, program: &Program, home: Option<PathBuf>) -> anyhow::Result<Self> {
         let window = TerminalWindow::new()?;
-        window.set_mono_family(monospace_family().into());
+        let even = choose_font(&window);
         window.set_background_colour(BACKGROUND);
         window.set_cursor_colour(FOREGROUND);
         stormdesk_platform::show_os!(&window, Product);
@@ -410,6 +444,7 @@ impl View {
             window: window.as_weak(),
             term: Terminal::new(size.0, size.1),
             pty: Some(pty),
+            even,
             rows,
             shown: Vec::new(),
             back: 0,
@@ -552,7 +587,7 @@ mod tests {
 
     #[test]
     fn like_cells_are_one_run() {
-        let r = runs(&line("ab\x1b[31mcd\x1b[m漢e"), None, |_| false);
+        let r = runs(&line("ab\x1b[31mcd\x1b[m漢e"), true, None, |_| false);
         let texts: Vec<(&str, i32, i32)> = r
             .iter()
             .map(|r| (r.text.as_str(), r.col, r.cells))
@@ -562,17 +597,28 @@ mod tests {
             [("ab", 0, 2), ("cd", 2, 2), ("漢", 4, 2), ("e", 6, 1)]
         );
         assert!(!r[0].filled);
-        assert!(runs(&line(""), None, |_| false).is_empty());
+        assert!(runs(&line(""), true, None, |_| false).is_empty());
     }
 
     #[test]
     fn cursor_and_selection_show() {
-        let r = runs(&line("abc"), Some(1), |c| c == 2);
+        let r = runs(&line("abc"), true, Some(1), |c| c == 2);
         assert_eq!(r.len(), 3);
         assert_eq!((r[1].fg, r[1].bg), (BACKGROUND, FOREGROUND));
         assert_eq!(r[2].bg, SELECTION);
         // The cursor after the text is drawn too.
-        assert_eq!(runs(&line("a"), Some(1), |_| false).len(), 2);
+        assert_eq!(runs(&line("a"), true, Some(1), |_| false).len(), 2);
+    }
+
+    /// TERM-011: without a monospace font every character starts at its own cell.
+    #[test]
+    fn an_uneven_font_is_drawn_cell_by_cell() {
+        let r = runs(&line("ab c"), false, None, |_| false);
+        let at: Vec<(&str, i32, i32)> = r
+            .iter()
+            .map(|r| (r.text.as_str(), r.col, r.cells))
+            .collect();
+        assert_eq!(at, [("a", 0, 1), ("b", 1, 1), (" ", 2, 1), ("c", 3, 1)]);
     }
 
     #[test]

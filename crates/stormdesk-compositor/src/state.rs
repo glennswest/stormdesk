@@ -627,6 +627,8 @@ pub struct State {
     dark: bool,
     /// COMP-013: nothing fades.
     reduce_motion: bool,
+    /// The pointer's size the user chose, in logical pixels (THEME-011).
+    cursor_size: Option<u32>,
     /// Nothing fades, whatever the shell says.
     still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
@@ -763,6 +765,7 @@ impl State {
             painter: RefCell::new(None),
             dark: false,
             reduce_motion: false,
+            cursor_size: None,
             still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
@@ -1066,6 +1069,9 @@ impl State {
             }
             &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
             &ShellToCompositor::SetReduceMotion { on } => self.reduce_motion = on,
+            &ShellToCompositor::SetCursorSize { size } => {
+                self.cursor_size = Some(u32::from(size)).filter(|s| CURSOR_SIZES.contains(s));
+            }
             &ShellToCompositor::SwitchTerminal { terminal } => {
                 self.vt_request = Some(i32::from(terminal));
             }
@@ -1114,6 +1120,7 @@ impl State {
     pub fn shell_ended(&mut self) {
         self.dark = false;
         self.reduce_motion = false;
+        self.cursor_size = None;
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -2006,6 +2013,17 @@ impl State {
         // compositor draws. A new window goes on top but does not take focus unless it was
         // activated with a good token (COMP-005).
         self.place_at(&window, (spot.x, spot.y));
+        // One that is larger than the room there is made to fit, as far as it lets itself.
+        let least = window
+            .toplevel()
+            .map_or((0, 0), |t| size_limits(t.wl_surface()).0);
+        let fits = (spot.w.max(least.0), (spot.h - th).max(least.1).max(1));
+        if (fits.0 < geo.size.w || fits.1 < geo.size.h)
+            && let Some(t) = window.toplevel()
+        {
+            t.with_pending_state(|s| s.size = Some(fits.into()));
+            t.send_pending_configure();
+        }
         let (maximize, focus) = with_wm(&window, |d| {
             (
                 std::mem::take(&mut d.maximize_on_map),
@@ -2127,6 +2145,9 @@ impl State {
         }
     }
 }
+
+/// The pointer sizes that can be asked for, in logical pixels.
+pub(crate) const CURSOR_SIZES: std::ops::RangeInclusive<u32> = 8..=256;
 
 /// The client's minimum and maximum window size; 0 means no limit.
 fn size_limits(surface: &WlSurface) -> ((i32, i32), (i32, i32)) {
@@ -3142,6 +3163,11 @@ impl State {
     }
 
     /// Whether window `id` still exists.
+    /// The pointer's size the user chose, if any.
+    pub(crate) fn cursor_size(&self) -> Option<u32> {
+        self.cursor_size
+    }
+
     pub(crate) fn has_window(&self, id: u64) -> bool {
         self.window_by_id(id).is_some()
     }

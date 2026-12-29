@@ -405,7 +405,7 @@ impl Canvas {
                     }
                 }
                 SceneItem::Cursor { icon, at } => {
-                    let (cursor, hotspot) = art.cursor(icon, scale);
+                    let (cursor, hotspot) = art.cursor(icon, state.cursor_size(), scale);
                     let item = picture(Id::Cursor, cursor, at - hotspot, scale);
                     pointer = Some(item.mark.area);
                     items.push(item);

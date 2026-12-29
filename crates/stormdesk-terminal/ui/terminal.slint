@@ -37,8 +37,11 @@ export component TerminalWindow inherits Window {
     in property <[Licence]> licences;
     in-out property <bool> about-open;
     in-out property <bool> menu-open;
-    out property <length> cell-width: max(1px, measure.preferred-width / 20);
+    // Over many characters, as a text's width is a whole number of pixels.
+    out property <length> cell-width: max(1px, measure.preferred-width / 200);
     out property <length> cell-height: max(1px, measure.preferred-height);
+    // Whether every character of the font is as wide as the others.
+    out property <bool> even: abs(measure.preferred-width / 1px - narrow.preferred-width / 1px) < 2;
     out property <bool> has-focus: keys.has-focus;
     property <length> margin: Tokens.space-1;
     property <length> menu-x;
@@ -59,8 +62,9 @@ export component TerminalWindow inherits Window {
     changed has-focus => { root.focus-changed(); }
 
     title: root.window-title;
-    preferred-width: 80 * root.cell-width + 2 * root.margin;
-    preferred-height: 24 * root.cell-height + 2 * root.margin;
+    // Whole pixels, or the last column would not fit.
+    preferred-width: ceil((80 * root.cell-width + 2 * root.margin) / 1px) * 1px;
+    preferred-height: ceil((24 * root.cell-height + 2 * root.margin) / 1px) * 1px;
     min-width: 160px;
     min-height: 80px;
     background: root.background-colour;
@@ -97,7 +101,15 @@ export component TerminalWindow inherits Window {
 
     measure := Text {
         visible: false;
-        text: "MMMMMMMMMMMMMMMMMMMM";
+        property <string> some: "MMMMMMMMMMMMMMMMMMMM";
+        text: self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some;
+        font-family: root.mono-family;
+        font-size: Tokens.font-1;
+    }
+    narrow := Text {
+        visible: false;
+        property <string> some: "iiiiiiiiiiiiiiiiiiii";
+        text: self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some;
         font-family: root.mono-family;
         font-size: Tokens.font-1;
     }

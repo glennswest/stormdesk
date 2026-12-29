@@ -78,7 +78,7 @@ impl Picture {
 }
 
 /// The cursor size where `XCURSOR_SIZE` does not say, in pixels.
-const THEME_SIZE: u32 = 24;
+pub(crate) const THEME_SIZE: u32 = 32;
 
 /// The cursor size `XCURSOR_SIZE` asks for, or [`THEME_SIZE`] where it says nothing usable.
 fn theme_size(env: Option<&str>) -> u32 {
@@ -142,7 +142,7 @@ impl Themed {
 }
 
 /// A plain arrow pointing up and left, `size` pixels square, with its hotspot at the tip: the
-/// cursor where the theme has none. White with a black edge.
+/// cursor where the theme has none. Black with a white edge.
 pub(crate) fn arrow(size: u32) -> (Picture, (i32, i32)) {
     let s = size.max(8) as i32;
     // Inside the arrow: left of the long edge, above the short one, and right of the left edge.
@@ -157,9 +157,9 @@ pub(crate) fn arrow(size: u32) -> (Picture, (i32, i32)) {
             let px: [u8; 4] = if !inside(x, y) {
                 [0, 0, 0, 0]
             } else if inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1) {
-                [0xff, 0xff, 0xff, 0xff]
-            } else {
                 [0, 0, 0, 0xff]
+            } else {
+                [0xff, 0xff, 0xff, 0xff]
             };
             argb.extend_from_slice(&px);
         }
@@ -245,7 +245,7 @@ mod tests {
     fn the_size_follows_the_environment() {
         assert_eq!(theme_size(None), THEME_SIZE);
         assert_eq!(theme_size(Some("48")), 48);
-        assert_eq!(theme_size(Some(" 32 ")), 32);
+        assert_eq!(theme_size(Some(" 24 ")), 24);
         assert_eq!(theme_size(Some("huge")), THEME_SIZE);
         assert_eq!(theme_size(Some("0")), THEME_SIZE);
     }
@@ -256,8 +256,8 @@ mod tests {
         assert_eq!((picture.width, picture.height), (24, 24));
         assert_eq!(hotspot, (0, 0));
         let at = |x: usize, y: usize| &picture.argb[(y * 24 + x) * 4..][..4];
-        assert_eq!(at(0, 0), [0, 0, 0, 0xff], "the tip is the black edge");
-        assert_eq!(at(4, 12), [0xff, 0xff, 0xff, 0xff], "white inside");
+        assert_eq!(at(0, 0), [0xff, 0xff, 0xff, 0xff], "the tip is the white edge");
+        assert_eq!(at(4, 12), [0, 0, 0, 0xff], "black inside");
         assert_eq!(at(20, 2), [0, 0, 0, 0], "clear outside");
     }
 

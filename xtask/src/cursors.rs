@@ -1,6 +1,6 @@
 //! THEME-006: stormdesk's own cursor theme, drawn here. Every cursor-shape-v1 name is a picture
-//! made of simple shapes on a 32-unit grid, white with a black edge, rasterized with 4×4
-//! supersampling at 24, 32 and 48 px and written as Xcursor files under
+//! made of simple shapes on a 32-unit grid, black with a white edge so that it shows on light and on
+//! dark, rasterized with 4×4 supersampling at 24, 32, 48, 64 and 96 px and written as Xcursor files under
 //! `assets/icons/stormdesk/cursors/`. `cargo xtask cursors` writes them; `cargo xtask
 //! check-cursors` (part of `ci`) fails when the committed files differ from what this draws.
 
@@ -10,13 +10,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 /// The sizes each cursor is drawn at, in pixels.
-const SIZES: [u32; 3] = [24, 32, 48];
+const SIZES: [u32; 5] = [24, 32, 48, 64, 96];
 /// The design grid: shapes are drawn in units of `size / GRID` pixels.
 const GRID: f32 = 32.0;
 /// Subsamples per pixel, each way.
 const SS: usize = 4;
-/// The black edge around the white shape, in grid units.
-const EDGE: f32 = 1.25;
+/// The white edge around the black shape, in grid units.
+const EDGE: f32 = 2.0;
 
 type Pt = (f32, f32);
 
@@ -470,9 +470,9 @@ fn render(ops: &[Op], size: u32) -> Vec<u32> {
                 for sx in 0..SS {
                     let i = (y * SS + sy) * n + x * SS + sx;
                     if mask[i] {
-                        white += 1;
                         any += 1;
                     } else if dist[i] <= edge {
+                        white += 1;
                         any += 1;
                     }
                 }
@@ -626,19 +626,15 @@ mod tests {
         assert_eq!(names, SHAPES);
     }
 
-    /// Each picture has a white body, a black edge, transparent margins, and its hotspot on
+    /// Each picture has a black body, a white edge, transparent margins, and its hotspot on
     /// or next to what it draws; no two look the same.
     #[test]
-    fn pictures_are_white_with_an_edge() {
+    fn pictures_are_black_with_an_edge() {
         let mut seen = Vec::new();
         for (name, ops, hot) in designs() {
             let px = render(&ops, 32);
             let white = px.iter().filter(|&&p| p == 0xffff_ffff).count();
-            // The edge: opaque enough and dark.
-            let black = px
-                .iter()
-                .filter(|&&p| p >> 24 > 0x80 && (p >> 16) & 0xff < 0x80)
-                .count();
+            let black = px.iter().filter(|&&p| p == 0xff00_0000).count();
             assert!(white > 12, "{name}: {white} white");
             assert!(black > 12, "{name}: {black} black");
             assert_eq!(px[0] >> 24, 0, "{name}: corner");
@@ -663,7 +659,7 @@ mod tests {
         let f = xcursor(&ops, hot);
         assert_eq!(&f[0..4], b"Xcur");
         let word = |at: usize| u32::from_le_bytes([f[at], f[at + 1], f[at + 2], f[at + 3]]);
-        assert_eq!(word(12), 3);
+        assert_eq!(word(12) as usize, SIZES.len());
         let mut expected = 16 + 12 * SIZES.len();
         for (i, size) in SIZES.into_iter().enumerate() {
             let toc = 16 + 12 * i;

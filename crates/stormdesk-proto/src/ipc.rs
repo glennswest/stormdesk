@@ -115,6 +115,10 @@ pub enum ShellToCompositor {
     SwitchTerminal {
         terminal: u8,
     },
+    /// THEME-011: draw named cursors this large, in logical pixels.
+    SetCursorSize {
+        size: u16,
+    },
 }
 
 /// A toplevel as the shell's window list sees it.

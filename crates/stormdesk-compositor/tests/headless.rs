@@ -226,11 +226,12 @@ impl WindowHandler for Client {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &Window,
-        _: WindowConfigure,
+        configure: WindowConfigure,
         _: u32,
     ) {
-        match self.role.clone() {
-            Role::Toplevel { size: (w, h), .. } if !self.drawn => self.draw(w, h),
+        match (self.role.clone(), configure.new_size) {
+            (Role::Toplevel { size: (w, h), .. }, _) if !self.drawn => self.draw(w, h),
+            (Role::Toplevel { .. }, (Some(w), Some(h))) => self.draw(w.get(), h.get()),
             _ => {}
         }
     }
@@ -293,6 +294,22 @@ fn comp_004_a_new_window_is_centred() {
     let w = &comp.state().windows()[0];
     assert_eq!(w.geometry, Rect::new(560, 240, 800, 600));
     assert_eq!(w.app_id.as_deref(), Some("org.stormdesk.Test"));
+    client.finish();
+}
+
+/// COMP-004-b: a window larger than the output is asked to fit it, and placed at its top left.
+#[test]
+fn comp_004_b_a_window_too_large_is_asked_to_fit() {
+    let mut comp = Headless::new((900, 560)).unwrap();
+    let client = start(&mut comp, toplevel("org.stormdesk.Test", 1000, 700));
+    let fits = comp
+        .run_until(LIMIT, |s| {
+            s.windows()
+                .first()
+                .is_some_and(|w| w.geometry == Rect::new(0, 0, 900, 560))
+        })
+        .unwrap();
+    assert!(fits, "{:?}", comp.state().windows());
     client.finish();
 }
 

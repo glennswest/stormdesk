@@ -39,6 +39,7 @@ async fn reads_stored_settings_then_follows_changes() {
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
+        ("appearance.pointer-size", "large"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
         ("window-list.all-workspaces", "false"),
@@ -68,6 +69,7 @@ async fn reads_stored_settings_then_follows_changes() {
         ShellSettings {
             dark: true,
             reduce_motion: true,
+            pointer_size: 48,
             panel_height: 32,
             edge: Edge::Top,
             all_workspaces: false,
@@ -126,6 +128,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
+        ("appearance.pointer-size", "large"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
         ("window-list.all-workspaces", "false"),

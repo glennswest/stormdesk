@@ -137,3 +137,108 @@ fn a_shell_in_a_window() {
     assert!(child.wait().unwrap().success());
     std::fs::remove_dir_all(&out).unwrap();
 }
+
+/// Say it is ready once `$TEXT` is on the screen, with the cursor after it.
+const TYPED: &str = r#"printf '%s' "$TEXT"; printf '\033]0;typed\007'; read -r last"#;
+
+/// The terminal's foreground, in which the cursor is drawn.
+const FOREGROUND: [u8; 3] = [0xd8, 0xdc, 0xe2];
+
+/// TERM-011-a: with `count` characters typed on an output of this `scale`, the cursor is right after the
+/// last. `fonts` is the font configuration, where it is not the system's.
+fn the_cursor_is_after(count: usize, scale: f64, fonts: Option<&str>) {
+    let what = format!("{count} characters at {scale}, fonts {fonts:?}");
+    let mut comp = Headless::new((1800, 1200)).unwrap();
+    comp.state_mut().set_output_scale(scale);
+    let stream = OwnedFd::from(comp.connect().unwrap());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_stormdesk-terminal"));
+    if let Some(file) = fonts {
+        command.env("FONTCONFIG_FILE", file);
+    }
+    let mut child = command
+        .args(["-e", "/bin/sh", "-c", TYPED])
+        .env("WAYLAND_SOCKET", "0")
+        // Narrow ones, which a font that is not monospace would draw far to the left, and a wide one.
+        .env("TEXT", "i".repeat(count - 1) + "M")
+        .stdin(Stdio::from(stream))
+        .spawn()
+        .unwrap();
+    wait_title(&mut comp, "typed");
+    let g = terminal(&comp).unwrap().geometry;
+    let centre = (f64::from(g.x + g.w / 2), f64::from(g.y + g.h / 2));
+    comp.state_mut().pointer_motion(centre, 1);
+    comp.state_mut().pointer_button(BTN_LEFT, true, 2);
+    comp.state_mut().pointer_button(BTN_LEFT, false, 3);
+    assert!(comp.run_until(LIMIT, |s| s.focused().is_some()).unwrap());
+    comp.run_until(Duration::from_millis(500), |_| false)
+        .unwrap();
+
+    let shot = comp.state().screenshot();
+    let at = |x: i32, y: i32| {
+        let i = usize::try_from((y * shot.width + x) * 4).unwrap();
+        [shot.bytes[i + 2], shot.bytes[i + 1], shot.bytes[i]]
+    };
+    // The cursor is a block: no character has a line as long in the text's colour.
+    let block = |x: i32| {
+        let mut top = g.y;
+        for y in g.y..g.y + g.h {
+            if at(x, y) != FOREGROUND {
+                if y - top >= 13 {
+                    return Some((top, y));
+                }
+                top = y + 1;
+            }
+        }
+        None
+    };
+    let columns: Vec<(i32, (i32, i32))> = (g.x..g.x + g.w)
+        .filter_map(|x| Some((x, block(x)?)))
+        .collect();
+    let (&(left, (top, bottom)), &(right, _)) = (
+        columns.first().expect("a cursor"),
+        columns.last().expect("a cursor"),
+    );
+    let width = right - left + 1;
+    assert!((5..=13).contains(&width), "{what}: {width} wide");
+    assert_eq!(
+        columns.len(),
+        usize::try_from(width).unwrap(),
+        "{what}: one block"
+    );
+    // On the row where the text ends, of 80 columns.
+    let row = i32::try_from((count - 1) / 80).unwrap();
+    assert_eq!((top - g.y) / (bottom - top), row, "{what}");
+    let bright = |x: &i32| (top..bottom).any(|y| at(*x, y).iter().all(|c| *c > 0x60));
+    let first = (g.x..left).find(bright).expect("text before the cursor");
+    let last = (g.x..left).rfind(bright).expect("text before the cursor");
+    assert!(
+        left - last - 1 <= width / 2,
+        "{what}: the cursor is at {left}, the text ends at {last}"
+    );
+    let cells = f64::from(left - first) * 80.0 / f64::from(g.w);
+    let typed = f64::from(i32::try_from((count - 1) % 80 + 1).unwrap());
+    assert!(
+        (cells - typed).abs() < 2.0,
+        "{what}: {cells} cells of text, {typed} typed"
+    );
+
+    tap(&mut comp, KEY_ENTER);
+    assert!(comp.run_until(LIMIT, |s| s.windows().is_empty()).unwrap());
+    assert!(child.wait().unwrap().success());
+}
+
+/// TERM-011-a, along a line and after it wrapped.
+#[test]
+fn term_011_a_the_cursor_is_where_the_text_goes() {
+    for scale in [1.0, 1.5, 2.0] {
+        for count in [70, 100] {
+            the_cursor_is_after(count, scale, None);
+        }
+    }
+}
+
+/// TERM-011-a on a system without a font configuration, where nothing says which font is monospace (#124).
+#[test]
+fn term_011_a_without_a_font_configuration() {
+    the_cursor_is_after(70, 1.0, Some("/nonexistent/fonts.conf"));
+}

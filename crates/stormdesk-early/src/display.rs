@@ -15,7 +15,7 @@ use rustix::fs::{Dir, Mode, OFlags, openat};
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
-use slint::platform::{Platform, WindowAdapter};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{PhysicalSize, PlatformError};
 use stormdesk_compositor::devices::{self, DeviceEvent, Kind};
 use stormdesk_compositor::drm::{FirstMode, heads};
@@ -67,12 +67,16 @@ struct Picture {
 }
 
 impl Picture {
-    fn new(size: (u32, u32)) -> Result<Self> {
+    /// Of `size` pixels, drawn at `scale` (COMP-025).
+    fn new(size: (u32, u32), scale: f64) -> Result<Self> {
         let view = BootView::new()?;
         view.early();
         let window = MADE
             .with(|m| m.borrow_mut().take())
             .context("Slint made no window")?;
+        window.dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale as f32,
+        });
         window.set_size(PhysicalSize::new(size.0, size.1));
         view.show()?;
         Ok(Self {
@@ -137,7 +141,7 @@ impl Monitor {
             head,
             buffer,
             frame,
-            picture: Picture::new(size)?,
+            picture: Picture::new(size, head.scale)?,
             lit: false,
         })
     }
@@ -398,7 +402,8 @@ impl Displays {
         Some(Firmware {
             stride: read("stride")?.trim().parse().ok()?,
             depth,
-            picture: Picture::new((w.parse().ok()?, h.parse().ok()?)).ok()?,
+            // Nothing says how large it is.
+            picture: Picture::new((w.parse().ok()?, h.parse().ok()?), 1.0).ok()?,
             file: File::from(self.open("fb0").ok()?),
         })
     }

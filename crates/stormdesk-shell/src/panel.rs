@@ -210,6 +210,8 @@ pub struct Shared {
     /// The colour scheme and reduced motion the compositor was told.
     dark: Cell<bool>,
     reduce_motion: Cell<bool>,
+    /// The pointer's size it was told; it has its own at first.
+    pointer_size: Cell<u16>,
     items: Rc<VecModel<GroupItem>>,
     wiring: Wiring,
     /// The menu waiting for its host, and what the entries of the open menu do.
@@ -267,6 +269,7 @@ impl Shared {
             all_workspaces: Cell::new(opts.settings.all_workspaces),
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
+            pointer_size: Cell::new(ShellSettings::default().pointer_size),
             items: Rc::new(VecModel::default()),
             wiring,
             pending_menu: RefCell::new(None),
@@ -447,6 +450,13 @@ impl Shared {
     fn set_reduce_motion(&self, on: bool) {
         if self.reduce_motion.replace(on) != on {
             self.send(ShellToCompositor::SetReduceMotion { on });
+        }
+    }
+
+    /// Tell the compositor how large the pointer is (THEME-011), once it is not as large as by itself.
+    fn set_pointer_size(&self, size: u16) {
+        if self.pointer_size.replace(size) != size {
+            self.send(ShellToCompositor::SetCursorSize { size });
         }
     }
 
@@ -1004,6 +1014,7 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
     shared.set_dark(settings.dark);
     shared.set_reduce_motion(settings.reduce_motion);
+    shared.set_pointer_size(settings.pointer_size);
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
     shared.set_all_workspaces(settings.all_workspaces);
@@ -1340,6 +1351,10 @@ mod tests {
         for on in [false, true, true] {
             shared.set_reduce_motion(on);
         }
+        // THEME-011: the pointer's size likewise.
+        for size in [32, 48, 48, 32] {
+            shared.set_pointer_size(size);
+        }
         drop(shared);
         let mut told = Vec::new();
         while let Ok(m) = stormdesk_proto::ipc::read_frame::<_, ShellToCompositor>(&mut theirs) {
@@ -1347,7 +1362,8 @@ mod tests {
         }
         let scheme = |dark| ShellToCompositor::SetColorScheme { dark };
         let still = ShellToCompositor::SetReduceMotion { on: true };
-        assert_eq!(told, [scheme(true), scheme(false), still]);
+        let size = |size| ShellToCompositor::SetCursorSize { size };
+        assert_eq!(told, [scheme(true), scheme(false), still, size(48), size(32)]);
     }
 
     /// The compositor's feed replaces the list's windows (#21).

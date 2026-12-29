@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (small screens with many pixels)
+- **feat:** a monitor starts at a scale that suits its size: a 10 inch screen of 1800 × 1200 is drawn twice as large, from
+  the boot screen on. Settings, Displays still changes it, for each set of monitors (#125, COMP-025).
+- **change:** the pointer is black with a white edge and a third larger, and follows the scale; its size is a choice on
+  the Appearance page (#125, THEME-006, THEME-011). The private protocol is version 8, so log out after the upgrade.
+- **fix:** the terminal's cursor is where the text goes. On a system without a font configuration the terminal took the
+  first font it found for its monospace one, and drew the cursor far to the right of the text (#124, TERM-011).
+- **fix:** a new window that is larger than the space above the panel is made to fit (COMP-004).
+- **fix:** the packages' icons and cursors can be read by every user, not only by root (#126).
+
 ### 2026-12-28 (the operating system's name and logo)
 - **change:** the boot screen, the login and About say what operating system this is, with its logo, from
   `/etc/os-release`: "StormCOS Lite" there, not "stormdesk". The menu has "About StormCOS Lite", and the desktop's own

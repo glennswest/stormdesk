@@ -32,7 +32,7 @@ use smithay::utils::DeviceFd;
 use stormdesk_proto::login::KEEP_ENV;
 use tracing::{debug, info, warn};
 
-use crate::arrangement::{Monitor, MonitorMode};
+use crate::arrangement::{Monitor, MonitorMode, natural_scale};
 use crate::devices::{self, Device, DeviceEvent, Kind, Properties, Retry};
 use crate::display::{CardError, Screen, failed};
 use crate::edid::{self, Identity};
@@ -954,6 +954,9 @@ fn connected(
             model: name.clone(),
             serial: String::new(),
         });
+    // COMP-025.
+    let scale = natural_scale(modes[0].0.size(), info.size());
+    debug!(output = name, size = ?info.size(), scale, "a monitor and its size in mm");
     let (monitor_modes, modes) = modes.into_iter().unzip();
     Some(Connected {
         connector: handle,
@@ -963,7 +966,7 @@ fn connected(
             model: identity.model,
             serial: identity.serial,
             modes: monitor_modes,
-            scale: 1.0,
+            scale,
         },
         modes,
         crtcs,
@@ -976,6 +979,8 @@ pub struct FirstMode {
     pub connector: connector::Handle,
     pub crtc: crtc::Handle,
     pub mode: KmsMode,
+    /// What it is drawn at (COMP-025).
+    pub scale: f64,
 }
 
 /// The monitors of a display device nobody uses, each as this backend starts it: a program that
@@ -993,6 +998,7 @@ pub fn heads(device: &impl ControlDevice) -> std::io::Result<Vec<FirstMode>> {
             connector: f.connector,
             crtc: crtc?,
             mode: *f.modes.first()?,
+            scale: f.monitor.scale,
         })
     });
     Ok(heads.collect())

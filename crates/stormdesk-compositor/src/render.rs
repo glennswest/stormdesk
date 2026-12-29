@@ -13,7 +13,7 @@ use stormdesk_theme::{Background, Variant};
 use tracing::{debug, warn};
 
 use crate::decoration::{Look, TITLE_BAR};
-use crate::state::State;
+use crate::state::{CURSOR_SIZES, State};
 
 /// The compositor's own pictures, kept between frames.
 #[derive(Debug)]
@@ -83,13 +83,15 @@ impl Artwork {
         self.titles.get(&key).map(|(_, b)| Arc::clone(b))
     }
 
-    /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`.
+    /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`; `size`
+    /// logical pixels large, or as the environment has it.
     pub(crate) fn cursor(
         &mut self,
         icon: CursorIcon,
+        size: Option<u32>,
         scale: f64,
     ) -> (Arc<Picture>, Point<f64, Logical>) {
-        let (picture, hotspot) = self.cursors.get(icon, scale);
+        let (picture, hotspot) = self.cursors.get(icon, size, scale);
         (Arc::clone(picture), *hotspot)
     }
 }
@@ -166,7 +168,7 @@ impl Picture {
 }
 
 /// The cursor size where `XCURSOR_SIZE` does not say, in logical pixels.
-const CURSOR_SIZE: u32 = 24;
+const CURSOR_SIZE: u32 = 32;
 /// The cursor theme where `XCURSOR_THEME` does not say: our own (THEME-006).
 const CURSOR_THEME: &str = "stormdesk";
 
@@ -179,8 +181,8 @@ type Cursor = (Arc<Picture>, Point<f64, Logical>);
 struct Cursors {
     theme: xcursor::CursorTheme,
     size: u32,
-    /// By name and by size in pixels.
-    loaded: HashMap<(CursorIcon, u32), Cursor>,
+    /// By name, size in logical pixels and size in pixels.
+    loaded: HashMap<(CursorIcon, u32, u32), Cursor>,
 }
 
 impl Cursors {
@@ -192,7 +194,7 @@ impl Cursors {
         let size = std::env::var("XCURSOR_SIZE")
             .ok()
             .and_then(|s| s.trim().parse().ok())
-            .filter(|s| (8..=256).contains(s))
+            .filter(|s| CURSOR_SIZES.contains(s))
             .unwrap_or(CURSOR_SIZE);
         Self {
             theme: xcursor::CursorTheme::load(&name),
@@ -201,10 +203,11 @@ impl Cursors {
         }
     }
 
-    fn get(&mut self, icon: CursorIcon, scale: f64) -> &Cursor {
-        let want = (f64::from(self.size) * scale).round().max(1.0) as u32;
-        let (theme, size) = (&self.theme, self.size);
-        self.loaded.entry((icon, want)).or_insert_with(|| {
+    fn get(&mut self, icon: CursorIcon, size: Option<u32>, scale: f64) -> &Cursor {
+        let size = size.unwrap_or(self.size);
+        let want = (f64::from(size) * scale).round().max(1.0) as u32;
+        let theme = &self.theme;
+        self.loaded.entry((icon, size, want)).or_insert_with(|| {
             load_cursor(theme, icon, size, want).unwrap_or_else(|| {
                 debug!(name = icon.name(), "the cursor theme has no such cursor");
                 arrow(size, want)
@@ -255,7 +258,7 @@ fn nearest_size(sizes: impl Iterator<Item = u32>, want: u32) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-/// A plain arrow with its tip at the hotspot, white with a black edge: the cursor where the theme
+/// A plain arrow with its tip at the hotspot, black with a white edge: the cursor where the theme
 /// has none.
 fn arrow(size: u32, want: u32) -> Cursor {
     let s = want.clamp(8, 1024) as i32;
@@ -268,8 +271,8 @@ fn arrow(size: u32, want: u32) -> Cursor {
                 .any(|(dx, dy)| !inside(x + dx, y + dy));
             argb.push(match (inside(x, y), edge) {
                 (false, _) => [0; 4],
-                (true, true) => [0, 0, 0, 0xff],
-                (true, false) => [0xff; 4],
+                (true, true) => [0xff; 4],
+                (true, false) => [0, 0, 0, 0xff],
             });
         }
     }
@@ -330,8 +333,11 @@ mod tests {
             size: 24,
             loaded: HashMap::new(),
         };
-        let (picture, hotspot) = cursors.get(CursorIcon::Wait, 2.0);
+        let (picture, hotspot) = cursors.get(CursorIcon::Wait, None, 2.0);
         assert_eq!((picture.pixels, picture.size), ((48, 48), (24, 24)));
         assert_eq!((hotspot.x, hotspot.y), (0.0, 0.0));
+        // THEME-011: another size with as many pixels is another picture.
+        let (picture, _) = cursors.get(CursorIcon::Wait, Some(48), 1.0);
+        assert_eq!((picture.pixels, picture.size), ((48, 48), (48, 48)));
     }
 }

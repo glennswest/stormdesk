@@ -117,6 +117,7 @@ const COLOR_SCHEME: &str = "appearance.color-scheme";
 const FOLLOWED: &[&str] = &[
     COLOR_SCHEME,
     "appearance.reduce-motion",
+    "appearance.pointer-size",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",

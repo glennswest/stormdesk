@@ -243,7 +243,7 @@ impl Shared {
                     .as_mut()
                     .and_then(|t| t.show(*shape, &self.cursor_surface))
                     .or_else(|| {
-                        let (picture, hotspot) = cursor::arrow(24);
+                        let (picture, hotspot) = cursor::arrow(cursor::THEME_SIZE);
                         let mut pool = self.pictures.borrow_mut();
                         let pool = pool.as_mut()?;
                         picture.paint(&self.cursor_surface, pool).then_some(hotspot)

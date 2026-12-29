@@ -3,6 +3,8 @@
 #   packaging/build-rpm.sh PROGRAMS OUTDIR
 # PROGRAMS is the directory with the release programs.
 set -euo pipefail
+# What is packaged is for every user, whatever the umask of who builds it is.
+umask 022
 programs=$(realpath "${1:?directory of the programs}")
 mkdir -p "${2:?output directory}"
 out=$(realpath "$2")
@@ -34,6 +36,8 @@ install -D -m 644 data/portal/stormdesk-portals.conf "$stage/usr/share/xdg-deskt
 install -D -m 644 crates/stormdesk-theme/third-party.txt "$stage/usr/share/doc/stormdesk/third-party.txt"
 mkdir -p "$stage/usr/share/icons"
 cp -r assets/icons/stormdesk "$stage/usr/share/icons/"
+# The checkout's own modes came along (#126).
+chmod -R u=rwX,go=rX "$stage/usr/share"
 rpmbuild -bb --quiet --define "_topdir $work/top" --define "_buildhost stormdesk.invalid" \
   --define "use_source_date_epoch_as_buildtime 1" --define "build_mtime_policy clamp_to_source_date_epoch" \
   --define "VERSION $version" --define "RELEASE $release" --define "COMMIT $commit" --define "STAGE $stage" \
@@ -44,6 +48,13 @@ find "$work/top/RPMS" -name '*.rpm' -exec cp {} "$out/" \;
 for package in "$out"/stormdesk*.rpm; do
   if rpm -qp --requires --recommends "$package" | grep -E '^rtld|\.so|^(glibc|libgcc|dbus)'; then
     echo "${package##*/} asks for a C library" >&2
+    exit 1
+  fi
+done
+# Every user can read and use all of it (#126).
+for package in "$out"/stormdesk*.rpm; do
+  if rpm -qp --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$package" | grep -vE '^(-r..r..r|dr.xr.xr.x|l)'; then
+    echo "${package##*/} has files that not every user can read" >&2
     exit 1
   fi
 done

@@ -87,6 +87,13 @@ pub const KEYS: &[Key] = &[
         default: || Value::Bool(false),
         description: "Reduce motion: windows and menus come and go at once",
     },
+    // THEME-011; applied by the compositor, which hears of it from the shell.
+    Key {
+        id: "appearance.pointer-size",
+        kind: Kind::Choice(&["small", "medium", "large", "largest"]),
+        default: || Value::Str("medium".into()),
+        description: "Pointer size",
+    },
     // PANEL-006; applied by the shell's panel.
     Key {
         id: "panel.height",
@@ -108,6 +115,16 @@ pub const KEYS: &[Key] = &[
         description: "Show windows from all workspaces in the window list",
     },
 ];
+
+/// How large the pointer is for a value of `appearance.pointer-size`, in logical pixels.
+pub fn pointer_size(value: &str) -> u16 {
+    match value {
+        "small" => 24,
+        "large" => 48,
+        "largest" => 64,
+        _ => 32,
+    }
+}
 
 pub fn key(id: &str) -> Option<&'static Key> {
     KEYS.iter().find(|k| k.id == id)

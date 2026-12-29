@@ -156,6 +156,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   but are not published: forge did not answer (`packaging/build-and-publish.sh` again when it does). The tray is #18, the clock's calendar #17 and #117.
 - Code complete, tested in QEMU (2026-12-28), not seen on Lite's image or the Dell: #120, the operating system's name and
   logo (os-release, THEME-010) on the boot screen, the login and About. The test guest's are in `xtask/os`.
+- Code complete, not built yet: #124 (the terminal's cursor), #125 (the scale from the monitor's size, the pointer), #126
+  (the packages' modes): RPM updates for the owner's Surface Go, by `dnf`, in stream `dev`.
+- Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
+  `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
   goes into StormCOS Lite: the RPMs of cec65d9, with
   the login's size on a display that comes late (COMP-023-b), are in stream `dev`.

@@ -111,7 +111,9 @@ fi
 /bin/busybox chmod 644 /usr/lib/os-release /usr/share/pixmaps/*
 /bin/busybox rm -f /root/etc/os-release
 /bin/busybox cp /usr/lib/os-release /root/etc/
-/bin/busybox mkdir -p /root/usr/share/pixmaps
+/bin/busybox mkdir -p /root/usr/share/pixmaps /root/usr/lib/firmware/edid
+# For a guest whose kernel is told to take it for its monitor's.
+/bin/busybox cp /lib/firmware/edid/small.bin /root/usr/lib/firmware/edid/
 /bin/busybox cp /usr/share/pixmaps/* /root/usr/share/pixmaps/
 for d in proc sys dev; do /bin/busybox mount --move /$d /root/$d; done
 if [ $early ]; then /bin/busybox mount --move /run /root/run; fi
@@ -411,6 +413,7 @@ pub fn run(root: &Path, libraries: Libraries) -> Result<()> {
             name: display,
             displays: &[display],
             firmware: false,
+            small: false,
         };
         let mut vm = Vm::start(&dir, &machine, "drm-test", &kernel_release, &initrd, logo)?;
         let checked = check(&mut vm, libraries, end);
@@ -742,6 +745,8 @@ struct Machine<'a> {
     displays: &'a [&'a str],
     /// Started by UEFI firmware, which leaves a framebuffer. The display's driver comes late.
     firmware: bool,
+    /// Its monitor is the small, dense one of [`small_monitor`].
+    small: bool,
 }
 
 /// The UEFI firmware's code, where distributions put it.
@@ -807,6 +812,8 @@ impl Vm {
         }
         let shown = if machine.firmware {
             " display=firmware"
+        } else if machine.small {
+            " drm.edid_firmware=edid/small.bin"
         } else {
             ""
         };
@@ -936,6 +943,11 @@ impl Vm {
 
     /// Type `text` and Enter on a US keyboard.
     fn type_line(&mut self, text: &str) -> Result<()> {
+        self.type_text(text)?;
+        self.keys(&["ret"])
+    }
+
+    fn type_text(&mut self, text: &str) -> Result<()> {
         for c in text.chars() {
             let c = c.to_string();
             match c.as_str() {
@@ -947,7 +959,7 @@ impl Vm {
             // Each is let go of before the next.
             std::thread::sleep(Duration::from_millis(150));
         }
-        self.keys(&["ret"])
+        Ok(())
     }
 
     /// Wait until the guest's log has `text` this many times.
@@ -1057,6 +1069,55 @@ fn early_files(root: &Path, bin: &Path, dir: &Path, tree: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The size of [`small_monitor`]'s picture.
+const SMALL_MODE: (u16, u16) = (1800, 1200);
+
+/// What a monitor of 21 × 14 cm with [`SMALL_MODE`] pixels says of itself (VESA E-EDID 1.4, the base
+/// block): as dense as a small tablet's (COMP-025).
+fn small_monitor() -> [u8; 128] {
+    // Pixels of a line and lines of a picture that are not shown.
+    const BLANK: (u16, u16) = (160, 35);
+    let mut b = [0u8; 128];
+    b[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+    // Made by "TST", product 1, week 1 of 2026.
+    let maker = (20u16 << 10) | (19 << 5) | 20;
+    b[8..10].copy_from_slice(&maker.to_be_bytes());
+    b[10] = 1;
+    b[16..18].copy_from_slice(&[1, 36]);
+    b[18..20].copy_from_slice(&[1, 4]);
+    // Digital, 8 bits a colour; its size in cm; gamma 2.2; the first timing is its own, colours are sRGB.
+    b[20..25].copy_from_slice(&[0xa0, 21, 14, 120, 0x06]);
+    b[25..35].copy_from_slice(&[0xee, 0x91, 0xa3, 0x54, 0x4c, 0x99, 0x26, 0x0f, 0x50, 0x54]);
+    // No standard timings.
+    b[38..54].fill(1);
+    let (w, h) = SMALL_MODE;
+    let clock = u32::from(w + BLANK.0) * u32::from(h + BLANK.1) * 60 / 10_000;
+    let low = |v: u16| v.to_le_bytes()[0];
+    let high = |a: u16, b: u16| low(((a >> 8) << 4) | (b >> 8));
+    let timing = &mut b[54..72];
+    timing[..2].copy_from_slice(&clock.to_le_bytes()[..2]);
+    timing[2..8].copy_from_slice(&[
+        low(w),
+        low(BLANK.0),
+        high(w, BLANK.0),
+        low(h),
+        low(BLANK.1),
+        high(h, BLANK.1),
+    ]);
+    // The pulses: 48 pixels after the picture and 32 long, 3 lines after it and 6 long.
+    timing[8..12].copy_from_slice(&[48, 32, 0x36, 0]);
+    // 210 × 140 mm, separate positive pulses.
+    timing[12..18].copy_from_slice(&[210, 140, 0, 0, 0, 0x1e]);
+    // Its name, and nothing in the other two places.
+    b[72..77].copy_from_slice(&[0, 0, 0, 0xfc, 0]);
+    b[77..90].copy_from_slice(b"Small screen\n");
+    b[93] = 0x10;
+    b[111] = 0x10;
+    let sum = b.iter().fold(0u8, |sum, x| sum.wrapping_add(*x));
+    b[127] = sum.wrapping_neg();
+    b
+}
+
 /// The first files the guest has: busybox and what mounts the root file system.
 fn initramfs(
     root: &Path,
@@ -1090,6 +1151,10 @@ fn initramfs(
             .args(["-R", "a+rX"])
             .arg(tree.join("etc")),
     )?;
+
+    let edid = tree.join("lib/firmware/edid");
+    std::fs::create_dir_all(&edid)?;
+    std::fs::write(edid.join("small.bin"), small_monitor())?;
 
     early_files(root, bin, dir, &tree)?;
 

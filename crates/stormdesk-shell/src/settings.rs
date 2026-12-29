@@ -3,13 +3,14 @@
 //!
 //! - `appearance.color-scheme`: the panel's light or dark theme.
 //! - `appearance.reduce-motion`: passed on to the compositor, which animates (COMP-013).
+//! - `appearance.pointer-size`: passed on to the compositor, which draws the pointer (THEME-011).
 //! - `panel.height`: the panel's height and exclusive zone.
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
 
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
-use stormdesk_proto::settings::{Value, key};
+use stormdesk_proto::settings::{Value, key, pointer_size};
 use tracing::warn;
 
 /// Screen edge of the panel.
@@ -33,6 +34,8 @@ impl Edge {
 pub struct ShellSettings {
     pub dark: bool,
     pub reduce_motion: bool,
+    /// In logical pixels.
+    pub pointer_size: u16,
     pub panel_height: u32,
     pub edge: Edge,
     pub all_workspaces: bool,
@@ -42,6 +45,7 @@ pub struct ShellSettings {
 pub const KEYS: &[&str] = &[
     "appearance.color-scheme",
     "appearance.reduce-motion",
+    "appearance.pointer-size",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",
@@ -52,6 +56,7 @@ impl Default for ShellSettings {
         let mut s = Self {
             dark: false,
             reduce_motion: false,
+            pointer_size: 32,
             panel_height: stormdesk_theme::PANEL_HEIGHT,
             edge: Edge::Bottom,
             all_workspaces: false,
@@ -84,6 +89,7 @@ impl ShellSettings {
         match (id, v) {
             ("appearance.color-scheme", Value::Str(s)) => self.dark = s == "dark",
             ("appearance.reduce-motion", Value::Bool(b)) => self.reduce_motion = *b,
+            ("appearance.pointer-size", Value::Str(s)) => self.pointer_size = pointer_size(s),
             ("panel.height", Value::Int(h)) => {
                 if let Ok(h) = u32::try_from(*h) {
                     self.panel_height = h;
@@ -162,6 +168,7 @@ mod tests {
             ShellSettings {
                 dark: false,
                 reduce_motion: false,
+                pointer_size: 32,
                 panel_height: 40,
                 edge: Edge::Bottom,
                 all_workspaces: false,
@@ -187,6 +194,8 @@ mod tests {
         assert!(!s.apply("panel.height", "200"));
         assert!(s.apply("appearance.color-scheme", "dark"));
         assert!(s.dark);
+        assert!(s.apply("appearance.pointer-size", "large"));
+        assert_eq!(s.pointer_size, 48);
         assert!(s.apply("window-list.all-workspaces", "true"));
         assert!(s.all_workspaces);
         assert!(!s.apply("no.such-key", "1"));
