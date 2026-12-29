@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -102,11 +103,11 @@ impl Artwork {
 
     /// The ring that shows where the pointer is, for an output at `scale`.
     pub(crate) fn ring(&mut self, scale: f64) -> Option<Arc<Picture>> {
-        let key = scale.to_bits();
-        if !self.rings.contains_key(&key) {
-            self.rings.insert(key, Arc::new(ring(scale)?));
-        }
-        self.rings.get(&key).map(Arc::clone)
+        let ring = match self.rings.entry(scale.to_bits()) {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => e.insert(Arc::new(ring(scale)?)),
+        };
+        Some(Arc::clone(ring))
     }
 
     /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`; `size`

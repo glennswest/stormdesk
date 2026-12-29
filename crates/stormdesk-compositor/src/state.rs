@@ -2480,7 +2480,11 @@ impl State {
 
     /// When the next of a sign and the pointer's ring is to go.
     pub(crate) fn sign_ends(&self) -> Option<Instant> {
-        self.sign.map(|(_, end)| end).into_iter().chain(self.ring).min()
+        self.sign
+            .map(|(_, end)| end)
+            .into_iter()
+            .chain(self.ring)
+            .min()
     }
 
     /// Take the sign and the ring away once their time is over. Whether one was.

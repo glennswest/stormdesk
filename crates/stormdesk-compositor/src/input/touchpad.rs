@@ -574,15 +574,16 @@ mod tests {
             );
             hand
         };
-        let let_go = |e: &InputEvent| {
-            matches!(e, InputEvent::Button { code, pressed: false, .. } if *code == left)
-        };
+        let let_go = |e: &InputEvent| matches!(e, InputEvent::Button { code, pressed: false, .. } if *code == left);
         // A drag: nothing but motion until the finger lifts.
         let mut hand = after_a_tap();
         assert!(hand.does(&[(2, 300, 300)], &[]).is_empty());
         for x in [330, 360] {
             let events = hand.does(&[(2, x, 300)], &[]);
-            assert!(matches!(events[..], [InputEvent::Motion { .. }]), "{events:?}");
+            assert!(
+                matches!(events[..], [InputEvent::Motion { .. }]),
+                "{events:?}"
+            );
         }
         hand.time += 1000;
         let events = hand.does(&[], &[]);
