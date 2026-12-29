@@ -12,10 +12,12 @@ use slint::{
 use stormdesk_model::terminal::{
     Colour, Key, Line, Mods, Point, Style, Terminal, encode_key, encode_text,
 };
+use stormdesk_platform::settings::{COLOR_SCHEME, Values};
+use stormdesk_proto::settings::{TERMINAL_TEXT_SIZE, TEXT_SIZE, text_size};
 use tracing::warn;
 
 use crate::pty::{Program, Pty};
-use crate::ui::{Licence, Product, Run, TerminalWindow};
+use crate::ui::{Licence, Product, Run, TerminalWindow, Tokens};
 
 const FOREGROUND: Color = Color::from_rgb_u8(0xd8, 0xdc, 0xe2);
 const BACKGROUND: Color = Color::from_rgb_u8(0x16, 0x1a, 0x20);
@@ -535,12 +537,13 @@ impl View {
         Ok(Self { window, inner })
     }
 
-    /// Follow the user's light or dark scheme (TERM-010).
-    pub fn follow_color_scheme(&self) -> std::io::Result<()> {
+    /// Follow the user's light or dark scheme (TERM-010) and size of text (TERM-012).
+    pub fn follow_settings(&self) -> std::io::Result<()> {
         let window = self.window.as_weak();
-        stormdesk_platform::settings::follow_color_scheme(move |dark| {
+        let keys = &[COLOR_SCHEME, TEXT_SIZE, TERMINAL_TEXT_SIZE];
+        stormdesk_platform::settings::follow_in_window(keys, move |values| {
             if let Some(w) = window.upgrade() {
-                w.set_dark(dark);
+                apply(&w, values);
             }
         })
     }
@@ -562,6 +565,19 @@ impl View {
     /// The window, for tests to drive.
     pub fn window(&self) -> &TerminalWindow {
         &self.window
+    }
+}
+
+/// Take the values of settings.
+fn apply(window: &TerminalWindow, values: &Values) {
+    for (id, value) in values {
+        let scale = f32::from(text_size(value)) / 100.0;
+        match id.as_str() {
+            COLOR_SCHEME => window.set_dark(value == "dark"),
+            TEXT_SIZE => window.global::<Tokens>().set_text_scale(scale),
+            TERMINAL_TEXT_SIZE => window.set_own_scale(scale),
+            _ => {}
+        }
     }
 }
 

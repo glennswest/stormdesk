@@ -3,6 +3,7 @@
 //!
 //! - `appearance.color-scheme`: the panel's light or dark theme.
 //! - `appearance.reduce-motion`: passed on to the compositor, which animates (COMP-013).
+//! - `appearance.text-size`: how large text is, also passed on to the compositor (THEME-012).
 //! - `appearance.pointer-size`: passed on to the compositor, which draws the pointer (THEME-011).
 //! - `mouse.*` and `touchpad.*`: passed on to the compositor, which reads the devices (COMP-026).
 //! - `panel.height`: the panel's height and exclusive zone.
@@ -12,7 +13,7 @@
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
 use stormdesk_proto::ipc::Pointing;
-use stormdesk_proto::settings::{Value, key, pointer_size};
+use stormdesk_proto::settings::{TEXT_SIZE, Value, key, pointer_size, text_size};
 use tracing::warn;
 
 /// Screen edge of the panel.
@@ -36,6 +37,8 @@ impl Edge {
 pub struct ShellSettings {
     pub dark: bool,
     pub reduce_motion: bool,
+    /// In hundredths of the usual.
+    pub text_size: u16,
     /// In logical pixels.
     pub pointer_size: u16,
     pub pointing: Pointing,
@@ -48,6 +51,7 @@ pub struct ShellSettings {
 pub const KEYS: &[&str] = &[
     "appearance.color-scheme",
     "appearance.reduce-motion",
+    TEXT_SIZE,
     "appearance.pointer-size",
     "mouse.speed",
     "mouse.acceleration",
@@ -66,6 +70,7 @@ impl Default for ShellSettings {
         let mut s = Self {
             dark: false,
             reduce_motion: false,
+            text_size: 100,
             pointer_size: 32,
             pointing: Pointing::default(),
             panel_height: stormdesk_theme::PANEL_HEIGHT,
@@ -100,6 +105,7 @@ impl ShellSettings {
         match (id, v) {
             ("appearance.color-scheme", Value::Str(s)) => self.dark = s == "dark",
             ("appearance.reduce-motion", Value::Bool(b)) => self.reduce_motion = *b,
+            (TEXT_SIZE, Value::Str(s)) => self.text_size = text_size(s),
             ("appearance.pointer-size", Value::Str(s)) => self.pointer_size = pointer_size(s),
             ("panel.height", Value::Int(h)) => {
                 if let Ok(h) = u32::try_from(*h) {
@@ -179,6 +185,7 @@ mod tests {
             ShellSettings {
                 dark: false,
                 reduce_motion: false,
+                text_size: 100,
                 pointer_size: 32,
                 pointing: Pointing::default(),
                 panel_height: 40,
@@ -206,6 +213,8 @@ mod tests {
         assert!(!s.apply("panel.height", "200"));
         assert!(s.apply("appearance.color-scheme", "dark"));
         assert!(s.dark);
+        assert!(s.apply(TEXT_SIZE, "largest"));
+        assert_eq!(s.text_size, 150);
         assert!(s.apply("appearance.pointer-size", "large"));
         assert_eq!(s.pointer_size, 48);
         assert!(s.apply("touchpad.natural-scroll", "true"));

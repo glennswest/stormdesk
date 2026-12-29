@@ -40,6 +40,7 @@ async fn reads_stored_settings_then_follows_changes() {
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
+        ("appearance.text-size", "large"),
         ("appearance.pointer-size", "large"),
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),
@@ -77,6 +78,7 @@ async fn reads_stored_settings_then_follows_changes() {
         ShellSettings {
             dark: true,
             reduce_motion: true,
+            text_size: 115,
             pointer_size: 48,
             pointing: Pointing {
                 mouse_speed: 75,
@@ -141,6 +143,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
     let stored = Stored(HashMap::from([
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
+        ("appearance.text-size", "large"),
         ("appearance.pointer-size", "large"),
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),

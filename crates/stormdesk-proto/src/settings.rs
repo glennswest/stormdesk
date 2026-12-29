@@ -72,6 +72,26 @@ impl Key {
     }
 }
 
+/// How large text is, everywhere.
+pub const TEXT_SIZE: &str = "appearance.text-size";
+/// How large the terminal's text is against the other text.
+pub const TERMINAL_TEXT_SIZE: &str = "terminal.text-size";
+
+/// The values of [`TEXT_SIZE`] and [`TERMINAL_TEXT_SIZE`].
+const TEXT_SIZES: &[&str] = &["small", "normal", "large", "larger", "largest"];
+
+/// How large text is for a value of [`TEXT_SIZE`] or [`TERMINAL_TEXT_SIZE`], in hundredths of the
+/// usual.
+pub fn text_size(value: &str) -> u16 {
+    match value {
+        "small" => 90,
+        "large" => 115,
+        "larger" => 130,
+        "largest" => 150,
+        _ => 100,
+    }
+}
+
 /// The values of `mouse.speed` and `touchpad.speed`.
 const SPEEDS: &[&str] = &["slowest", "slow", "normal", "fast", "fastest"];
 
@@ -119,6 +139,21 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Bool,
         default: || Value::Bool(false),
         description: "Reduce motion: windows and menus come and go at once",
+    },
+    // THEME-012; applied by every stormdesk window, and by the compositor, which hears of it from the
+    // shell.
+    Key {
+        id: TEXT_SIZE,
+        kind: Kind::Choice(TEXT_SIZES),
+        default: || Value::Str("normal".into()),
+        description: "Text size",
+    },
+    // TERM-012; applied by the terminal.
+    Key {
+        id: TERMINAL_TEXT_SIZE,
+        kind: Kind::Choice(TEXT_SIZES),
+        default: || Value::Str("normal".into()),
+        description: "Text size in the terminal, besides",
     },
     // THEME-011; applied by the compositor, which hears of it from the shell.
     Key {

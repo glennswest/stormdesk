@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (text size)
+- **feat:** the size of text is a choice on the Appearance page, for the whole desktop at once, and for the terminal
+  besides (#129, THEME-012, TERM-012).
+
 ### 2026-12-28 (mouse and touchpad)
 - **feat:** a touch of the touchpad clicks: one finger left, two right, three middle (#91, #129, COMP-026).
 - **feat:** Settings has a Mouse & Touchpad page: speeds, acceleration, left-handed, tapping, which way two fingers

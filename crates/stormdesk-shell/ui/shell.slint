@@ -5,7 +5,7 @@ import { Tokens } from "tokens.slint";
 import { PowerDialog } from "widgets.slint";
 import { AboutView, Licence } from "about.slint";
 import { Product } from "product.slint";
-export { Product }
+export { Product, Tokens }
 
 // How large an app's icon is: `SIZE` in src/icons.rs.
 global Icons {
@@ -200,11 +200,11 @@ export component Panel inherits Window {
 
     // Fixed sizes along the panel, so a button's place follows from its index (WLIST-008).
     out property <length> gap: Tokens.space-1;
-    out property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2;
+    out property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2 * Tokens.room;
     // WLIST-011: as wide as four times the panel's height, less where they would not all fit.
     property <length> button-size: root.vertical ? root.panel-height
         : clamp((root.width - 2 * root.menu-size - 3 * root.gap) / max(1, root.groups.length) - root.gap,
-            root.panel-height, root.panel-height * 4);
+            root.panel-height, root.panel-height * 4 * Tokens.room);
     out property <length> across: root.panel-height - 2 * root.gap;
     property <int> last-index: root.groups.length + 1;
 
@@ -610,7 +610,7 @@ export component AppMenu inherits Window {
 
     property <length> pad: Tokens.space-2;
     property <length> row-h: Tokens.panel-height - Tokens.space-2;
-    property <length> card-w: Tokens.panel-height * 16;
+    property <length> card-w: root.overlay ? min(Tokens.panel-height * 16, root.width) : Tokens.panel-height * 16;
     property <length> card-h: root.overlay ? min(Tokens.panel-height * 12, root.height - Tokens.panel-height * 2) : Tokens.panel-height * 12;
     property <length> column-w: Tokens.panel-height * 4;
     // Where the side with the favourites ends, and how much of its foot the ways to leave take.

@@ -43,7 +43,7 @@ use crate::icons::Icons;
 use crate::ipc::Requests;
 use crate::menu::MenuView;
 use crate::settings::ShellSettings;
-use crate::ui::{GroupItem, Panel};
+use crate::ui::{GroupItem, Panel, Tokens};
 
 /// How the panel starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -211,6 +211,7 @@ pub struct Shared {
     dark: Cell<bool>,
     reduce_motion: Cell<bool>,
     /// The pointer's size it was told; it has its own at first.
+    text_size: Cell<u16>,
     pointer_size: Cell<u16>,
     pointing: Cell<Pointing>,
     items: Rc<VecModel<GroupItem>>,
@@ -270,6 +271,7 @@ impl Shared {
             all_workspaces: Cell::new(opts.settings.all_workspaces),
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
+            text_size: Cell::new(100),
             pointer_size: Cell::new(ShellSettings::default().pointer_size),
             pointing: Cell::new(Pointing::default()),
             items: Rc::new(VecModel::default()),
@@ -453,6 +455,18 @@ impl Shared {
         if self.reduce_motion.replace(on) != on {
             self.send(ShellToCompositor::SetReduceMotion { on });
         }
+    }
+
+    /// Tell the compositor how large text is (THEME-012), once it is not as large as by itself.
+    fn set_text_size(&self, percent: u16) {
+        if self.text_size.replace(percent) != percent {
+            self.send(ShellToCompositor::SetTextSize { percent });
+        }
+    }
+
+    /// How large text is in the shell's windows, 1 being the usual (THEME-012).
+    pub fn text_scale(&self) -> f32 {
+        f32::from(self.text_size.get()) / 100.0
     }
 
     /// Tell the compositor how large the pointer is (THEME-011), once it is not as large as by itself.
@@ -1023,6 +1037,10 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     panel.set_dark(settings.dark);
     shared.set_dark(settings.dark);
     shared.set_reduce_motion(settings.reduce_motion);
+    shared.set_text_size(settings.text_size);
+    panel
+        .global::<Tokens>()
+        .set_text_scale(shared.text_scale());
     shared.set_pointer_size(settings.pointer_size);
     shared.set_pointing(settings.pointing);
     panel.set_panel_height(settings.panel_height as f32);
@@ -1365,6 +1383,10 @@ mod tests {
         for size in [32, 48, 48, 32] {
             shared.set_pointer_size(size);
         }
+        // THEME-012: the text's size likewise.
+        for percent in [100, 130, 130] {
+            shared.set_text_size(percent);
+        }
         // COMP-026: mice and touchpads likewise.
         let left = Pointing {
             left_handed: true,
@@ -1389,6 +1411,7 @@ mod tests {
                 still,
                 size(48),
                 size(32),
+                ShellToCompositor::SetTextSize { percent: 130 },
                 ShellToCompositor::SetPointing(left)
             ]
         );

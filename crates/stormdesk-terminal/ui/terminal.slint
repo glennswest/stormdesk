@@ -4,7 +4,7 @@
 import { Tokens } from "tokens.slint";
 import { AboutView, Licence } from "about.slint";
 import { Product } from "product.slint";
-export { Product }
+export { Product, Tokens }
 
 // Characters next to each other that look the same.
 export struct Run {
@@ -28,6 +28,9 @@ export component TerminalWindow inherits Window {
     in property <[[Run]]> rows;
     in property <string> window-title: "Terminal";
     in property <string> mono-family;
+    // TERM-012: how large the terminal's text is against the other text.
+    in property <float> own-scale: 1;
+    property <length> text-size: round(Tokens.font-1 / 1px * root.own-scale) * 1px;
     in property <color> background-colour;
     in property <color> cursor-colour;
     in property <int> cursor-row;
@@ -104,14 +107,14 @@ export component TerminalWindow inherits Window {
         property <string> some: "MMMMMMMMMMMMMMMMMMMM";
         text: self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some;
         font-family: root.mono-family;
-        font-size: Tokens.font-1;
+        font-size: root.text-size;
     }
     narrow := Text {
         visible: false;
         property <string> some: "iiiiiiiiiiiiiiiiiiii";
         text: self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some + self.some;
         font-family: root.mono-family;
-        font-size: Tokens.font-1;
+        font-size: root.text-size;
     }
     clip := TextInput {
         visible: false;
@@ -141,6 +144,11 @@ export component TerminalWindow inherits Window {
             changed width => { root.resized(self.width, self.height); }
             changed height => { root.resized(self.width, self.height); }
             init => { root.resized(self.width, self.height); }
+            // Text of another size: other cells, and more or fewer of them.
+            property <length> cell-w: root.cell-width;
+            property <length> cell-h: root.cell-height;
+            changed cell-w => { root.resized(self.width, self.height); }
+            changed cell-h => { root.resized(self.width, self.height); }
 
             for row[r] in root.rows: Rectangle {
                 y: r * root.cell-height;
@@ -157,7 +165,7 @@ export component TerminalWindow inherits Window {
                         text: run.text;
                         color: run.fg;
                         font-family: root.mono-family;
-                        font-size: Tokens.font-1;
+                        font-size: root.text-size;
                         font-weight: run.bold ? 700 : 400;
                         font-italic: run.italic;
                     }

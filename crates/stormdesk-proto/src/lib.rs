@@ -13,7 +13,8 @@ pub mod window_list;
 /// (WLIST, #21). 3: launch tokens, logging out and the greeter's messages (#81).
 /// 4: the colour scheme (COMP-024). 5: reduced motion (COMP-013).
 /// 6: the boot screen, the log and switching terminals (BOOT). 7: what follows a logout (SESS-005).
-/// 8: the pointer's size (THEME-011). 9: how mice and touchpads behave (COMP-026).
+/// 8: the pointer's size (THEME-011). 9: how mice and touchpads behave (COMP-026), and how
+/// large text is (THEME-012).
 pub const PROTO_VERSION: u32 = 9;
 
 /// The layer-shell namespace of the shell's panel surfaces; the compositor gives the panel the

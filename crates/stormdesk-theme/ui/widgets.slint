@@ -13,7 +13,7 @@ export component Button inherits Rectangle {
     forward-focus: focus;
 
     min-width: max(72px, label.preferred-width + 2 * Tokens.space-4);
-    min-height: 32px;
+    min-height: round(32 * Tokens.room) * 1px;
     horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: Tokens.radius-1;
@@ -110,11 +110,11 @@ export component ComboBox inherits Rectangle {
     in property <bool> enabled: true;
     out property <string> current-value: root.model[root.current-index];
     // Each choice's height in the open list.
-    out property <length> item-height: 32px;
+    out property <length> item-height: round(32 * Tokens.room) * 1px;
     callback selected(int);
 
-    min-width: 160px;
-    min-height: 32px;
+    min-width: round(160 * Tokens.room) * 1px;
+    min-height: round(32 * Tokens.room) * 1px;
     horizontal-stretch: 0;
     vertical-stretch: 0;
     border-radius: Tokens.radius-1;

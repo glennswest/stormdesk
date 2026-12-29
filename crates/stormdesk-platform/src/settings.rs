@@ -3,13 +3,14 @@
 //! Values are in their text form ([`stormdesk_proto::settings`]).
 
 use std::future::Future;
+use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
 use stormdesk_proto::settings::{BUS_NAME, INTERFACE, OBJECT_PATH};
 use tracing::{debug, warn};
 
 /// The light or dark scheme's key.
-const COLOR_SCHEME: &str = "appearance.color-scheme";
+pub const COLOR_SCHEME: &str = "appearance.color-scheme";
 
 /// Keys and their values.
 pub type Values = Vec<(String, String)>;
@@ -129,22 +130,35 @@ pub fn spawn_store(
     })
 }
 
-/// Call `set` with whether the scheme is dark, now and at each change, on the thread that runs
-/// Slint's event loop (THEME-009).
-pub fn follow_color_scheme(set: impl Fn(bool) + Clone + Send + 'static) -> std::io::Result<()> {
-    spawn_follower(&[COLOR_SCHEME], move |values| {
-        let dark = values
-            .iter()
-            .rev()
-            .find(|(id, _)| id == COLOR_SCHEME)
-            .map(|(_, v)| v == "dark");
-        let Some(dark) = dark else {
-            return true;
-        };
-        let set = set.clone();
+/// How long a window waits for the settings before it opens without them.
+const FIRST: Duration = Duration::from_millis(300);
+
+/// Call `set` with the values of `keys`, now and at each change, on this thread, which is to run
+/// Slint's event loop (THEME-009, THEME-012). The first values are waited for a moment, so that a
+/// window opens as large as its text needs.
+pub fn follow_in_window(
+    keys: &'static [&'static str],
+    set: impl Fn(&Values) + Clone + Send + 'static,
+) -> std::io::Result<()> {
+    // Without room, so that what is sent has been taken.
+    let (tx, rx) = std::sync::mpsc::sync_channel(0);
+    let mut first = Some(tx);
+    let later = set.clone();
+    spawn_follower(keys, move |mut values| {
+        if let Some(tx) = first.take() {
+            match tx.send(values) {
+                Ok(()) => return true,
+                Err(late) => values = late.0,
+            }
+        }
+        let set = later.clone();
         // An error means the event loop has ended.
-        slint::invoke_from_event_loop(move || set(dark)).is_ok()
-    })
+        slint::invoke_from_event_loop(move || set(&values)).is_ok()
+    })?;
+    if let Ok(values) = rx.recv_timeout(FIRST) {
+        set(&values);
+    }
+    Ok(())
 }
 
 fn on_a_thread<F: Future<Output = ()>>(

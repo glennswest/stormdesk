@@ -319,6 +319,36 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.click()?;
     std::thread::sleep(Duration::from_secs(1));
     picture(vm, "displays")?;
+
+    // THEME-012-a: from the first page, the largest text, for all of it at once.
+    let page = |vm: &mut Vm, tile: usize| -> Result<()> {
+        vm.point(2 * 60, 2 * (32 + 40), (w, h))?;
+        vm.click()?;
+        std::thread::sleep(Duration::from_secs(1));
+        vm.point(2 * (24 + tile * 184 + 84), 2 * (32 + 132), (w, h))?;
+        vm.click()?;
+        std::thread::sleep(Duration::from_secs(1));
+        Ok(())
+    };
+    page(vm, 3)?;
+    picture(vm, "mouse")?;
+    page(vm, 0)?;
+    picture(vm, "appearance")?;
+    // The second row has the size of text, and the list its fifth.
+    vm.point(2 * 580, 2 * (32 + 172), (w, h))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "sizes")?;
+    vm.point(2 * 580, 2 * (32 + 332), (w, h))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(2));
+    picture(vm, "large")?;
+    vm.keys(&["meta_l"])?;
+    // The first app is chosen: its row begins lower than with the usual size.
+    vm.wait_for("the menu in large text", STEP, |s| {
+        is(s, 1200, 400, LIGHT.accent)
+    })?;
+    picture(vm, "large-menu")?;
     println!("    all of it twice as large on a small screen: seen");
     Ok(())
 }

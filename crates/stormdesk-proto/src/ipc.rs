@@ -121,6 +121,10 @@ pub enum ShellToCompositor {
     },
     /// COMP-026: how mice and touchpads behave.
     SetPointing(Pointing),
+    /// THEME-012: how large the text of title bars is, in hundredths of the usual.
+    SetTextSize {
+        percent: u16,
+    },
 }
 
 /// How mice and touchpads behave (COMP-026).

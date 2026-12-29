@@ -631,6 +631,8 @@ pub struct State {
     cursor_size: Option<u32>,
     /// COMP-026: how mice and touchpads behave, as the shell says.
     pointing: Pointing,
+    /// THEME-012: how large the text of title bars is, in hundredths of the usual.
+    text_size: u16,
     /// Nothing fades, whatever the shell says.
     still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
@@ -769,6 +771,7 @@ impl State {
             reduce_motion: false,
             cursor_size: None,
             pointing: Pointing::default(),
+            text_size: 100,
             still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
@@ -1076,6 +1079,8 @@ impl State {
                 self.cursor_size = Some(u32::from(size)).filter(|s| CURSOR_SIZES.contains(s));
             }
             &ShellToCompositor::SetPointing(pointing) => self.pointing = pointing,
+            // A title has to fit in its bar.
+            &ShellToCompositor::SetTextSize { percent } => self.text_size = percent.clamp(50, 150),
             &ShellToCompositor::SwitchTerminal { terminal } => {
                 self.vt_request = Some(i32::from(terminal));
             }
@@ -1126,6 +1131,7 @@ impl State {
         self.reduce_motion = false;
         self.cursor_size = None;
         self.pointing = Pointing::default();
+        self.text_size = 100;
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3365,6 +3371,7 @@ impl State {
             maximized: with_wm(w, |d| d.restore.is_some()),
             hovered: with_wm(w, |d| d.hovered),
             dark: self.dark,
+            text_size: self.text_size,
         };
         Some((look, frame))
     }

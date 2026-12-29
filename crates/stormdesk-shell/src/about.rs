@@ -3,7 +3,7 @@
 
 use slint::{ComponentHandle as _, ModelRc, PlatformError, VecModel};
 
-use crate::ui::{AboutWindow, Licence, Product};
+use crate::ui::{AboutWindow, Licence, Product, Tokens};
 
 /// The window, on the current thread's Slint platform.
 pub fn build(dark: bool) -> Result<AboutWindow, PlatformError> {
@@ -40,6 +40,8 @@ pub fn run(
         move || {
             if let (Some(s), Some(w)) = (rx.try_iter().last(), weak.upgrade()) {
                 w.set_dark(s.dark);
+                w.global::<Tokens>()
+                    .set_text_scale(f32::from(s.text_size) / 100.0);
             }
         },
     );

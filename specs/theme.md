@@ -19,6 +19,7 @@ spacing, subtle depth. Original work — no reference assets from other projects
 | THEME-007 | SHOULD | M3 | High-contrast variant and text scaling (100–200%). |
 | THEME-010 | MUST | M1 | The screens that say what machine this is, the boot screen, the greeter and About, have the operating system's name and logo, not the desktop's (#120): from `/etc/os-release`, else `/usr/lib/os-release`, `NAME` (else `PRETTY_NAME`) as the name, `PRETTY_NAME` below it in About, and `LOGO` as an icon's name (looked up as THEME-005 has it, in the system's directories only) or a path. Without a logo that can be shown there is the name alone. Without a name it is "stormdesk", with stormdesk's mark. |
 | THEME-011 | MUST | M1 | The pointer is 32 logical px large, drawn for the output's scale. `appearance.pointer-size` makes it small (24), medium (32), large (48) or largest (64) at once; the shell tells the compositor. (#125) |
+| THEME-012 | MUST | M1 | `appearance.text-size` (small, normal, large, larger, largest) makes all text of the desktop 0.9, 1, 1.15, 1.3 or 1.5 times as large at once: the panel, the menus, title bars, Settings and the terminal; rows, fields and buttons grow with it. The greeter and the boot screen are before a user and keep the usual size. Other toolkits' windows do not follow it yet. (#129) |
 | THEME-009 | MUST | M1 | Every stormdesk window follows `appearance.color-scheme` from settingsd, at start and at each change, without a restart. (#81) |
 
 **THEME-005-a** — Given an icon name, then its picture is looked for in the stormdesk theme, then in
@@ -33,6 +34,8 @@ names it is the name; with neither it is "stormdesk".
 there is none and the name stays.
 **THEME-010-c** — Given a machine whose os-release has a name and a logo, then the logo is on the boot screen from
 the initramfs on, on the one after it, and on the greeter. (`cargo xtask drm-test`)
+**THEME-012-a** — Given Settings on the Appearance page, when "Largest" is chosen as the text size, then the page, the
+panel and its menu have text of 1.5 times the size, without a restart. (`cargo xtask drm-test`)
 **THEME-008-a** — Given any output size, then the background is the same each time it is computed, the
 light one is lighter than the dark one everywhere, and neighbouring pixels away from a wave's crest
 differ by at most 3 of 255 in each colour.

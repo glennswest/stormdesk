@@ -79,6 +79,8 @@ pub struct Look {
     pub maximized: bool,
     /// The colour scheme (COMP-024).
     pub dark: bool,
+    /// How large the title is, in hundredths of the usual (THEME-012).
+    pub text_size: u16,
     pub hovered: Option<Part>,
 }
 
@@ -128,7 +130,9 @@ impl Painter {
             });
         }
         self.bar.set_label(look.title.clone().into());
-        self.bar.global::<ui::Tokens>().set_dark(look.dark);
+        let tokens = self.bar.global::<ui::Tokens>();
+        tokens.set_dark(look.dark);
+        tokens.set_text_scale(f32::from(look.text_size) / 100.0);
         self.bar.set_active(look.active);
         self.bar.set_restorable(look.maximized);
         self.bar.set_hovered(Part::code(look.hovered));

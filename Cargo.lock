@@ -4731,6 +4731,7 @@ dependencies = [
  "stormdesk-compositor",
  "stormdesk-model",
  "stormdesk-platform",
+ "stormdesk-proto",
  "stormdesk-theme",
  "tracing",
  "tracing-subscriber",

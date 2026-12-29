@@ -21,6 +21,7 @@ A window with a shell in it: `stormdesk-terminal`, the one app the first release
 | TERM-008 | MUST | M1 | The window's title is the one the program sets, else the shell's name. |
 | TERM-009 | MUST | M1 | A program's output cannot make the terminal send text of the program's choice to the shell: requests for the title or the clipboard are not answered, and control characters other than tab and newline are taken out of a paste. |
 | TERM-010 | MUST | M1 | The menu and the About view follow the light or dark scheme (THEME-009); the text area is dark in both, with colours of its own. |
+| TERM-012 | MUST | M1 | The text follows the desktop's size of text (THEME-012), and `terminal.text-size` makes it 0.9 to 1.5 times as large besides. The window opens with 80 × 24 characters of that size; changed while it is open, the window keeps its size and holds more or fewer. (#129) |
 | TERM-011 | MUST | M1 | The text is drawn in a monospace font: the system's choice where its characters are all as wide, else the first installed family of which that is true, those called "mono" before the others. Where there is none, each character is drawn in a cell of its own. So the cursor, the selection and the text are at the same place at every scale. (#124) |
 
 ## Acceptance tests

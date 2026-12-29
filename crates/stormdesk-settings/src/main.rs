@@ -24,7 +24,9 @@ use anyhow::Context as _;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 use stormdesk_platform::settings::{Values, spawn_follower, spawn_store};
 use stormdesk_proto::displays;
-use stormdesk_proto::settings::{KEYS, Key, Kind, Value, key};
+use stormdesk_proto::settings::{
+    KEYS, Key, Kind, TERMINAL_TEXT_SIZE, TEXT_SIZE, Value, key, text_size,
+};
 use tracing::warn;
 
 const PAGES: &[&str] = &[
@@ -127,6 +129,8 @@ const COLOR_SCHEME: &str = "appearance.color-scheme";
 const FOLLOWED: &[&str] = &[
     COLOR_SCHEME,
     "appearance.reduce-motion",
+    TEXT_SIZE,
+    TERMINAL_TEXT_SIZE,
     "appearance.pointer-size",
     "mouse.speed",
     "mouse.acceleration",
@@ -150,6 +154,10 @@ fn show_values(w: &SettingsWindow, values: &Values) {
         w.set_appearance_status(SharedString::default());
         if id == COLOR_SCHEME {
             w.set_dark(raw == "dark");
+        }
+        if id == TEXT_SIZE {
+            w.global::<Tokens>()
+                .set_text_scale(f32::from(text_size(raw)) / 100.0);
         }
         if let Some(i) = rows.iter().position(|r| r.id == id.as_str()) {
             rows.set_row_data(i, row(k, &value));
