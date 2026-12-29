@@ -1383,7 +1383,57 @@ fn comp_027_super_p_uses_the_monitors_in_turn() {
     settle(&mut comp);
     assert_eq!(used(comp.state()), ["eDP-1"]);
     assert_eq!(on(comp.state()).as_deref(), Some("eDP-1"));
+
+    // COMP-027-c: plugged in again, they are used as they were; another one is not known.
+    comp.state_mut().add_output(monitor(2, (1920, 1080)));
+    settle(&mut comp);
+    assert_eq!(used(comp.state()), ["headless-2"]);
+    assert!(comp.state_mut().remove_output("headless-2"));
+    comp.state_mut().add_output(monitor(3, (1920, 1080)));
+    settle(&mut comp);
+    assert_eq!(used(comp.state()), ["eDP-1", "headless-3"]);
     a.finish();
+}
+
+/// COMP-027-c: what is chosen with the keyboard is in the user's file, with what was there.
+#[test]
+fn comp_027_c_the_choice_is_saved() {
+    let dir = std::env::temp_dir().join(format!("stormdesk-screens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("displays.toml");
+    let old = "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"X-1\"\nx = 0\ny = 0\n";
+    std::fs::write(&file, old).unwrap();
+    let start = || {
+        let mut comp = Headless::without_outputs().unwrap();
+        comp.watch_arrangements(
+            Some(file.clone()),
+            dir.join("admin.toml"),
+            Duration::from_millis(50),
+        )
+        .unwrap();
+        comp.state_mut().add_output(monitor(1, (1920, 1080)));
+        comp.state_mut().add_output(monitor(2, (1920, 1080)));
+        comp
+    };
+    let mut comp = start();
+    assert_eq!(comp.state().screens(), Screens::Extend);
+    for (key, down) in [(KEY_LEFTMETA, true), (KEY_P, true), (KEY_P, false)] {
+        comp.state_mut().key(key, down, 1);
+    }
+    assert_eq!(comp.state().screens(), Screens::Mirror);
+    let saved = ArrangementFile::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!((saved.arrangement.len(), saved.screens.len()), (1, 1));
+    drop(comp);
+    // The next session has it from the file, and follows a change there.
+    let mut comp = start();
+    assert_eq!(comp.state().screens(), Screens::Mirror);
+    std::fs::write(&file, old).unwrap();
+    assert!(
+        comp.run_until(LIMIT, |s| s.screens() == Screens::Extend)
+            .unwrap()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// #7: a window left partly outside every output when its output's logical size shrinks (a

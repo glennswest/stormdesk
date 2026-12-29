@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-29 (screens, remembered)
+- **feat:** Settings, Displays has the choice that Super+P makes: extend, mirror, external only or built-in only, with 15
+  seconds to keep it. Both are remembered for these monitors (#130, COMP-027, SET-006).
+- **fix:** on the Displays page, the resolution and scale shown follow the chosen monitor after one was changed.
+
 ### 2026-12-28 (login.conf)
 - **fix:** an upgrade of `stormdesk-greeter` leaves `/etc/stormdesk/login.conf` alone: the package has it no more, as
   stormdnf does not keep changed configuration files yet. Coming from 0.1.0-20261229024748.g32278c833800, the one

@@ -40,6 +40,11 @@ saved for the same monitors; the compositor reads the file again when it changes
 takes effect when kept. A user file that cannot be parsed is moved aside to
 `displays.toml.rejected` before a new one is written.
 
+With more than one monitor connected, **Screens** chooses how they are used: extended, mirrored, only the
+external ones, only the built-in one (COMP-027; those that there are). A choice is used at once and asks to be
+kept in the same way; not kept, or when a monitor comes or goes before it is, the one before is back. The page
+shows the monitors that have a part of the desktop.
+
 The administrator's default for all users is `/etc/stormdesk/displays.toml`, in the same form
 (see `specs/compositor.md`, COMP-015); the page does not write it.
 
@@ -49,6 +54,8 @@ countdown ends, and nothing is saved.
 **SET-006-b** — Given the same drag with the second made primary, when it is applied and kept,
 then the user's file holds the arrangement for these monitors, the compositor uses it, and the
 second is primary.
+**SET-006-c** — Given two monitors, when mirroring is chosen, then the page shows one; when it is not kept, both are
+back where they were; when it is kept, it is in the user's file, and the arrangement is still there.
 
 ## Default shortcuts
 | Action | Keys |

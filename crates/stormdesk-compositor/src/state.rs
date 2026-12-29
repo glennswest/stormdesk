@@ -112,7 +112,9 @@ use stormdesk_proto::ipc::{
 use stormdesk_theme::Variant;
 use tracing::{debug, info, warn};
 
-use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Screens, Source};
+use crate::arrangement::{
+    self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Screens, ScreensFor, Source,
+};
 use crate::backend::shm::{ShmImage, copy_buffer};
 use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
@@ -547,6 +549,9 @@ fn to_rect(r: smithay::utils::Rectangle<i32, smithay::utils::Logical>) -> Rect {
     Rect::new(r.loc.x, r.loc.y, r.size.w, r.size.h)
 }
 
+/// Saves how a set of monitors is used (COMP-027).
+pub type SaveScreens = Box<dyn Fn(&ScreensFor) + Send>;
+
 /// The compositor's state: Wayland globals, the window space and the outputs.
 pub struct State {
     pub display_handle: DisplayHandle,
@@ -602,6 +607,10 @@ pub struct State {
     /// The connectors of all of them, in the order the backend found them.
     connectors: Vec<String>,
     screens: Screens,
+    /// How sets of monitors are used, as the user's and the administrator's files have it.
+    saved_screens: (Vec<ScreensFor>, Vec<ScreensFor>),
+    /// Saves what the user chose with the keyboard, where there is a file for it.
+    save_screens: Option<SaveScreens>,
     /// The globals of outputs that went, and when: no longer offered, but a client that has not
     /// heard yet may still bind one (#88).
     gone_outputs: Vec<(Instant, GlobalId)>,
@@ -768,6 +777,8 @@ impl State {
             idle: Vec::new(),
             connectors: Vec::new(),
             screens: Screens::Extend,
+            saved_screens: (Vec::new(), Vec::new()),
+            save_screens: None,
             next_window_id: 1,
             buttons: Vec::new(),
             last_press: None,
@@ -1926,7 +1937,7 @@ impl State {
         );
         match action.flatten() {
             Some(KeyAction::FocusPanel) => self.focus_panel(),
-            Some(KeyAction::NextScreens) => self.use_screens(self.screens.next(&self.connectors)),
+            Some(KeyAction::NextScreens) => self.next_screens(),
             Some(KeyAction::SwitchVt(vt)) => self.vt_request = Some(vt),
             Some(action) => {
                 if let Some(window) = self.focused_window() {
@@ -2375,21 +2386,84 @@ fn output_scale(scale: f64) -> Scale {
     }
 }
 
+/// Monitors, given by identity and connector, as arrangements name them.
+fn names(identities: &[(String, String)]) -> Vec<MonitorName<'_>> {
+    identities
+        .iter()
+        .map(|(identity, connector)| MonitorName {
+            identity,
+            connector,
+        })
+        .collect()
+}
+
 /// Outputs: hotplug, arrangement, scales (COMP-002, COMP-015; #7).
 impl State {
     /// A monitor was connected: it becomes an output, and the outputs are arranged again
-    /// (COMP-015), every monitor with a part of the desktop. A monitor on a connector that already
-    /// has one replaces it.
+    /// (COMP-015), and used as these monitors were the last time (COMP-027). A monitor on a
+    /// connector that already has one replaces it.
     pub fn add_output(&mut self, monitor: Monitor) {
         if self.connectors.contains(&monitor.connector) {
             self.remove_output(&monitor.connector);
         }
         self.connectors.push(monitor.connector.clone());
         self.idle.push(monitor);
-        self.use_screens(Screens::Extend);
+        self.use_screens(self.remembered_screens());
     }
 
-    /// Use the connected monitors like this, until one comes or goes (COMP-027).
+    /// How the connected monitors are used, as the files have it.
+    fn remembered_screens(&self) -> Screens {
+        let identities = self.identities();
+        let (user, admin) = &self.saved_screens;
+        arrangement::screens_for(user.iter().chain(admin), &names(&identities))
+    }
+
+    /// The identity and connector of every connected monitor.
+    fn identities(&self) -> Vec<(String, String)> {
+        self.connectors
+            .iter()
+            .filter_map(|c| {
+                let mut all = self.outputs.iter().map(|o| &o.monitor).chain(&self.idle);
+                let monitor = all.find(|m| m.connector == *c)?;
+                Some((monitor.identity(), c.clone()))
+            })
+            .collect()
+    }
+
+    /// Super+P: use the monitors in the next way, and remember it for these monitors.
+    fn next_screens(&mut self) {
+        let next = self.screens.next(&self.connectors);
+        if self.connectors.len() > 1 {
+            let chosen = ScreensFor::new(&names(&self.identities()), next);
+            // Before the clients hear of it: the Displays page reads it then.
+            if let Some(save) = &self.save_screens {
+                save(&chosen);
+            }
+            chosen.save(&mut self.saved_screens.0);
+        }
+        self.use_screens(next);
+    }
+
+    /// How sets of monitors are used, from the user's and the administrator's files. What changed
+    /// for the connected ones is done at once.
+    pub fn set_saved_screens(&mut self, user: Vec<ScreensFor>, admin: Vec<ScreensFor>) {
+        let saved = (user, admin);
+        if saved == self.saved_screens {
+            return;
+        }
+        self.saved_screens = saved;
+        let now = self.remembered_screens();
+        if now != self.screens {
+            self.use_screens(now);
+        }
+    }
+
+    /// Have what the user chooses with the keyboard saved by `save`.
+    pub fn save_screens_with(&mut self, save: SaveScreens) {
+        self.save_screens = Some(save);
+    }
+
+    /// Use the connected monitors like this (COMP-027).
     pub fn use_screens(&mut self, screens: Screens) {
         if self.screens != screens {
             info!(?screens, "monitors used");
@@ -2418,9 +2492,11 @@ impl State {
             .filter(|m| !used.contains(&m.connector))
             .collect();
         for monitor in go {
-            self.take_output(&monitor.connector);
+            let connector = monitor.connector.clone();
             self.idle.push(monitor);
+            self.take_output(&connector);
         }
+        self.tell_heads();
     }
 
     /// How the connected monitors are used.
@@ -2492,7 +2568,7 @@ impl State {
             .then_some(output)
     }
 
-    /// A monitor was disconnected: every other one has a part of the desktop again, and what was on
+    /// A monitor was disconnected: the others are used as they were without it, and what was on
     /// this one goes there ([`Self::take_output`]). Returns whether there was such a monitor.
     pub fn remove_output(&mut self, connector: &str) -> bool {
         if !self.has_monitor(connector) {
@@ -2501,7 +2577,7 @@ impl State {
         self.connectors.retain(|c| c != connector);
         self.idle.retain(|m| m.connector != connector);
         // An output that is not among the connectors any more goes, after the others have come.
-        self.use_screens(Screens::Extend);
+        self.use_screens(self.remembered_screens());
         self.idle.retain(|m| m.connector != connector);
         true
     }
@@ -2650,11 +2726,33 @@ impl State {
         &mut self.output_management
     }
 
-    /// The outputs as output management shows them.
+    /// Tell the clients of output management what changed.
+    fn tell_heads(&mut self) {
+        let heads = self.head_states();
+        self.output_management.update(&self.display_handle, heads);
+    }
+
+    /// The connected monitors as output management shows them; one that is no output is off.
     fn head_states(&self) -> Vec<HeadState> {
-        self.outputs
+        let off = |m: &Monitor| HeadState {
+            connector: m.connector.clone(),
+            identity: m.identity(),
+            make: m.make.clone(),
+            model: m.model.clone(),
+            serial: m.serial.clone(),
+            modes: m.modes.clone(),
+            enabled: false,
+            current: m.modes.first().copied().unwrap_or((0, 0).into()),
+            position: (0, 0),
+            scale: m.scale,
+            primary: false,
+        };
+        self.connectors
             .iter()
-            .map(|slot| {
+            .filter_map(|c| {
+                let Some(slot) = self.outputs.iter().find(|o| o.monitor.connector == *c) else {
+                    return self.idle.iter().find(|m| m.connector == *c).map(off);
+                };
                 let m = &slot.monitor;
                 let current = slot
                     .output
@@ -2667,18 +2765,14 @@ impl State {
                     })
                     .unwrap_or_else(|| m.modes.first().copied().unwrap_or((0, 0).into()));
                 let loc = slot.output.current_location();
-                HeadState {
-                    connector: m.connector.clone(),
-                    identity: m.identity(),
-                    make: m.make.clone(),
-                    model: m.model.clone(),
-                    serial: m.serial.clone(),
-                    modes: m.modes.clone(),
+                Some(HeadState {
+                    enabled: true,
                     current,
                     position: (loc.x, loc.y),
                     scale: slot.output.current_scale().fractional_scale(),
                     primary: slot.primary,
-                }
+                    ..off(m)
+                })
             })
             .collect()
     }
@@ -2849,8 +2943,7 @@ impl State {
         self.refit_maximized();
         self.refit_fullscreen();
         self.update_scales();
-        let heads = self.head_states();
-        self.output_management.update(&self.display_handle, heads);
+        self.tell_heads();
 
         let p = self.pointer_location();
         if let Some(q) = arrangement::clamp_point(&self.output_rects(), None, p)

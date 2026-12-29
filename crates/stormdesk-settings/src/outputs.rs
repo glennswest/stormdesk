@@ -24,8 +24,12 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_chi
 /// What the link tells the page.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FromLink {
-    /// The connected monitors, as they are now.
-    Monitors(Vec<Display>),
+    /// The monitors that have a part of the desktop, as they are now, and the identity and connector
+    /// of every connected one.
+    Monitors {
+        used: Vec<Display>,
+        connected: Vec<(String, String)>,
+    },
     /// Whether the last arrangement sent was applied.
     Applied(bool),
 }
@@ -118,6 +122,12 @@ struct Head {
     enabled: bool,
 }
 
+impl Head {
+    fn identity(&self) -> String {
+        stormdesk_proto::displays::identity(&self.make, &self.model, &self.serial)
+    }
+}
+
 struct ModeInfo {
     mode: ZwlrOutputModeV1,
     value: Mode,
@@ -157,7 +167,7 @@ impl State {
                     .map(|m| m.value)?;
                 Some(Display {
                     connector: h.name.clone(),
-                    identity: stormdesk_proto::displays::identity(&h.make, &h.model, &h.serial),
+                    identity: h.identity(),
                     modes,
                     mode,
                     position: h.position,
@@ -168,9 +178,15 @@ impl State {
             .collect()
     }
 
-    /// Send `layout` as a configuration of every head: each monitor's mode, position and scale.
+    /// Send `layout` as a configuration of every head: each monitor's mode, position and scale. Those
+    /// that are off stay so.
     fn apply(&mut self, layout: &Layout) {
-        let mut names: Vec<&str> = self.heads.iter().map(|h| h.name.as_str()).collect();
+        let mut names: Vec<&str> = self
+            .heads
+            .iter()
+            .filter(|h| h.enabled)
+            .map(|h| h.name.as_str())
+            .collect();
         let mut wanted: Vec<&str> = layout
             .displays
             .iter()
@@ -189,6 +205,7 @@ impl State {
         let config = self.manager.create_configuration(self.serial, &self.qh, ());
         for h in &self.heads {
             let Some(d) = layout.displays.iter().find(|d| d.connector == h.name) else {
+                config.disable_head(&h.head);
                 continue;
             };
             let c = config.enable_head(&h.head, &self.qh, ());
@@ -244,8 +261,15 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for State {
             }),
             zwlr_output_manager_v1::Event::Done { serial } => {
                 state.serial = serial;
-                let monitors = state.monitors();
-                state.send(FromLink::Monitors(monitors));
+                let news = FromLink::Monitors {
+                    used: state.monitors(),
+                    connected: state
+                        .heads
+                        .iter()
+                        .map(|h| (h.identity(), h.name.clone()))
+                        .collect(),
+                };
+                state.send(news);
             }
             zwlr_output_manager_v1::Event::Finished => state.closed = true,
             _ => {}

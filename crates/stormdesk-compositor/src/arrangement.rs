@@ -16,7 +16,8 @@
 #![forbid(unsafe_code)]
 
 pub use stormdesk_proto::displays::{
-    Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement,
+    Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement, Screens, ScreensFor,
+    screens_for,
 };
 
 use crate::policy::Rect;
@@ -93,61 +94,6 @@ pub enum Source {
     User,
     Administrator,
     SideBySide,
-}
-
-/// Which of the connected monitors are used, and for what (COMP-027).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Screens {
-    /// Each shows a part of the desktop of its own.
-    #[default]
-    Extend,
-    /// All show the same.
-    Mirror,
-    /// Only those that are plugged in.
-    External,
-    /// Only the machine's own.
-    BuiltIn,
-}
-
-impl Screens {
-    /// The next choice there is for monitors on these connectors.
-    pub fn next(self, connectors: &[String]) -> Self {
-        let own = connectors.iter().filter(|c| is_built_in(c)).count();
-        match self {
-            _ if connectors.len() < 2 => Self::Extend,
-            Self::Extend => Self::Mirror,
-            Self::Mirror if (1..connectors.len()).contains(&own) => Self::External,
-            Self::External => Self::BuiltIn,
-            Self::Mirror | Self::BuiltIn => Self::Extend,
-        }
-    }
-
-    /// Those of `connectors` that have a part of the desktop. The others are dark or show what
-    /// one of these does.
-    pub fn used(self, connectors: &[String]) -> Vec<String> {
-        let source = connectors
-            .iter()
-            .position(|c| is_built_in(c))
-            .unwrap_or_default();
-        connectors
-            .iter()
-            .enumerate()
-            .filter(|(i, c)| match self {
-                Self::Extend => true,
-                Self::Mirror => *i == source,
-                Self::External => !is_built_in(c),
-                Self::BuiltIn => is_built_in(c),
-            })
-            .map(|(_, c)| c.clone())
-            .collect()
-    }
-}
-
-/// Whether the monitor on this connector is a part of the machine.
-fn is_built_in(connector: &str) -> bool {
-    ["eDP-", "LVDS-", "DSI-"]
-        .iter()
-        .any(|kind| connector.starts_with(kind))
 }
 
 /// The scale at which a desktop of `logical` pixels just fits a monitor of `monitor` pixels, and how
@@ -424,32 +370,6 @@ mod tests {
             modes: vec![mode.into(), (1280, 720).into()],
             scale: 1.0,
         }
-    }
-
-    /// COMP-027: the choices there are, and who shows the desktop.
-    #[test]
-    fn screens_are_chosen_in_turn() {
-        let names = |n: &[&str]| -> Vec<String> { n.iter().map(|n| (*n).into()).collect() };
-        let turn = |c: &[String]| {
-            let mut at = Screens::default();
-            std::iter::from_fn(|| {
-                at = at.next(c);
-                (at != Screens::Extend).then_some(at)
-            })
-            .collect::<Vec<_>>()
-        };
-        let laptop = names(&["DP-1", "eDP-1"]);
-        assert_eq!(
-            turn(&laptop),
-            [Screens::Mirror, Screens::External, Screens::BuiltIn]
-        );
-        assert_eq!(turn(&names(&["DP-1", "HDMI-A-1"])), [Screens::Mirror]);
-        assert!(turn(&names(&["eDP-1"])).is_empty());
-        assert_eq!(Screens::Extend.used(&laptop), laptop);
-        assert_eq!(Screens::Mirror.used(&laptop), ["eDP-1"]);
-        assert_eq!(Screens::External.used(&laptop), ["DP-1"]);
-        assert_eq!(Screens::BuiltIn.used(&laptop), ["eDP-1"]);
-        assert_eq!(Screens::Mirror.used(&names(&["DP-1", "DP-2"])), ["DP-1"]);
     }
 
     #[test]

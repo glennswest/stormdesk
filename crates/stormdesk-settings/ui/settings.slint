@@ -146,9 +146,12 @@ export component SettingsWindow inherits Window {
     in property <[MonitorBox]> monitors;
     in property <string> selected-name;
     in property <[string]> modes;
-    in property <int> mode-index;
+    in-out property <int> mode-index;
     in property <[string]> scales;
-    in property <int> scale-index;
+    in-out property <int> scale-index;
+    // How the connected monitors are used (COMP-027): one choice where there is only one.
+    in property <[string]> screens;
+    in-out property <int> screens-index;
     in property <bool> selected-primary;
     in property <bool> can-apply;
     in property <bool> confirming;
@@ -169,6 +172,7 @@ export component SettingsWindow inherits Window {
     callback monitor-dropped(int, length, length);
     callback mode-chosen(int);
     callback scale-chosen(int);
+    callback screens-chosen(int);
     callback make-primary();
     callback apply-displays();
     callback keep-displays();
@@ -340,10 +344,15 @@ export component SettingsWindow inherits Window {
                     page: "Displays";
                     back => { root.current-page = -1; }
                 }
-                Text {
-                    text: "Drag the monitors into place. The pointer and windows cross where they meet.";
-                    color: Tokens.text-secondary;
-                    wrap: word-wrap;
+                if root.screens.length > 1: HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: "Screens"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
+                    ComboBox {
+                        model: root.screens;
+                        current-index <=> root.screens-index;
+                        enabled: !root.confirming;
+                        selected => { root.screens-chosen(self.current-index); }
+                    }
                 }
                 // In a layout of its own, so its fixed width does not cap the window's.
                 HorizontalLayout {
@@ -393,13 +402,22 @@ export component SettingsWindow inherits Window {
                         }
                     }
                 }
-                Text { text: root.selected-name; color: Tokens.text-primary; }
+                HorizontalLayout {
+                    spacing: Tokens.space-4;
+                    Text { text: root.selected-name; color: Tokens.text-primary; }
+                    Text {
+                        text: root.monitors.length > 1 ? "Drag the screens to where they stand." : "";
+                        color: Tokens.text-secondary;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
                 HorizontalLayout {
                     spacing: Tokens.space-4;
                     Text { text: "Resolution"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
                     ComboBox {
                         model: root.modes;
-                        current-index: root.mode-index;
+                        current-index <=> root.mode-index;
                         selected => { root.mode-chosen(self.current-index); }
                     }
                 }
@@ -408,7 +426,7 @@ export component SettingsWindow inherits Window {
                     Text { text: "Scale"; color: Tokens.text-primary; vertical-alignment: center; width: 120px; }
                     scale-box := ComboBox {
                         model: root.scales;
-                        current-index: root.scale-index;
+                        current-index <=> root.scale-index;
                         selected => { root.scale-chosen(self.current-index); }
                     }
                 }

@@ -28,7 +28,7 @@ use smithay::wayland::socket::ListeningSocketSource;
 use stormdesk_proto::COMPOSITOR_SOCKET_ENV;
 use tracing::{debug, warn};
 
-use crate::arrangement::{Arrangement, ArrangementFile};
+use crate::arrangement::{ArrangementError, ArrangementFile, ScreensFor};
 use crate::ipc::{self, Next, Peers};
 use crate::state::{ClientState, State, StateError};
 use crate::supervisor::{ShellEvent, ShellSupervisor};
@@ -39,22 +39,42 @@ pub const ARRANGEMENTS_POLL: Duration = Duration::from_secs(1);
 /// The arrangements in the file at `path` (COMP-015). A missing file has none; one that cannot
 /// be read or parsed is reported and left out: the desktop starts side by side rather than not
 /// at all.
-pub fn load_arrangements(path: &Path) -> Vec<Arrangement> {
+pub fn load_arrangements(path: &Path) -> ArrangementFile {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Vec::new(),
+        Err(e) if e.kind() == ErrorKind::NotFound => return ArrangementFile::default(),
         Err(e) => {
             warn!(path = %path.display(), %e, "display arrangements not read");
-            return Vec::new();
+            return ArrangementFile::default();
         }
     };
     match ArrangementFile::parse(&text) {
-        Ok(f) => f.arrangement,
+        Ok(f) => f,
         Err(e) => {
             warn!(path = %path.display(), %e, "display arrangements not used");
-            Vec::new()
+            ArrangementFile::default()
         }
     }
+}
+
+/// Save how a set of monitors is used in the user's file at `path` (COMP-027), and leave the rest of it
+/// as it is. A file that cannot be parsed is not touched.
+fn save_screens(path: &Path, chosen: &ScreensFor) -> Result<(), ArrangementError> {
+    let failed = |e: std::io::Error| ArrangementError(e.to_string());
+    let mut file = match std::fs::read_to_string(path) {
+        Ok(text) => ArrangementFile::parse(&text)?,
+        Err(e) if e.kind() == ErrorKind::NotFound => ArrangementFile::default(),
+        Err(e) => return Err(failed(e)),
+    };
+    chosen.clone().save(&mut file.screens);
+    let text = file.to_toml()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    // Written whole, then renamed over the old one: nobody reads half a file.
+    let new = path.with_extension("toml.screens");
+    std::fs::write(&new, text).map_err(failed)?;
+    std::fs::rename(&new, path).map_err(failed)
 }
 
 /// What tells a file changed: its modification time and length, or nothing for a missing file.
@@ -434,7 +454,8 @@ impl Headless {
 
     /// Use the user's (`user`) and the administrator's (`admin`) display arrangement files
     /// (COMP-015) now, and again whenever either changes, looking every `every`: the Displays
-    /// page saves the user's file when the user keeps an arrangement (SET-006).
+    /// page saves the user's file when the user keeps an arrangement (SET-006). How the user has the
+    /// monitors used with the keyboard is saved there too (COMP-027).
     pub fn watch_arrangements(
         &mut self,
         user: Option<PathBuf>,
@@ -445,9 +466,20 @@ impl Headless {
             let (user, admin) = (user.clone(), admin.clone());
             move || (user.as_deref().and_then(file_stamp), file_stamp(&admin))
         };
+        if let Some(path) = user.clone() {
+            self.comp
+                .state
+                .save_screens_with(Box::new(move |chosen| {
+                    if let Err(e) = save_screens(&path, chosen) {
+                        warn!(path = %path.display(), %e, "how the monitors are used is not saved");
+                    }
+                }));
+        }
         let load = move |state: &mut State| {
             let u = user.as_deref().map(load_arrangements).unwrap_or_default();
-            state.set_arrangements(u, load_arrangements(&admin));
+            let a = load_arrangements(&admin);
+            state.set_arrangements(u.arrangement, a.arrangement);
+            state.set_saved_screens(u.screens, a.screens);
         };
         let mut last = stamp();
         load(&mut self.comp.state);

@@ -290,7 +290,7 @@ mod tests {
     use stormdesk_compositor::decoration::TITLE_BAR;
     use stormdesk_compositor::headless::Headless;
     use stormdesk_compositor::policy::Rect;
-    use stormdesk_proto::displays::ArrangementFile;
+    use stormdesk_proto::displays::{ArrangementFile, Screens};
     use wayland_client::Connection;
 
     use super::*;
@@ -319,6 +319,7 @@ mod tests {
     enum Press {
         Keep,
         Primary,
+        Screens(i32),
     }
 
     #[test]
@@ -409,6 +410,7 @@ mod tests {
                     match p {
                         Press::Keep => w.invoke_keep_displays(),
                         Press::Primary => w.invoke_make_primary(),
+                        Press::Screens(i) => w.invoke_screens_chosen(i),
                     }
                 }
                 let snap = Snap {
@@ -630,6 +632,33 @@ mod tests {
             geometry(&comp, "DP-1"),
             Some((Rect::new(0, 1080, 1280, 720), true))
         );
+
+        // SET-006-c: the second choice mirrors: one monitor on the page. Not kept, both are back as they
+        // were; kept, it stays and is saved.
+        press_tx.send(Press::Screens(1)).unwrap();
+        wait_snap(&mut comp, "mirrored", &|s| {
+            s.confirming && s.boxes.len() == 1
+        });
+        assert_eq!(comp.state().screens(), Screens::Mirror);
+        wait_snap(&mut comp, "both again", &|s| {
+            !s.confirming && s.boxes.len() == 2
+        });
+        assert_eq!(
+            geometry(&comp, "DP-1"),
+            Some((Rect::new(0, 1080, 1280, 720), true))
+        );
+        press_tx.send(Press::Screens(1)).unwrap();
+        wait_snap(&mut comp, "mirrored again", &|s| {
+            s.confirming && s.boxes.len() == 1
+        });
+        press_tx.send(Press::Keep).unwrap();
+        wait_snap(&mut comp, "kept too", &|s| !s.confirming);
+        comp.run_until(TEST_REVERT_AFTER + Duration::from_millis(500), |_| false)
+            .unwrap();
+        assert_eq!(comp.state().screens(), Screens::Mirror);
+        let saved = ArrangementFile::parse(&std::fs::read_to_string(&user_file).unwrap()).unwrap();
+        assert_eq!(saved.screens[0].show, Screens::Mirror);
+        assert_eq!(saved.arrangement.len(), 1, "the arrangement is still there");
 
         quit.quit();
         let end = Instant::now() + LIMIT;

@@ -265,11 +265,11 @@ mod tests {
             "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"headless-1\"\nx = 0\ny = 0\n",
         )
         .unwrap();
-        assert_eq!(load_arrangements(&good).len(), 1);
+        assert_eq!(load_arrangements(&good).arrangement.len(), 1);
         let bad = dir.join("bad.toml");
         std::fs::write(&bad, "nonsense").unwrap();
-        assert!(load_arrangements(&bad).is_empty());
-        assert!(load_arrangements(&dir.join("missing.toml")).is_empty());
+        assert!(load_arrangements(&bad).arrangement.is_empty());
+        assert!(load_arrangements(&dir.join("missing.toml")).arrangement.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

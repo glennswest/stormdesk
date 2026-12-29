@@ -25,6 +25,14 @@
 //! A monitor is named by its identity ([`identity`]) or, where that is not known in advance (an
 //! administrator's default for a fleet), by its connector. Positions are logical pixels, modes
 //! physical pixels, refresh rates millihertz.
+//!
+//! How a set of monitors is used (COMP-027), where not each has a part of the desktop:
+//!
+//! ```toml
+//! [[screens]]
+//! monitors = ["Maker Model 1234", "DP-2"]
+//! show = "mirror"
+//! ```
 
 use std::path::{Path, PathBuf};
 
@@ -55,6 +63,117 @@ pub fn identity(make: &str, model: &str, serial: &str) -> String {
 pub struct ArrangementFile {
     #[serde(default)]
     pub arrangement: Vec<Arrangement>,
+    /// How sets of monitors are used.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<ScreensFor>,
+}
+
+/// Which of the connected monitors are used, and for what (COMP-027).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Screens {
+    /// Each shows a part of the desktop of its own.
+    #[default]
+    Extend,
+    /// All show the same.
+    Mirror,
+    /// Only those that are plugged in.
+    External,
+    /// Only the machine's own.
+    BuiltIn,
+}
+
+impl Screens {
+    /// The choices there are for monitors on these connectors, in the order Super+P takes them.
+    pub fn choices(connectors: &[String]) -> Vec<Self> {
+        let own = connectors.iter().filter(|c| is_built_in(c)).count();
+        let mut all = vec![Self::Extend];
+        if connectors.len() > 1 {
+            all.push(Self::Mirror);
+            if (1..connectors.len()).contains(&own) {
+                all.extend([Self::External, Self::BuiltIn]);
+            }
+        }
+        all
+    }
+
+    /// The next choice there is for monitors on these connectors.
+    pub fn next(self, connectors: &[String]) -> Self {
+        let mut rest = Self::choices(connectors)
+            .into_iter()
+            .skip_while(|s| *s != self);
+        rest.next();
+        rest.next().unwrap_or_default()
+    }
+
+    /// Those of `connectors` that have a part of the desktop. The others are dark or show what
+    /// one of these does.
+    pub fn used(self, connectors: &[String]) -> Vec<String> {
+        let source = connectors
+            .iter()
+            .position(|c| is_built_in(c))
+            .unwrap_or_default();
+        connectors
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| match self {
+                Self::Extend => true,
+                Self::Mirror => *i == source,
+                Self::External => !is_built_in(c),
+                Self::BuiltIn => is_built_in(c),
+            })
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+}
+
+/// Whether the monitor on this connector is a part of the machine.
+fn is_built_in(connector: &str) -> bool {
+    ["eDP-", "LVDS-", "DSI-"]
+        .iter()
+        .any(|kind| connector.starts_with(kind))
+}
+
+/// How one set of monitors is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreensFor {
+    /// The monitors' identities, or the connectors of those that have none, sorted.
+    pub monitors: Vec<String>,
+    pub show: Screens,
+}
+
+impl ScreensFor {
+    pub fn new(monitors: &[MonitorName<'_>], show: Screens) -> Self {
+        let mut monitors: Vec<String> = monitors
+            .iter()
+            .map(|m| if m.identity.is_empty() { m.connector } else { m.identity }.to_owned())
+            .collect();
+        monitors.sort();
+        Self { monitors, show }
+    }
+
+    /// Put this into `all` in place of what is there for the same monitors.
+    pub fn save(self, all: &mut Vec<Self>) {
+        all.retain(|s| s.monitors != self.monitors);
+        all.insert(0, self);
+    }
+}
+
+/// How exactly `monitors` are used, as `saved` has it: extended where it does not say, or says what
+/// these monitors cannot do.
+pub fn screens_for<'a>(
+    saved: impl IntoIterator<Item = &'a ScreensFor>,
+    monitors: &[MonitorName<'_>],
+) -> Screens {
+    let these = ScreensFor::new(monitors, Screens::Extend).monitors;
+    let connectors: Vec<String> = monitors.iter().map(|m| m.connector.to_owned()).collect();
+    saved
+        .into_iter()
+        .find(|s| s.monitors == these)
+        .map(|s| s.show)
+        .filter(|s| Screens::choices(&connectors).contains(s))
+        .unwrap_or_default()
 }
 
 impl ArrangementFile {
@@ -280,6 +399,63 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// COMP-027: the choices there are, and who shows the desktop.
+    #[test]
+    fn screens_are_chosen_in_turn() {
+        let names = |n: &[&str]| -> Vec<String> { n.iter().map(|n| (*n).into()).collect() };
+        let turn = |c: &[String]| {
+            let mut at = Screens::default();
+            std::iter::from_fn(|| {
+                at = at.next(c);
+                (at != Screens::Extend).then_some(at)
+            })
+            .collect::<Vec<_>>()
+        };
+        let laptop = names(&["DP-1", "eDP-1"]);
+        assert_eq!(
+            turn(&laptop),
+            [Screens::Mirror, Screens::External, Screens::BuiltIn]
+        );
+        assert_eq!(turn(&names(&["DP-1", "HDMI-A-1"])), [Screens::Mirror]);
+        assert!(turn(&names(&["eDP-1"])).is_empty());
+        assert_eq!(Screens::External.next(&names(&["eDP-1"])), Screens::Extend);
+        assert_eq!(Screens::Extend.used(&laptop), laptop);
+        assert_eq!(Screens::Mirror.used(&laptop), ["eDP-1"]);
+        assert_eq!(Screens::External.used(&laptop), ["DP-1"]);
+        assert_eq!(Screens::BuiltIn.used(&laptop), ["eDP-1"]);
+        assert_eq!(Screens::Mirror.used(&names(&["DP-1", "DP-2"])), ["DP-1"]);
+    }
+
+    /// COMP-027: what is saved is for exactly those monitors, in any order.
+    #[test]
+    fn screens_are_saved_per_set_of_monitors() {
+        let own = MonitorName {
+            identity: "",
+            connector: "eDP-1",
+        };
+        let beamer = MonitorName {
+            identity: "B 2",
+            connector: "DP-1",
+        };
+        let mut f = ArrangementFile::default();
+        ScreensFor::new(&[own, beamer], Screens::Mirror).save(&mut f.screens);
+        ScreensFor::new(&[beamer, own], Screens::External).save(&mut f.screens);
+        assert_eq!(f.screens.len(), 1);
+        let text = f.to_toml().unwrap();
+        assert!(text.contains("show = \"external\""), "{text}");
+        let read = ArrangementFile::parse(&text).unwrap();
+        assert_eq!(read, f);
+        assert_eq!(screens_for(&read.screens, &[own, beamer]), Screens::External);
+        assert_eq!(screens_for(&read.screens, &[own]), Screens::Extend);
+        // On another connector it is the same monitor, but not every choice may be there.
+        let two = MonitorName {
+            identity: "",
+            connector: "DP-3",
+        };
+        ScreensFor::new(&[two, beamer], Screens::BuiltIn).save(&mut f.screens);
+        assert_eq!(screens_for(&f.screens, &[two, beamer]), Screens::Extend);
     }
 
     #[test]

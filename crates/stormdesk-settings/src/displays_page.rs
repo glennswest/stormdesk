@@ -5,6 +5,10 @@
 //!
 //! Which monitor is primary is part of the saved arrangement, so a new primary takes effect when
 //! the arrangement is kept.
+//!
+//! With more than one monitor connected the page also says how they are used (COMP-027). That choice
+//! goes through the user's file alone: it is written there at once, the compositor follows the file, and
+//! what was there before is written back unless the user keeps the choice.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -13,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use stormdesk_model::displays::{Countdown, Layout, Rect, SCALES};
-use stormdesk_proto::displays::{Arrangement, ArrangementFile};
+use stormdesk_proto::displays::{
+    ArrangementFile, MonitorName, Screens, ScreensFor, screens_for,
+};
 use tracing::{info, warn};
 
 use crate::outputs::{FromLink, Link};
@@ -54,6 +60,12 @@ struct Page {
     previous: Option<Layout>,
     countdown: Option<Countdown>,
     waiting: Option<Waiting>,
+    /// The identity and connector of every connected monitor, used or not.
+    connected: Vec<(String, String)>,
+    /// How they are used.
+    screens: Screens,
+    /// While the countdown runs for a choice of how they are used: what to put back.
+    screens_before: Option<ScreensFor>,
     selected: usize,
     status: String,
     /// The canvas's mapping: desktop bounds and pixels per logical pixel, with the offset.
@@ -74,35 +86,104 @@ impl std::fmt::Debug for DisplaysPage {
     }
 }
 
-fn read_arrangements(path: &std::path::Path) -> Vec<Arrangement> {
+fn read_file(path: &std::path::Path) -> ArrangementFile {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|t| ArrangementFile::parse(&t).ok())
-        .map(|f| f.arrangement)
         .unwrap_or_default()
 }
 
+/// Monitors, given by identity and connector, as the file names them.
+fn names(connected: &[(String, String)]) -> Vec<MonitorName<'_>> {
+    connected
+        .iter()
+        .map(|(identity, connector)| MonitorName {
+            identity,
+            connector,
+        })
+        .collect()
+}
+
+/// What the page calls each way to use the monitors.
+fn screens_label(s: Screens) -> &'static str {
+    match s {
+        Screens::Extend => "Extend the desktop",
+        Screens::Mirror => "Mirror",
+        Screens::External => "External only",
+        Screens::BuiltIn => "Built-in only",
+    }
+}
+
 impl Page {
-    fn saved(&self) -> (Vec<Arrangement>, Vec<Arrangement>) {
+    fn saved(&self) -> (ArrangementFile, ArrangementFile) {
         (
-            self.files
-                .user
-                .as_deref()
-                .map(read_arrangements)
-                .unwrap_or_default(),
-            read_arrangements(&self.files.admin),
+            self.files.user.as_deref().map(read_file).unwrap_or_default(),
+            read_file(&self.files.admin),
         )
+    }
+
+    /// The ways there are to use the connected monitors.
+    fn choices(&self) -> Vec<Screens> {
+        let connectors: Vec<String> = self.connected.iter().map(|(_, c)| c.clone()).collect();
+        Screens::choices(&connectors)
+    }
+
+    /// Use the monitors in the way with this number, until the time runs out or the user keeps it.
+    fn choose_screens(&mut self, choice: usize) {
+        let Some(&screens) = self.choices().get(choice) else {
+            return;
+        };
+        if self.waiting.is_some() || self.countdown.is_some() || screens == self.screens {
+            return;
+        }
+        let these = names(&self.connected);
+        let (before, now) = (
+            ScreensFor::new(&these, self.screens),
+            ScreensFor::new(&these, screens),
+        );
+        if let Err(e) = self.change_file(|f| now.save(&mut f.screens)) {
+            self.status = format!("This could not be saved: {e}");
+            return;
+        }
+        // An arrangement that is not applied yet was for the monitors that were used.
+        self.layout = self.base.clone();
+        self.screens = screens;
+        self.screens_before = Some(before);
+        self.countdown = Some(Countdown::start(Instant::now(), self.files.revert_after));
+        self.status.clear();
+    }
+
+    /// Put back how the monitors were used before the choice that is not kept.
+    fn revert_screens(&mut self, before: ScreensFor) {
+        self.countdown = None;
+        self.screens = before.show;
+        if let Err(e) = self.change_file(|f| before.save(&mut f.screens)) {
+            warn!(%e, "how the monitors were used is not put back");
+            self.status = format!("The previous display settings could not be restored: {e}");
+        }
     }
 
     fn handle(&mut self, e: FromLink) {
         match e {
-            FromLink::Monitors(displays) => {
-                if self.waiting.is_some() || self.countdown.is_some() {
+            FromLink::Monitors { used, connected } => {
+                let others = connected != self.connected;
+                self.connected = connected;
+                if others && let Some(before) = self.screens_before.take() {
+                    // A monitor came or went before the choice was kept: it is not remembered.
+                    self.revert_screens(before);
+                }
+                if self.waiting.is_some()
+                    || (self.countdown.is_some() && self.screens_before.is_none())
+                {
                     // The applied arrangement coming back; the page already shows it.
                     return;
                 }
                 let (user, admin) = self.saved();
-                let now = Layout::new(displays, &[&user, &admin]);
+                self.screens = screens_for(
+                    user.screens.iter().chain(&admin.screens),
+                    &names(&self.connected),
+                );
+                let now = Layout::new(used, &[&user.arrangement, &admin.arrangement]);
                 let same_monitors = connectors(&now) == connectors(&self.base);
                 if self.layout == self.base || !same_monitors {
                     self.layout = now.clone();
@@ -141,6 +222,9 @@ impl Page {
     }
 
     fn revert(&mut self) {
+        if let Some(before) = self.screens_before.take() {
+            return self.revert_screens(before);
+        }
         let Some(previous) = self.previous.take() else {
             return;
         };
@@ -156,8 +240,13 @@ impl Page {
         if self.countdown.take().is_none() {
             return;
         }
+        if self.screens_before.take().is_some() {
+            // It is in the file already.
+            return;
+        }
         self.previous = None;
-        match self.save() {
+        let arrangement = self.layout.arrangement();
+        match self.change_file(|f| f.save(arrangement)) {
             Ok(()) => info!("display settings kept"),
             Err(e) => {
                 warn!(%e, "display settings not saved");
@@ -166,7 +255,8 @@ impl Page {
         }
     }
 
-    fn save(&self) -> Result<(), String> {
+    /// Change the user's file.
+    fn change_file(&self, change: impl FnOnce(&mut ArrangementFile)) -> Result<(), String> {
         let path = self
             .files
             .user
@@ -182,7 +272,7 @@ impl Page {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => ArrangementFile::default(),
             Err(e) => return Err(e.to_string()),
         };
-        file.save(self.layout.arrangement());
+        change(&mut file);
         let text = file.to_toml().map_err(|e| e.to_string())?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -265,6 +355,10 @@ impl Page {
             w.set_selected_name(describe(d).into());
             w.set_selected_primary(d.primary);
         }
+        let choices = self.choices();
+        let labels: Vec<SharedString> = choices.iter().map(|s| screens_label(*s).into()).collect();
+        w.set_screens(ModelRc::from(Rc::new(VecModel::from(labels))));
+        w.set_screens_index(index(choices.iter().position(|s| *s == self.screens)));
         w.set_can_apply(
             self.layout != self.base && self.waiting.is_none() && self.countdown.is_none(),
         );
@@ -308,6 +402,9 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         previous: None,
         countdown: None,
         waiting: None,
+        connected: Vec::new(),
+        screens: Screens::Extend,
+        screens_before: None,
         selected: 0,
         status: String::new(),
         view: (
@@ -361,6 +458,12 @@ pub fn attach(w: &SettingsWindow, link: Link, files: Files) -> DisplaysPage {
         }
     });
     w.on_scale_chosen(move |i| scale(i, (0.0, 0.0)));
+    let screens = on(|p, i, _| {
+        if let Ok(i) = usize::try_from(i) {
+            p.choose_screens(i);
+        }
+    });
+    w.on_screens_chosen(move |i| screens(i, (0.0, 0.0)));
     let primary = on(|p, _, _| {
         p.layout.set_primary(p.selected);
     });

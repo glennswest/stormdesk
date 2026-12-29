@@ -129,7 +129,8 @@ the administrator's `/etc/stormdesk/displays.toml`, else side by side in connect
 arrangement applies when it names exactly the connected monitors. The file format is in
 `specs/compositor.md` (Display arrangements). A file that cannot be read is logged and not used.
 The compositor reads both again when they change; the settings app's Displays page writes the
-user's (`specs/settings.md`, SET-006).
+user's (`specs/settings.md`, SET-006). How the monitors are used (extended, mirrored, one kind only) is
+remembered there too, whether chosen on that page or with Super+P (COMP-027).
 
 The schema holds only keys a component applies; the shell and compositor apply them as they change:
 

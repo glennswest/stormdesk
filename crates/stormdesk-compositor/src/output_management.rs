@@ -5,8 +5,9 @@
 //! An applied configuration places exactly the connected monitors, so it becomes the
 //! arrangement in use ahead of the user's saved ones until the saved arrangements are read again
 //! ([`State::set_arrangements`]); the Displays page writes the user's file when the user keeps
-//! it. Turning a monitor off and rotating one are not offered: a configuration that asks for
-//! either fails, as the protocol lets a compositor answer.
+//! it. A monitor that is not used, or mirrors another (COMP-027), is a head that is off. Turning one
+//! on or off and rotating one are not offered: a configuration that asks for either fails, as the
+//! protocol lets a compositor answer.
 #![forbid(unsafe_code)]
 
 use std::sync::{Arc, Mutex};
@@ -40,6 +41,8 @@ pub struct HeadState {
     pub model: String,
     pub serial: String,
     pub modes: Vec<MonitorMode>,
+    /// Whether it has a part of the desktop. What follows says nothing for one that has none.
+    pub enabled: bool,
     pub current: MonitorMode,
     /// Logical pixels.
     pub position: (i32, i32),
@@ -198,18 +201,15 @@ fn send_head(
         }
         modes.push(mode);
     }
-    head.enabled(1);
+    head.enabled(c.enabled.into());
     let sent = SentHead {
         head,
         modes,
         state: c.clone(),
     };
-    if let Some(m) = sent.mode_object(c.current) {
-        sent.head.current_mode(m);
+    if c.enabled {
+        send_use(&sent, c);
     }
-    sent.head.position(c.position.0, c.position.1);
-    sent.head.transform(Transform::Normal);
-    sent.head.scale(c.scale);
     if version >= 2 {
         sent.head.make(c.make.clone());
         sent.head.model(c.model.clone());
@@ -218,8 +218,30 @@ fn send_head(
     Some(sent)
 }
 
-/// What changed of a head's mode, position and scale.
+/// The mode, position and scale of a head that is on.
+fn send_use(h: &SentHead, c: &HeadState) {
+    if let Some(m) = h.mode_object(c.current) {
+        h.head.current_mode(m);
+    }
+    h.head.position(c.position.0, c.position.1);
+    h.head.transform(Transform::Normal);
+    h.head.scale(c.scale);
+}
+
+/// What changed of whether a head is on, and of its mode, position and scale.
 fn send_changes(h: &mut SentHead, c: &HeadState) {
+    if c.enabled != h.state.enabled {
+        h.head.enabled(c.enabled.into());
+        if c.enabled {
+            send_use(h, c);
+        }
+        h.state = c.clone();
+        return;
+    }
+    if !c.enabled {
+        h.state = c.clone();
+        return;
+    }
     if c.current != h.state.current
         && let Some(m) = h.mode_object(c.current)
     {
@@ -260,11 +282,14 @@ fn arrangement_for(
     heads: &[HeadState],
     config: &Configuration,
 ) -> Result<Arrangement, &'static str> {
-    if !config.disabled.is_empty() {
-        return Err("turning a monitor off is not offered");
-    }
     let mut monitor = Vec::with_capacity(heads.len());
     for h in heads {
+        match (h.enabled, config.disabled.contains(&h.connector)) {
+            (true, true) => return Err("turning a monitor off is not offered"),
+            (false, false) => return Err("turning a monitor on is not offered"),
+            (false, true) => continue,
+            (true, false) => {}
+        }
         let Some((_, settings)) = config.heads.iter().find(|(c, _)| *c == h.connector) else {
             return Err("a head is not configured");
         };
@@ -565,6 +590,7 @@ mod tests {
             model: String::new(),
             serial: String::new(),
             modes: vec![(1920, 1080).into(), (1280, 720).into()],
+            enabled: true,
             current: (1920, 1080).into(),
             position: (0, 0),
             scale: 1.0,
@@ -625,5 +651,13 @@ mod tests {
             ..Configuration::default()
         };
         assert!(arrangement_for(&heads, &off).is_err());
+        // One that is off stays off, and says so.
+        let mut dark = head("B", "b");
+        dark.enabled = false;
+        let heads = [head("A", "a"), dark];
+        let mut config = with(|_| {});
+        assert!(arrangement_for(&heads, &config).is_err());
+        config.disabled.push("B".into());
+        assert_eq!(arrangement_for(&heads, &config).unwrap().monitor.len(), 1);
     }
 }
