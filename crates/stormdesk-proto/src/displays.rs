@@ -147,7 +147,14 @@ impl ScreensFor {
     pub fn new(monitors: &[MonitorName<'_>], show: Screens) -> Self {
         let mut monitors: Vec<String> = monitors
             .iter()
-            .map(|m| if m.identity.is_empty() { m.connector } else { m.identity }.to_owned())
+            .map(|m| {
+                if m.identity.is_empty() {
+                    m.connector
+                } else {
+                    m.identity
+                }
+                .to_owned()
+            })
             .collect();
         monitors.sort();
         Self { monitors, show }
@@ -447,7 +454,10 @@ mod tests {
         assert!(text.contains("show = \"external\""), "{text}");
         let read = ArrangementFile::parse(&text).unwrap();
         assert_eq!(read, f);
-        assert_eq!(screens_for(&read.screens, &[own, beamer]), Screens::External);
+        assert_eq!(
+            screens_for(&read.screens, &[own, beamer]),
+            Screens::External
+        );
         assert_eq!(screens_for(&read.screens, &[own]), Screens::Extend);
         // On another connector it is the same monitor, but not every choice may be there.
         let two = MonitorName {

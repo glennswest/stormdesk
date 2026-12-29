@@ -467,13 +467,11 @@ impl Headless {
             move || (user.as_deref().and_then(file_stamp), file_stamp(&admin))
         };
         if let Some(path) = user.clone() {
-            self.comp
-                .state
-                .save_screens_with(Box::new(move |chosen| {
-                    if let Err(e) = save_screens(&path, chosen) {
-                        warn!(path = %path.display(), %e, "how the monitors are used is not saved");
-                    }
-                }));
+            self.comp.state.save_screens_with(Box::new(move |chosen| {
+                if let Err(e) = save_screens(&path, chosen) {
+                    warn!(path = %path.display(), %e, "how the monitors are used is not saved");
+                }
+            }));
         }
         let load = move |state: &mut State| {
             let u = user.as_deref().map(load_arrangements).unwrap_or_default();

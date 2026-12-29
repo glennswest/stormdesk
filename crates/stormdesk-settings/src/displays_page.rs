@@ -17,9 +17,7 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use stormdesk_model::displays::{Countdown, Layout, Rect, SCALES};
-use stormdesk_proto::displays::{
-    ArrangementFile, MonitorName, Screens, ScreensFor, screens_for,
-};
+use stormdesk_proto::displays::{ArrangementFile, MonitorName, Screens, ScreensFor, screens_for};
 use tracing::{info, warn};
 
 use crate::outputs::{FromLink, Link};
@@ -117,7 +115,11 @@ fn screens_label(s: Screens) -> &'static str {
 impl Page {
     fn saved(&self) -> (ArrangementFile, ArrangementFile) {
         (
-            self.files.user.as_deref().map(read_file).unwrap_or_default(),
+            self.files
+                .user
+                .as_deref()
+                .map(read_file)
+                .unwrap_or_default(),
             read_file(&self.files.admin),
         )
     }

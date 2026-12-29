@@ -269,7 +269,11 @@ mod tests {
         let bad = dir.join("bad.toml");
         std::fs::write(&bad, "nonsense").unwrap();
         assert!(load_arrangements(&bad).arrangement.is_empty());
-        assert!(load_arrangements(&dir.join("missing.toml")).arrangement.is_empty());
+        assert!(
+            load_arrangements(&dir.join("missing.toml"))
+                .arrangement
+                .is_empty()
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
