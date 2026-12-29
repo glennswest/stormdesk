@@ -1363,7 +1363,10 @@ mod tests {
         let scheme = |dark| ShellToCompositor::SetColorScheme { dark };
         let still = ShellToCompositor::SetReduceMotion { on: true };
         let size = |size| ShellToCompositor::SetCursorSize { size };
-        assert_eq!(told, [scheme(true), scheme(false), still, size(48), size(32)]);
+        assert_eq!(
+            told,
+            [scheme(true), scheme(false), still, size(48), size(32)]
+        );
     }
 
     /// The compositor's feed replaces the list's windows (#21).

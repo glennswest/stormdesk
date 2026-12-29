@@ -314,8 +314,7 @@ impl Inner {
             return;
         };
         // What is short of a cell by less than can be seen is a rounded one.
-        let fit =
-            |space: f32, cell: f32| (space / cell + 0.01).floor().clamp(1.0, 1000.0) as usize;
+        let fit = |space: f32, cell: f32| (space / cell + 0.01).floor().clamp(1.0, 1000.0) as usize;
         let size = (
             fit(width, w.get_cell_width()).max(2),
             fit(height, w.get_cell_height()),

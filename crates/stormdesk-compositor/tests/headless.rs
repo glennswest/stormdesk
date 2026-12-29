@@ -152,7 +152,12 @@ fn spawn_client(stream: UnixStream, role: Role, stop: mpsc::Receiver<()>) -> Joi
         }
         queue.roundtrip(&mut client).unwrap();
         // Keep the connection, and so the surface, until the test is done looking.
-        let _ = stop.recv();
+        // What it is asked meanwhile is answered.
+        while stop.recv_timeout(Duration::from_millis(20)) == Err(mpsc::RecvTimeoutError::Timeout) {
+            if queue.roundtrip(&mut client).is_err() {
+                break;
+            }
+        }
     })
 }
 

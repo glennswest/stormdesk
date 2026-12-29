@@ -256,7 +256,11 @@ mod tests {
         assert_eq!((picture.width, picture.height), (24, 24));
         assert_eq!(hotspot, (0, 0));
         let at = |x: usize, y: usize| &picture.argb[(y * 24 + x) * 4..][..4];
-        assert_eq!(at(0, 0), [0xff, 0xff, 0xff, 0xff], "the tip is the white edge");
+        assert_eq!(
+            at(0, 0),
+            [0xff, 0xff, 0xff, 0xff],
+            "the tip is the white edge"
+        );
         assert_eq!(at(4, 12), [0, 0, 0, 0xff], "black inside");
         assert_eq!(at(20, 2), [0, 0, 0, 0], "clear outside");
     }
