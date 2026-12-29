@@ -556,7 +556,10 @@ fn refused_in_settings(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
     })?;
     picture(vm, "refused")?;
     vm.tell("login-conf")?;
-    vm.wait_for_log("login.conf: AutomaticLoginEnable=true AutomaticLogin=ann", 1)?;
+    vm.wait_for_log(
+        "login.conf: AutomaticLoginEnable=true AutomaticLogin=ann",
+        1,
+    )?;
     vm.point(left + 880, top + 16, (w, h))?;
     vm.click()?;
     vm.wait_for("Settings closed", STEP, |s| s.bare(w / 2, h / 2))?;
