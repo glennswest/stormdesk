@@ -370,8 +370,10 @@ impl Page {
             w.set_scale_index(index(
                 SCALES.iter().position(|s| (s - d.scale).abs() < 1e-6),
             ));
-            let turns: Vec<SharedString> =
-                Rotation::ALL.iter().map(|r| turn_label(*r).into()).collect();
+            let turns: Vec<SharedString> = Rotation::ALL
+                .iter()
+                .map(|r| turn_label(*r).into())
+                .collect();
             w.set_rotations(ModelRc::from(Rc::new(VecModel::from(turns))));
             w.set_rotation_index(index(Rotation::ALL.iter().position(|r| *r == d.rotation)));
             w.set_selected_name(describe(d).into());

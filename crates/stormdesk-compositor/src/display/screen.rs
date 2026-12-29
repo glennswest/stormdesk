@@ -236,8 +236,13 @@ impl Screen {
             gather(&mut b.stale, changed);
         }
         let back = &mut self.buffers[self.back];
-        back.copy(self.surface.device_fd(), &self.canvas, self.full, self.rotation)
-            .map_err(failed("filling a buffer"))?;
+        back.copy(
+            self.surface.device_fd(),
+            &self.canvas,
+            self.full,
+            self.rotation,
+        )
+        .map_err(failed("filling a buffer"))?;
         let (w, h) = self.full;
         let plane = PlaneState {
             handle: self.surface.plane(),

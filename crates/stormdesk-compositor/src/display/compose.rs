@@ -1345,7 +1345,11 @@ mod tests {
                 .chunks(pitch)
                 .flat_map(|row| {
                     assert_eq!(row[w * 4..], [0; 4], "beside the picture");
-                    row[..w * 4].as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p) & 0xff)
+                    row[..w * 4]
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|p| u32::from_le_bytes(*p) & 0xff)
                 })
                 .collect()
         };

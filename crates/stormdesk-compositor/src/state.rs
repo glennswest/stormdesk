@@ -113,7 +113,8 @@ use stormdesk_theme::Variant;
 use tracing::{debug, info, warn};
 
 use crate::arrangement::{
-    self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Rotation, Screens, ScreensFor, Source,
+    self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Rotation, Screens, ScreensFor,
+    Source,
 };
 use crate::backend::shm::{ShmImage, copy_buffer};
 use crate::decoration::{self, Look, Painter, Part, Sign, SignPainter, TITLE_BAR};

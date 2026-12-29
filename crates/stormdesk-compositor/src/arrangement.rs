@@ -17,8 +17,7 @@
 
 pub use stormdesk_proto::displays::{
     Arrangement, ArrangementError, ArrangementFile, MonitorName, Placement, Rotation, Screens,
-    ScreensFor,
-    screens_for,
+    ScreensFor, screens_for,
 };
 
 use crate::policy::Rect;

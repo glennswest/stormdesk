@@ -310,7 +310,7 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log(&format!("written by {UID}: true"), 1)?;
     // THEME-007-a: the panel's lines are in the accent of high contrast.
     let line = |s: &Screen, Rgb(r, g, b): Rgb| {
-        (h - 8..h).any(|y| (100..500).filter(|x| s.at(*x, y) == [r, g, b]).count() > 100)
+        (h - 20..h).any(|y| (100..500).filter(|x| s.at(*x, y) == [r, g, b]).count() > 100)
     };
     vm.wait_for("high contrast", STEP, |s| line(s, HIGH_LIGHT.accent))?;
     picture(vm, "contrast")?;

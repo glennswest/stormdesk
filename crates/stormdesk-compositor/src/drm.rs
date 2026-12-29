@@ -1107,7 +1107,11 @@ fn assign<T: Copy + PartialEq>(free: &[Vec<T>]) -> Vec<Option<T>> {
 
 /// The part of the desktop, and how it is turned on its monitor, that a touch screen, tablet or virtual pointer covers: the output it is
 /// `named` for (udev's `WL_OUTPUT`), else the whole desktop (`whole`) or the primary output.
-fn device_area(outputs: &[OutputInfo], named: Option<&str>, whole: bool) -> Option<(Rect, Rotation)> {
+fn device_area(
+    outputs: &[OutputInfo],
+    named: Option<&str>,
+    whole: bool,
+) -> Option<(Rect, Rotation)> {
     if let Some(o) = outputs.iter().find(|o| Some(o.name.as_str()) == named) {
         return Some((o.geometry, o.rotation));
     }
