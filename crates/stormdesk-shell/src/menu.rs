@@ -149,7 +149,7 @@ fn calendar_menu(
         day: now.day(),
     };
     menu.set_today(today.long().into());
-    let from_sunday = shared.from_sunday();
+    let from_sunday = shared.week_from_sunday();
     let names = (0..7).map(|i| {
         let name = calendar::WEEKDAYS[(i + if from_sunday { 6 } else { 0 }) % 7];
         SharedString::from(&name[..2])

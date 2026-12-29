@@ -710,7 +710,7 @@ impl Shared {
     }
 
     /// Whether weeks begin on Sunday where the user is.
-    pub(crate) fn from_sunday(&self) -> bool {
+    pub(crate) fn week_from_sunday(&self) -> bool {
         self.regional.from_sunday
     }
 

@@ -238,7 +238,11 @@ export component SettingsWindow inherits Window {
     // Narrow enough for a small monitor that stands on its side (COMP-029); its pages follow.
     min-width: round(360 * Tokens.room) * 1px;
     // Whether two choices beside each other are too much for its width.
-    property <bool> narrow: root.width < 216px + 384px * Tokens.room;
+    // Set as the width changes, and not bound to it: what is laid out by it has a part in the width.
+    property <bool> narrow;
+    property <length> two-choices: 216px + 384px * Tokens.room;
+    changed width => { root.narrow = root.width < root.two-choices; }
+    changed two-choices => { root.narrow = root.width < root.two-choices; }
     preferred-height: 600px;
     background: Tokens.surface-0;
 
