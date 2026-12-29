@@ -21,6 +21,11 @@ impl Account {
         let program = self.shell.rsplit('/').next().unwrap_or_default();
         !matches!(program, "nologin" | "false")
     }
+
+    /// LOGIN-002: whether it is a person's, who can log in.
+    pub fn is_person(&self) -> bool {
+        PEOPLE.contains(&self.uid) && self.has_shell()
+    }
 }
 
 /// The accounts of a `passwd` file. Lines that are not accounts are left out.
@@ -56,7 +61,7 @@ pub fn accounts(passwd: &str) -> Vec<Account> {
 pub fn people(accounts: &[Account]) -> Vec<Person> {
     let mut people: Vec<Person> = accounts
         .iter()
-        .filter(|a| PEOPLE.contains(&a.uid) && a.has_shell())
+        .filter(|a| a.is_person())
         .map(|a| Person {
             name: a.name.clone(),
             full_name: a.full_name.clone(),

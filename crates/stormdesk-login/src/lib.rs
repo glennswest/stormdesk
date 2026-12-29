@@ -4,6 +4,7 @@
 
 pub mod accounts;
 pub mod auth;
+pub mod automatic;
 pub mod lockout;
 pub mod log;
 pub mod run;

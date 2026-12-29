@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use stormdesk_login::accounts::Account;
+use stormdesk_login::automatic;
 use stormdesk_login::log::{self, Log};
 use stormdesk_login::run::{self, RuntimeDir, Terminal};
 use stormdesk_login::serve::{self, Boot, Files, Login, Outcome};
@@ -23,7 +24,7 @@ use stormdesk_proto::login::{
 };
 use tracing::{info, warn};
 
-const USAGE: &str = "stormdesk-login [--vt N | --tabs]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6";
+const USAGE: &str = "stormdesk-login [--vt N | --tabs | --automatic NAME|off]\n  --vt    the virtual terminal to show the desktop on (1)\n  --tabs  the boot screen, the log and four logins on virtual terminals 1 to 6\n  --automatic  log NAME in without being asked when the machine starts, or nobody";
 /// The user the greeter runs as.
 const GREETER_USER: &str = "stormdesk-greeter";
 /// Its user and group ID where no account has that name: from a range nobody hands out, so that
@@ -54,6 +55,10 @@ fn main() -> Result<()> {
                 terminal = Some(n.filter(|n| (1..=63).contains(n)).context(USAGE)?);
             }
             Some("--tabs") => tabs = true,
+            Some("--automatic") => {
+                let name = args.next().and_then(|n| n.into_string().ok());
+                return set_automatic(&name.filter(|_| args.next().is_none()).context(USAGE)?);
+            }
             Some("--help" | "-h") => {
                 println!("{USAGE}");
                 return Ok(());
@@ -97,6 +102,21 @@ fn main() -> Result<()> {
         }
     });
     Ok(())
+}
+
+/// LOGIN-015: `name` is logged in when the machine starts, or nobody if it is `off`.
+fn set_automatic(name: &str) -> Result<()> {
+    if !nix::unistd::Uid::effective().is_root() {
+        bail!("only root can change the automatic login");
+    }
+    let name = (name != "off").then_some(name);
+    if let Some(name) = name {
+        let passwd = std::fs::read_to_string("/etc/passwd").context("reading the accounts")?;
+        automatic::account(&passwd, name)
+            .with_context(|| format!("{name} is not a user who can log in"))?;
+    }
+    automatic::set(Path::new(automatic::FILE), 0, name)
+        .with_context(|| format!("changing {}", automatic::FILE))
 }
 
 /// BOOT-010: get the display from the early boot screen. Whether there was one.
