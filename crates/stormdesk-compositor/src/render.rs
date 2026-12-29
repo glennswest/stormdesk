@@ -12,7 +12,7 @@ use smithay::utils::{Logical, Point};
 use stormdesk_theme::{Background, Variant};
 use tracing::{debug, warn};
 
-use crate::decoration::{Look, TITLE_BAR};
+use crate::decoration::{Look, Sign, TITLE_BAR};
 use crate::state::{CURSOR_SIZES, State};
 
 /// The compositor's own pictures, kept between frames.
@@ -20,6 +20,8 @@ use crate::state::{CURSOR_SIZES, State};
 pub struct Artwork {
     /// Title bars by window and scale, with what they show.
     titles: HashMap<(u64, u64), (Look, Arc<Picture>)>,
+    /// The sign shown last, by scale.
+    signs: HashMap<u64, (Sign, Arc<Picture>)>,
     cursors: Cursors,
     /// Backgrounds by output, light or dark.
     backgrounds: HashMap<String, (bool, Arc<Picture>)>,
@@ -36,6 +38,7 @@ impl Artwork {
     pub fn new() -> Self {
         Self {
             titles: HashMap::new(),
+            signs: HashMap::new(),
             cursors: Cursors::from_env(),
             backgrounds: HashMap::new(),
         }
@@ -80,6 +83,18 @@ impl Artwork {
             self.titles.insert(key, (look, bar));
         }
         self.titles.get(&key).map(|(_, b)| Arc::clone(b))
+    }
+
+    /// `sign` for an output at `scale`.
+    pub(crate) fn sign(&mut self, state: &State, sign: Sign, scale: f64) -> Option<Arc<Picture>> {
+        let key = scale.to_bits();
+        if self.signs.get(&key).is_none_or(|(s, _)| *s != sign) {
+            let (pixels, size) = state.paint_sign(&sign, scale)?;
+            let argb = pixels.iter().map(|p| p.to_le_bytes()).collect();
+            let picture = Arc::new(Picture::new(argb, size, sign.size())?);
+            self.signs.insert(key, (sign, picture));
+        }
+        self.signs.get(&key).map(|(_, p)| Arc::clone(p))
     }
 
     /// The cursor called `icon` and its hotspot, in logical pixels, for an output at `scale`; `size`

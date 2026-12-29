@@ -15,6 +15,7 @@ pub mod evdev;
 pub mod touchpad;
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use smithay::backend::input::AxisSource;
 use smithay::backend::session::{AsErrno, Session};
@@ -98,6 +99,8 @@ pub struct Inputs {
     /// When a key that types was last pressed: fingers that then land on a touchpad are the
     /// typing hand's.
     typed: Option<u32>,
+    /// The touchpad on which a touch waits for a finger to drag with, and until when.
+    waits: Option<(u64, Instant)>,
     pointing: Pointing,
 }
 
@@ -174,14 +177,41 @@ impl Inputs {
                 self.typed = Some(*time);
             }
         }
+        if file.waits() {
+            let end = Instant::now() + Duration::from_millis(touchpad::TAP_DRAGS.into());
+            // Another pad's is over.
+            if let Some((other, _)) = self.waits.replace((id, end)).filter(|w| w.0 != id)
+                && let Some(file) = self.open.get_mut(&other)
+            {
+                file.settle(events);
+            }
+        } else if self.waits.is_some_and(|w| w.0 == id) {
+            self.waits = None;
+        }
         match read {
             Read::All => true,
             Read::Gone => false,
             Read::Failed(e) => {
-                warn!(name = file.name(), %e, "reading an input device");
+                warn!(id, %e, "reading an input device");
                 false
             }
         }
+    }
+
+    /// When [`Self::settle`] is due.
+    pub fn next(&self) -> Option<Instant> {
+        self.waits.map(|(_, end)| end)
+    }
+
+    /// End what waited until `now`. Whether anything did.
+    pub fn settle(&mut self, now: Instant, events: &mut Vec<InputEvent>) -> bool {
+        let Some((id, _)) = self.waits.take_if(|(_, end)| *end <= now) else {
+            return false;
+        };
+        if let Some(file) = self.open.get_mut(&id) {
+            file.settle(events);
+        }
+        true
     }
 
     /// Stop using device `id`: what was held on it is let go.

@@ -1,0 +1,27 @@
+// What the compositor says in the middle of every output for a moment: how the monitors are used now
+// (COMP-027).
+
+import { Tokens } from "tokens.slint";
+
+export component Sign inherits Window {
+    default-font-family: Tokens.font-family;
+    in property <string> label;
+    background: transparent;
+    Rectangle {
+        background: Tokens.surface-1;
+        border-radius: Tokens.radius-2;
+        border-width: 1px;
+        border-color: Tokens.surface-3;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.label;
+            color: Tokens.text-primary;
+            font-family: Tokens.font-family;
+            font-size: Tokens.font-2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

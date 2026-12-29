@@ -9,7 +9,7 @@ use smithay::utils::{Logical, Point};
 
 use stormdesk_theme::Shadow;
 
-use crate::decoration::Look;
+use crate::decoration::{Look, Sign};
 use crate::policy::Rect;
 
 /// One thing on an output, placed in logical pixels from the output's top left.
@@ -38,6 +38,8 @@ pub enum SceneItem {
         frame: Rect,
         shadow: Shadow,
     },
+    /// What the compositor says for a moment (COMP-027).
+    Sign { sign: Sign, at: Point<i32, Logical> },
     /// The theme's background (THEME-008), over the whole output.
     Background { dark: bool },
     /// A named cursor, with the point it points at.

@@ -163,11 +163,12 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   `appstream-dev` brings it to the Go and writes `login.conf` there.
 - Published (2026-12-29, 5321430), not seen on the Go, which waits for the Lite session's upgrade test: `login.conf` left out of the packages, as
   stormdnf resets it at an upgrade (#132, stormdnf#15; the Go skips 32278c8), #129's first half (Mouse & Touchpad page, tapping, the size of text; left: fonts,
-  rotation, high contrast, the compositor's settings as a command) and #130's (Super+P; the choice on the Displays page and
-  remembering it are published since 2026-12-29, bb558f3; left: a sign of the way chosen,
-  dragging by a tap is #91's). The private protocol is version 9.
+  rotation, high contrast; the settings as a command are on `main`, without the monitors') and #130's (Super+P; the choice on the Displays page and
+  remembering it are published since 2026-12-29, bb558f3; the sign of the way chosen is on `main`,
+  dragging by a tap is #91's and on `main`). The private protocol is version 9.
 - Built and tested (2026-12-29, after bb558f3), to be published once the Go has upgraded: the Displays page in large
-  text (#130) and the boot screen that waits for a slow greeter (#135). Open: #137, a password typed early was lost once in a slow build.
+  text (#130) and the boot screen that waits for a slow greeter (#135). On `main`, not built yet: dragging by a tap (#91), Super+P's
+  sign (#130), `stormdesk-settings get`, `set` and `list`, the 96 px pointer (#129). Open: #137, a password typed early was lost once in a slow build.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

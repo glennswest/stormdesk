@@ -415,7 +415,9 @@ fn comp_001_the_scene_is_front_to_back() {
         .iter()
         .map(|i| match i {
             SceneItem::Cursor { at, .. } => (at.x as i32, at.y as i32),
-            SceneItem::Surface { at, .. } | SceneItem::Title { at, .. } => (at.x, at.y),
+            SceneItem::Surface { at, .. }
+            | SceneItem::Title { at, .. }
+            | SceneItem::Sign { at, .. } => (at.x, at.y),
             SceneItem::Shadow { frame, .. } => (frame.x, frame.y),
             SceneItem::Background { .. } => (0, 0),
         })

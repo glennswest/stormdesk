@@ -41,6 +41,7 @@ use smithay_client_toolkit::{
 use stormdesk_compositor::arrangement::{ArrangementFile, Monitor, Screens, Source};
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
+use stormdesk_compositor::scene::SceneItem;
 use stormdesk_compositor::state::codes::{
     BTN_LEFT, BTN_RIGHT, KEY_DOWN, KEY_LEFTALT, KEY_LEFTMETA, KEY_P, KEY_UP,
 };
@@ -1358,6 +1359,15 @@ fn comp_027_super_p_uses_the_monitors_in_turn() {
     );
     assert_eq!(s.mirrored_on("eDP-1"), None);
     assert_eq!(on(s).as_deref(), Some("eDP-1"));
+    // COMP-027-d: the desktop says so for a moment.
+    let says = |s: &State| {
+        s.scene("eDP-1").into_iter().find_map(|i| match i {
+            SceneItem::Sign { sign, at } => Some((sign.label, (at.x, at.y))),
+            _ => None,
+        })
+    };
+    assert_eq!(says(s), Some(("Mirrored", (290, 264))));
+    assert!(comp.run_until(LIMIT, |s| says(s).is_none()).unwrap());
 
     press(&mut comp);
     let s = comp.state();

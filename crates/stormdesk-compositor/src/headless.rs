@@ -118,6 +118,7 @@ impl Compositor {
     /// Send each linked shell the window list's feed, if it changed since that shell last had it.
     fn feed_shells(&mut self) {
         self.state.check_logout(Instant::now());
+        self.changed |= self.state.end_sign(Instant::now());
         let messages = self.state.take_to_shell();
         if self.links.is_empty() {
             return;

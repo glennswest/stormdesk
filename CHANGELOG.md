@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### 2026-12-29 (tapping, a sign, a command)
+- **feat:** tap, then touch again and move: the touchpad drags. Two taps are a double click (#91, COMP-026).
+- **feat:** Super+P says in the middle of the screen which way the monitors are used now (#130, COMP-027).
+- **feat:** `stormdesk-settings list`, `get KEY` and `set KEY VALUE` for scripts and ssh (#129, SET-012).
+- **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
+
 ### 2026-12-29 (from the boot screen to the login)
 - **fix:** the boot screen stays until the login is there, also on a machine that takes longer than 5 seconds for it. The
   desktop's bare background showed between (#135, BOOT-010).

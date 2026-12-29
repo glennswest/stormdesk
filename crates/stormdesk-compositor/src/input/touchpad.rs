@@ -1,6 +1,6 @@
 //! A touchpad (COMP-022): one finger points, two scroll, and pressing the pad clicks: with one
 //! finger the left button, with two the right, with three the middle. A short touch does the same
-//! (COMP-026).
+//! (COMP-026), and a finger that comes back right after such a touch drags.
 #![forbid(unsafe_code)]
 
 use smithay::backend::input::AxisSource;
@@ -23,6 +23,9 @@ const SCROLLS: f64 = 1.0;
 const TAPS_WITHIN: u32 = 200;
 /// Nor does a finger go further than this in it, in millimetres.
 const TAP_WANDERS: f64 = 1.5;
+/// How long after a touch that clicked, in milliseconds, a finger that lands drags. The button is let go
+/// only then: a client must not take the click and the drag for two clicks.
+pub const TAP_DRAGS: u32 = 200;
 
 /// What a pad reports.
 #[derive(Debug, Clone, Copy)]
@@ -78,6 +81,8 @@ pub struct Touchpad {
     /// The buttons down: the device's, and what they were told as.
     down: Vec<(u16, u16)>,
     tap: Option<Tap>,
+    /// When a touch pressed the left button, which is not let go yet.
+    held: Option<u32>,
     pointing: Pointing,
 }
 
@@ -103,6 +108,7 @@ impl Touchpad {
             time: 0,
             down: Vec::new(),
             tap: None,
+            held: None,
             pointing: Pointing::default(),
         }
     }
@@ -120,6 +126,17 @@ impl Touchpad {
         let took = f64::from(pad.time.wrapping_sub(self.time).clamp(1, 50));
         self.time = pad.time;
         let went = self.went(pad.fingers);
+        let (lands, lifts) = (
+            self.count == 0 && pad.count > 0,
+            self.count > 0 && pad.count == 0,
+        );
+        // One finger drags; anything else is something else.
+        let late = self
+            .held
+            .is_some_and(|since| pad.time.wrapping_sub(since) > TAP_DRAGS);
+        if pad.count > 1 || !pad.buttons.is_empty() || (lands && (pad.typing || late)) {
+            self.release(pad.time, events);
+        }
         // Another number of fingers does something else.
         if pad.count != self.count {
             self.stop(pad.time, events);
@@ -141,6 +158,9 @@ impl Touchpad {
             // Something is held: the finger that moves drags it, the others hold the button.
             self.stop(pad.time, events);
             point((x, y), took, self.pace(), pad.time, events);
+        }
+        if lifts {
+            self.release(pad.time, events);
         }
         self.tap(pad, events);
         self.before = pad.fingers.to_vec();
@@ -196,12 +216,46 @@ impl Touchpad {
             3 => BTN_MIDDLE,
             _ => return,
         };
-        if pad.time.wrapping_sub(tap.since) <= TAPS_WITHIN {
+        if pad.time.wrapping_sub(tap.since) > TAPS_WITHIN {
+            return;
+        }
+        if button == BTN_LEFT {
+            self.held = Some(pad.time);
+            events.push(InputEvent::Button {
+                code: button.into(),
+                pressed: true,
+                time: pad.time,
+            });
+        } else {
             events.extend([true, false].map(|pressed| InputEvent::Button {
                 code: button.into(),
                 pressed,
                 time: pad.time,
             }));
+        }
+    }
+
+    /// Whether a touch holds the button and no finger is there: [`Self::settle`] is due once
+    /// [`TAP_DRAGS`] has passed.
+    pub fn waits(&self) -> bool {
+        self.held.is_some() && self.count == 0
+    }
+
+    /// No finger came back to drag: the click ends.
+    pub fn settle(&mut self, events: &mut Vec<InputEvent>) {
+        if self.waits() {
+            self.release(self.time.wrapping_add(TAP_DRAGS), events);
+        }
+    }
+
+    /// Let go of the button that a touch pressed.
+    fn release(&mut self, time: u32, events: &mut Vec<InputEvent>) {
+        if self.held.take().is_some() {
+            events.push(InputEvent::Button {
+                code: BTN_LEFT.into(),
+                pressed: false,
+                time,
+            });
         }
     }
 
@@ -301,6 +355,7 @@ impl Touchpad {
     /// The device goes.
     pub fn let_go(&mut self, time: u32, events: &mut Vec<InputEvent>) {
         self.stop(time, events);
+        self.release(time, events);
         for (_, told) in std::mem::take(&mut self.down) {
             events.push(InputEvent::Button {
                 code: told.into(),
@@ -474,10 +529,12 @@ mod tests {
                 assert!(clicks(&hand.does(&on[..n], &[])).is_empty());
             }
             let button = u32::from(button);
-            assert_eq!(
-                clicks(&hand.does(&[], &[])),
-                [(button, true), (button, false)]
-            );
+            let mut events = hand.does(&[], &[]);
+            // One that may become a drag is let go a moment later.
+            assert_eq!(hand.pad.waits(), fingers == 1);
+            hand.pad.settle(&mut events);
+            assert_eq!(clicks(&events), [(button, true), (button, false)]);
+            assert!(!hand.pad.waits());
         }
         let four: Vec<_> = (0..4).map(|i| (i, 300 + 100 * i, 300)).collect();
         let mut hand = tapping();
@@ -500,6 +557,59 @@ mod tests {
         hand.typing = true;
         hand.does(&[(12, 300, 300)], &[]);
         assert!(hand.does(&[], &[]).is_empty());
+    }
+
+    /// COMP-026-d: a finger that comes back right after a touch drags until it lifts; another touch is a
+    /// second click; one that comes later, or two, do not drag.
+    #[test]
+    fn a_touch_and_a_finger_drag() {
+        let left = u32::from(BTN_LEFT);
+        let after_a_tap = || {
+            let mut hand = Hand::new();
+            hand.pad.set_pointing(Pointing::default());
+            hand.does(&[(1, 300, 300)], &[]);
+            let events = hand.does(&[], &[]);
+            assert!(
+                matches!(events[..], [InputEvent::Button { code, pressed: true, .. }] if code == left)
+            );
+            hand
+        };
+        let let_go = |e: &InputEvent| {
+            matches!(e, InputEvent::Button { code, pressed: false, .. } if *code == left)
+        };
+        // A drag: nothing but motion until the finger lifts.
+        let mut hand = after_a_tap();
+        assert!(hand.does(&[(2, 300, 300)], &[]).is_empty());
+        for x in [330, 360] {
+            let events = hand.does(&[(2, x, 300)], &[]);
+            assert!(matches!(events[..], [InputEvent::Motion { .. }]), "{events:?}");
+        }
+        hand.time += 1000;
+        let events = hand.does(&[], &[]);
+        assert!(events.len() == 1 && let_go(&events[0]), "{events:?}");
+        assert!(!hand.pad.waits());
+        // Two touches: let go, and pressed again.
+        let mut hand = after_a_tap();
+        hand.does(&[(2, 300, 300)], &[]);
+        let events = hand.does(&[], &[]);
+        assert!(
+            matches!(events[..], [ref first, InputEvent::Button { pressed: true, .. }] if let_go(first)),
+            "{events:?}"
+        );
+        // Later than a drag begins.
+        let mut hand = after_a_tap();
+        hand.time += TAP_DRAGS;
+        let events = hand.does(&[(2, 300, 300)], &[]);
+        assert!(events.len() == 1 && let_go(&events[0]), "{events:?}");
+        // Two fingers scroll.
+        let mut hand = after_a_tap();
+        let events = hand.does(&[(2, 300, 300), (3, 500, 300)], &[]);
+        assert!(events.len() == 1 && let_go(&events[0]), "{events:?}");
+        // The pad goes.
+        let mut hand = after_a_tap();
+        let mut events = Vec::new();
+        hand.pad.let_go(2000, &mut events);
+        assert!(events.len() == 1 && let_go(&events[0]), "{events:?}");
     }
 
     /// COMP-026-c: the content goes with the fingers, and the pointer at the pace chosen.

@@ -84,6 +84,73 @@ pub struct Look {
     pub hovered: Option<Part>,
 }
 
+/// A sign in the middle of every output (COMP-027), and how it looks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sign {
+    pub label: &'static str,
+    pub dark: bool,
+    /// How large its text is, in hundredths of the usual (THEME-012).
+    pub text_size: u16,
+}
+
+impl Sign {
+    /// Its size, in logical pixels: larger text has more room.
+    pub fn size(&self) -> (i32, i32) {
+        let room = i32::from(self.text_size.max(100));
+        (320 * room / 100, 72 * room / 100)
+    }
+}
+
+/// Draws signs into ARGB pixels.
+pub struct SignPainter {
+    window: Rc<MinimalSoftwareWindow>,
+    sign: ui::Sign,
+}
+
+impl std::fmt::Debug for SignPainter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignPainter").finish_non_exhaustive()
+    }
+}
+
+impl SignPainter {
+    /// A painter on this thread's Slint platform (the compositor's).
+    pub fn new() -> Result<Self, FallbackError> {
+        install_platform()?;
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        NEXT_WINDOW.with(|n| *n.borrow_mut() = Some(window.clone()));
+        let sign = ui::Sign::new()?;
+        sign.show()?;
+        Ok(Self { window, sign })
+    }
+
+    /// `sign` at `scale`, row by row, as premultiplied ARGB, and its size in pixels.
+    pub fn paint(&mut self, sign: &Sign, scale: f64) -> (Vec<u32>, (i32, i32)) {
+        let px = |logical: i32| ((f64::from(logical) * scale).round() as i32).max(1);
+        let size = (px(sign.size().0), px(sign.size().1));
+        let (w, h) = (size.0 as u32, size.1 as u32);
+        self.window.dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale as f32,
+        });
+        self.sign.set_label(sign.label.into());
+        let tokens = self.sign.global::<ui::Tokens>();
+        tokens.set_dark(sign.dark);
+        tokens.set_text_scale(f32::from(sign.text_size) / 100.0);
+        self.window.set_size(PhysicalSize::new(w, h));
+        self.window.request_redraw();
+        let mut pixels = vec![PremultipliedRgbaColor::default(); w as usize * h as usize];
+        self.window.draw_if_needed(|renderer| {
+            let _ = renderer.render(&mut pixels, w as usize);
+        });
+        (pixels.iter().map(argb).collect(), size)
+    }
+}
+
+/// A pixel of Slint's as premultiplied ARGB.
+fn argb(p: &PremultipliedRgbaColor) -> u32 {
+    u32::from(p.alpha) << 24 | u32::from(p.red) << 16 | u32::from(p.green) << 8 | u32::from(p.blue)
+}
+
 /// Draws title bars, one at a time, into ARGB pixels.
 pub struct Painter {
     window: Rc<MinimalSoftwareWindow>,
@@ -144,16 +211,7 @@ impl Painter {
         self.window.draw_if_needed(|renderer| {
             let _ = renderer.render(pixels.as_mut_slice(), w as usize);
         });
-        let mut argb: Vec<u32> = self
-            .pixels
-            .iter()
-            .map(|p| {
-                u32::from(p.alpha) << 24
-                    | u32::from(p.red) << 16
-                    | u32::from(p.green) << 8
-                    | u32::from(p.blue)
-            })
-            .collect();
+        let mut argb: Vec<u32> = self.pixels.iter().map(argb).collect();
         if !look.maximized {
             round_top(&mut argb, w as usize, f64::from(RADIUS) * scale);
         }

@@ -95,6 +95,16 @@ impl EventFile {
         self.decoder.set_pointing(pointing);
     }
 
+    /// Whether a touch waits for a finger to drag with.
+    pub fn waits(&self) -> bool {
+        self.decoder.waits()
+    }
+
+    /// No finger came.
+    pub fn settle(&mut self, events: &mut Vec<InputEvent>) {
+        self.decoder.settle(events);
+    }
+
     /// Read what there is.
     pub fn read(&mut self, typed: Option<u32>, events: &mut Vec<InputEvent>) -> Read {
         let mut buf = [0u8; EVENT * 64];

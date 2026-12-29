@@ -314,6 +314,18 @@ impl Decoder {
         self.exchange();
     }
 
+    /// Whether a touch waits for a finger to drag with ([`Touchpad::waits`]).
+    pub fn waits(&self) -> bool {
+        self.pad.as_ref().is_some_and(Touchpad::waits)
+    }
+
+    /// No finger came ([`Touchpad::settle`]).
+    pub fn settle(&mut self, events: &mut Vec<InputEvent>) {
+        if let Some(pad) = &mut self.pad {
+            pad.settle(events);
+        }
+    }
+
     /// Exchange the buttons as asked, once what was pressed before has been let go.
     fn exchange(&mut self) {
         let held = |c: &u16| matches!(*c, BTN_LEFT | BTN_RIGHT);

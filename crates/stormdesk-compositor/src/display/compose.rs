@@ -112,6 +112,7 @@ enum Id {
     Surface(ObjectId),
     Title(u64),
     Shadow(u64),
+    Sign,
     Background,
     Cursor,
     #[cfg(test)]
@@ -402,6 +403,11 @@ impl Canvas {
                 SceneItem::Title { window, look, at } => {
                     if let Some(bar) = art.title(state, window, look, scale) {
                         items.push(picture(Id::Title(window), bar, at.to_f64(), scale));
+                    }
+                }
+                SceneItem::Sign { sign, at } => {
+                    if let Some(p) = art.sign(state, sign, scale) {
+                        items.push(picture(Id::Sign, p, at.to_f64(), scale));
                     }
                 }
                 SceneItem::Shadow {

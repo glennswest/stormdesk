@@ -116,7 +116,7 @@ use crate::arrangement::{
     self, Arrangement, Monitor, MonitorMode, MonitorName, Override, Screens, ScreensFor, Source,
 };
 use crate::backend::shm::{ShmImage, copy_buffer};
-use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
+use crate::decoration::{self, Look, Painter, Part, Sign, SignPainter, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
 pub use crate::policy::Edges;
 use crate::policy::{self, Rect};
@@ -233,6 +233,9 @@ struct OutputSlot {
     global: GlobalId,
     primary: bool,
 }
+
+/// How long the outputs say how the monitors are used (COMP-027).
+const SIGN: Duration = Duration::from_secs(2);
 
 /// How long the global of an output that went can still be bound.
 const GONE_OUTPUT: Duration = Duration::from_secs(30);
@@ -639,6 +642,9 @@ pub struct State {
     last_title_click: Option<(u64, u32)>,
     /// Draws the title bars, made on first use; `None` inside once it could not be made.
     painter: RefCell<Option<Option<Painter>>>,
+    /// What the outputs say for a moment, and until when (COMP-027).
+    sign: Option<(&'static str, Instant)>,
+    sign_painter: RefCell<Option<Option<SignPainter>>>,
     /// The colour scheme, as the shell said (COMP-024).
     dark: bool,
     /// COMP-013: nothing fades.
@@ -788,6 +794,8 @@ impl State {
             title_press: None,
             last_title_click: None,
             painter: RefCell::new(None),
+            sign: None,
+            sign_painter: RefCell::new(None),
             dark: false,
             reduce_motion: false,
             cursor_size: None,
@@ -2442,6 +2450,24 @@ impl State {
             chosen.save(&mut self.saved_screens.0);
         }
         self.use_screens(next);
+        let label = match next {
+            Screens::Extend if self.connectors.len() < 2 => "Only one screen",
+            Screens::Extend => "Extended",
+            Screens::Mirror => "Mirrored",
+            Screens::External => "External screen only",
+            Screens::BuiltIn => "Built-in screen only",
+        };
+        self.sign = Some((label, Instant::now() + SIGN));
+    }
+
+    /// Until when a sign is on the outputs.
+    pub(crate) fn sign_ends(&self) -> Option<Instant> {
+        self.sign.map(|(_, end)| end)
+    }
+
+    /// Take the sign away once its time is over. Whether it was.
+    pub(crate) fn end_sign(&mut self, now: Instant) -> bool {
+        self.sign.take_if(|(_, end)| *end <= now).is_some()
     }
 
     /// How sets of monitors are used, from the user's and the administrator's files. What changed
@@ -3197,6 +3223,19 @@ impl State {
         Some(painter.as_mut()?.paint(look, scale))
     }
 
+    /// A sign's pixels at `scale` and its size in them, as [`Self::paint_title`].
+    pub(crate) fn paint_sign(&self, sign: &Sign, scale: f64) -> Option<(Vec<u32>, Size)> {
+        let mut painter = self.sign_painter.borrow_mut();
+        let painter = painter.get_or_insert_with(|| match SignPainter::new() {
+            Ok(p) => Some(p),
+            Err(e) => {
+                warn!(%e, "signs cannot be drawn");
+                None
+            }
+        });
+        Some(painter.as_mut()?.paint(sign, scale))
+    }
+
     /// Let process `pid` bind the input method manager and become the seat's input method (#75).
     pub fn allow_input_method(&mut self, pid: u32) {
         if let Ok(mut pids) = self.input_method_pids.lock() {
@@ -3375,6 +3414,16 @@ impl State {
         let area = self.space.output_geometry(&output).unwrap_or_default();
         let mut items = Vec::new();
         self.pointer_scene(area, &mut items);
+        if let Some((label, _)) = self.sign {
+            let sign = Sign {
+                label,
+                dark: self.dark,
+                text_size: self.text_size,
+            };
+            let (w, h) = sign.size();
+            let at = ((area.size.w - w) / 2, (area.size.h - h) / 2).into();
+            items.push(SceneItem::Sign { sign, at });
+        }
         for p in self.ime_popups.iter().filter(|p| p.alive()) {
             let Some(origin) = p
                 .get_parent()

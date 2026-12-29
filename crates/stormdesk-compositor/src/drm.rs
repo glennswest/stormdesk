@@ -262,6 +262,15 @@ impl Drm {
                 changed = true;
             }
         }
+        #[cfg(not(feature = "c-input"))]
+        {
+            let mut ended = Vec::new();
+            changed |= self.inputs.settle(Instant::now(), &mut ended);
+            for event in ended {
+                self.input(event);
+            }
+        }
+        changed |= self.comp.state_mut().end_sign(Instant::now());
         // Only from the terminal that is shown: nothing in the background takes the display.
         if let Some(vt) = self.comp.state_mut().take_vt_request()
             && self.active
@@ -297,12 +306,18 @@ impl Drm {
             return limit;
         }
         let now = Instant::now();
+        #[cfg(not(feature = "c-input"))]
+        let settles = self.inputs.next();
+        #[cfg(feature = "c-input")]
+        let settles = None;
         self.cards
             .iter()
             .flat_map(|c| &c.heads)
             .filter(|h| h.stale && !h.in_flight)
             .map(|h| h.next)
             .chain(self.retry.next())
+            .chain(settles)
+            .chain(self.comp.state().sign_ends())
             .map(|t| t.saturating_duration_since(now))
             .fold(limit, Duration::min)
     }
