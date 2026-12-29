@@ -13,7 +13,9 @@ use stormdesk_model::terminal::{
     Colour, Key, Line, Mods, Point, Style, Terminal, encode_key, encode_text,
 };
 use stormdesk_platform::settings::{COLOR_SCHEME, Values};
-use stormdesk_proto::settings::{HIGH_CONTRAST, TERMINAL_TEXT_SIZE, TEXT_SIZE, text_size};
+use stormdesk_proto::settings::{
+    FONT, HIGH_CONTRAST, TERMINAL_FONT, TERMINAL_TEXT_SIZE, TEXT_SIZE, text_size,
+};
 use tracing::warn;
 
 use crate::pty::{Program, Pty};
@@ -61,6 +63,19 @@ fn families() -> Vec<String> {
     others.sort_by_key(|name| (!name.to_lowercase().contains("mono"), name.clone()));
     all.extend(others);
     all
+}
+
+/// TERM-011: have `window` draw in the family `chosen`, if it is there and its characters are all as wide,
+/// else in the usual one. Whether they are.
+fn use_font(window: &TerminalWindow, chosen: &str) -> bool {
+    if !chosen.is_empty() {
+        window.set_mono_family(chosen.into());
+        if window.get_even() {
+            return true;
+        }
+        warn!(chosen, "not a monospace font that is installed");
+    }
+    choose_font(window)
 }
 
 /// TERM-011: have `window` draw in the first family whose characters are all as wide (Slint takes fonts by
@@ -544,7 +559,14 @@ impl View {
     /// Follow the user's light or dark scheme (TERM-010) and size of text (TERM-012).
     pub fn follow_settings(&self) -> std::io::Result<()> {
         let window = self.window.as_weak();
-        let keys = &[COLOR_SCHEME, HIGH_CONTRAST, TEXT_SIZE, TERMINAL_TEXT_SIZE];
+        let keys = &[
+            COLOR_SCHEME,
+            HIGH_CONTRAST,
+            TEXT_SIZE,
+            TERMINAL_TEXT_SIZE,
+            FONT,
+            TERMINAL_FONT,
+        ];
         stormdesk_platform::settings::follow_in_window(keys, move |values| {
             if let Some(w) = window.upgrade() {
                 apply(&w, values);
@@ -581,6 +603,15 @@ fn apply(window: &TerminalWindow, values: &Values) {
             HIGH_CONTRAST => window.global::<Tokens>().set_contrast(value == "true"),
             TEXT_SIZE => window.global::<Tokens>().set_text_scale(scale),
             TERMINAL_TEXT_SIZE => window.set_own_scale(scale),
+            FONT => window.global::<Tokens>().set_font(value.into()),
+            TERMINAL_FONT => {
+                let even = use_font(window, value);
+                if let Some(inner) = CURRENT.with_borrow(Clone::clone) {
+                    let mut i = inner.borrow_mut();
+                    i.even = even;
+                    i.show();
+                }
+            }
             _ => {}
         }
     }

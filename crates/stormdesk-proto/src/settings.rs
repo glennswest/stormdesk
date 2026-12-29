@@ -80,6 +80,11 @@ pub const TERMINAL_TEXT_SIZE: &str = "terminal.text-size";
 /// Whether colours are in high contrast (THEME-007).
 pub const HIGH_CONTRAST: &str = "appearance.high-contrast";
 
+/// The font family of the desktop's text, by its name; empty for the theme's (THEME-013).
+pub const FONT: &str = "appearance.font";
+/// The font family of the terminal's text; empty for the system's monospace one (TERM-011).
+pub const TERMINAL_FONT: &str = "terminal.font";
+
 /// The values of [`TEXT_SIZE`] and [`TERMINAL_TEXT_SIZE`].
 const TEXT_SIZES: &[&str] = &["small", "normal", "large", "larger", "largest"];
 
@@ -166,6 +171,21 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Bool,
         default: || Value::Bool(false),
         description: "High contrast",
+    },
+    // THEME-013; applied by every stormdesk window, and by the compositor, which hears of it from the
+    // shell.
+    Key {
+        id: FONT,
+        kind: Kind::Str,
+        default: || Value::Str(String::new()),
+        description: "Font",
+    },
+    // TERM-011; applied by the terminal.
+    Key {
+        id: TERMINAL_FONT,
+        kind: Kind::Str,
+        default: || Value::Str(String::new()),
+        description: "Terminal font",
     },
     // THEME-011; applied by the compositor, which hears of it from the shell.
     Key {

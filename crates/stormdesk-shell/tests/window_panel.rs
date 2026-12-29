@@ -28,7 +28,7 @@ fn window_panel_on_the_platform() {
             demo: true,
             ..PanelOptions::default()
         };
-        let shared = panel::Shared::new(opts, panel::Wiring::default());
+        let shared = panel::Shared::new(opts.clone(), panel::Wiring::default());
         let panel = panel::build(opts, shared, 1).unwrap();
         panel.run().unwrap();
     });

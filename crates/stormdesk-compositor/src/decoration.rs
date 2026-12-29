@@ -83,6 +83,8 @@ pub struct Look {
     pub high_contrast: bool,
     /// How large the title is, in hundredths of the usual (THEME-012).
     pub text_size: u16,
+    /// The family of its text; empty for the theme's (THEME-013).
+    pub font: String,
     pub hovered: Option<Part>,
 }
 
@@ -95,6 +97,8 @@ pub struct Sign {
     pub high_contrast: bool,
     /// How large its text is, in hundredths of the usual (THEME-012).
     pub text_size: u16,
+    /// The family of its text; empty for the theme's (THEME-013).
+    pub font: String,
 }
 
 impl Sign {
@@ -141,6 +145,7 @@ impl SignPainter {
         tokens.set_dark(sign.dark);
         tokens.set_contrast(sign.high_contrast);
         tokens.set_text_scale(f32::from(sign.text_size) / 100.0);
+        tokens.set_font(sign.font.as_str().into());
         self.window.set_size(PhysicalSize::new(w, h));
         self.window.request_redraw();
         let mut pixels = vec![PremultipliedRgbaColor::default(); w as usize * h as usize];
@@ -206,6 +211,7 @@ impl Painter {
         tokens.set_dark(look.dark);
         tokens.set_contrast(look.high_contrast);
         tokens.set_text_scale(f32::from(look.text_size) / 100.0);
+        tokens.set_font(look.font.as_str().into());
         self.bar.set_active(look.active);
         self.bar.set_restorable(look.maximized);
         self.bar.set_hovered(Part::code(look.hovered));

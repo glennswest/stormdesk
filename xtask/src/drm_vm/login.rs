@@ -331,6 +331,19 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     ensure!(seen, "Ctrl did not show the pointer");
     vm.type_line("stormdesk-settings set appearance.high-contrast false")?;
     vm.wait_for("the usual contrast", STEP, |s| line(s, LIGHT.accent))?;
+    // THEME-013-a: the panel's text in another font, and back.
+    let menu = |s: &Screen| -> Vec<[u8; 3]> {
+        (h - 70..h - 10)
+            .flat_map(|y| (60..160).map(move |x| (x, y)))
+            .map(|(x, y)| s.at(x, y))
+            .collect()
+    };
+    let usual = menu(&vm.wait_for("the usual font", STEP, |_| true)?);
+    vm.type_line("stormdesk-settings set appearance.font 'noto sans mono'")?;
+    vm.wait_for("the panel in another font", STEP, |s| menu(s) != usual)?;
+    picture(vm, "font")?;
+    vm.type_line("stormdesk-settings set appearance.font ''")?;
+    vm.wait_for("the usual font again", STEP, |s| menu(s) == usual)?;
     // SET-014-b: turned right by the command, the panel is at the display's left; and back.
     vm.type_line("stormdesk-settings monitor virtual-1 rotation=right")?;
     vm.wait_for("the panel at the left of the turned display", STEP, |s| {

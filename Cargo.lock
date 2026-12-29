@@ -4664,6 +4664,7 @@ name = "stormdesk-settings"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "fontique",
  "slint",
  "slint-build",
  "smithay-client-toolkit",

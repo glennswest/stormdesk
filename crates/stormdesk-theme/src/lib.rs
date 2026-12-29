@@ -511,6 +511,8 @@ pub fn slint_tokens() -> String {
     // THEME-012: every size of text, and what text has to fit in, follow it.
     s.push_str("    in-out property <float> text-scale: 1;\n");
     s.push_str("    out property <float> room: max(1, text-scale);\n");
+    // THEME-013: the family the user chose, if any.
+    s.push_str("    in-out property <string> font;\n");
     // THEME-007: high contrast has colours of its own.
     s.push_str("    in-out property <bool> contrast: false;\n");
     let (hl, hd) = (HIGH_LIGHT, HIGH_DARK);
@@ -580,7 +582,7 @@ pub fn slint_tokens() -> String {
     );
     let _ = writeln!(
         s,
-        "    out property <string> font-family: \"{FONT_FAMILY}\";"
+        "    out property <string> font-family: font == \"\" ? \"{FONT_FAMILY}\" : font;"
     );
     s.push_str("}\n");
     s

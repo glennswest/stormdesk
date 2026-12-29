@@ -43,6 +43,7 @@ pub fn run(
                 let tokens = w.global::<Tokens>();
                 tokens.set_text_scale(f32::from(s.text_size) / 100.0);
                 tokens.set_contrast(s.high_contrast);
+                tokens.set_font(s.font.as_str().into());
             }
         },
     );

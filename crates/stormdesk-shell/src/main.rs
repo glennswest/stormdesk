@@ -96,7 +96,7 @@ fn main() -> anyhow::Result<()> {
         let _quit = stormdesk_platform::install_from_env(APP_ID)
             .context("stormdesk-shell needs a Wayland session")?;
         let (tx, rx) = std::sync::mpsc::channel();
-        settings::spawn_follower(opts.settings, move |s| tx.send(s).is_ok())?;
+        settings::spawn_follower(opts.settings.clone(), move |s| tx.send(s).is_ok())?;
         about::run(opts.settings.dark, rx)?;
         return Ok(());
     }
@@ -119,7 +119,7 @@ fn main() -> anyhow::Result<()> {
 
     if !window && let Ok(conn) = wayland_client::Connection::connect_to_env() {
         let (tx, rx) = layer::settings_channel();
-        settings::spawn_follower(opts.settings, move |s| tx.send(s).is_ok())?;
+        settings::spawn_follower(opts.settings.clone(), move |s| tx.send(s).is_ok())?;
         let (to_panels, from_compositor) = layer::compositor_channel();
         let requests = link_to_compositor(move |m| to_panels.send(m).is_ok());
         match layer::run_wired(
@@ -140,10 +140,10 @@ fn main() -> anyhow::Result<()> {
     let _quit = stormdesk_platform::install_from_env(APP_ID)
         .context("stormdesk-shell needs a Wayland session")?;
     let (tx, rx) = std::sync::mpsc::channel();
-    settings::spawn_follower(opts.settings, move |s| tx.send(s).is_ok())?;
+    settings::spawn_follower(opts.settings.clone(), move |s| tx.send(s).is_ok())?;
     let (to_panel, from_compositor) = std::sync::mpsc::channel();
     let requests = link_to_compositor(move |m| to_panel.send(m).is_ok());
-    let shared = panel::Shared::new(opts, wiring(requests));
+    let shared = panel::Shared::new(opts.clone(), wiring(requests));
     let mut panel = panel::build(opts, shared, 1)?;
     panel.follow_settings(rx);
     panel.follow_compositor(from_compositor);

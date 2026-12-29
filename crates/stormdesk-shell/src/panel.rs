@@ -46,7 +46,7 @@ use crate::settings::ShellSettings;
 use crate::ui::{GroupItem, Panel, Tokens};
 
 /// How the panel starts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PanelOptions {
     /// Show sample windows in the window list, for running the shell with no compositor link.
     pub demo: bool,
@@ -213,6 +213,7 @@ pub struct Shared {
     high_contrast: Cell<bool>,
     /// The pointer's size it was told; it has its own at first.
     text_size: Cell<u16>,
+    font: RefCell<String>,
     pointer_size: Cell<u16>,
     pointing: Cell<Pointing>,
     items: Rc<VecModel<GroupItem>>,
@@ -274,6 +275,7 @@ impl Shared {
             reduce_motion: Cell::new(false),
             high_contrast: Cell::new(false),
             text_size: Cell::new(100),
+            font: RefCell::default(),
             pointer_size: Cell::new(ShellSettings::default().pointer_size),
             pointing: Cell::new(Pointing::default()),
             items: Rc::new(VecModel::default()),
@@ -459,10 +461,22 @@ impl Shared {
         }
     }
 
-    /// Give a window's tokens the size of text (THEME-012) and the contrast (THEME-007).
+    /// Tell the compositor the family of text (THEME-013), which is the theme's at first.
+    fn set_font(&self, family: &str) {
+        if *self.font.borrow() != family {
+            *self.font.borrow_mut() = family.into();
+            self.send(ShellToCompositor::SetFont {
+                family: family.into(),
+            });
+        }
+    }
+
+    /// Give a window's tokens the size (THEME-012) and family (THEME-013) of text and the contrast
+    /// (THEME-007).
     pub fn dress(&self, tokens: &Tokens<'_>) {
         tokens.set_text_scale(self.text_scale());
         tokens.set_contrast(self.high_contrast.get());
+        tokens.set_font(self.font.borrow().as_str().into());
     }
 
     /// Tell the compositor whether to reduce motion (COMP-013), which it does not at first.
@@ -1054,6 +1068,7 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     shared.set_reduce_motion(settings.reduce_motion);
     shared.set_text_size(settings.text_size);
     shared.set_high_contrast(settings.high_contrast);
+    shared.set_font(&settings.font);
     shared.dress(&panel.global::<Tokens>());
     shared.set_pointer_size(settings.pointer_size);
     shared.set_pointing(settings.pointing);
@@ -1393,6 +1408,10 @@ mod tests {
         for on in [false, true, true] {
             shared.set_high_contrast(on);
         }
+        // THEME-013: the font likewise.
+        for family in ["", "Some Sans", "Some Sans"] {
+            shared.set_font(family);
+        }
         // COMP-013: reduced motion likewise.
         for on in [false, true, true] {
             shared.set_reduce_motion(on);
@@ -1427,6 +1446,9 @@ mod tests {
                 scheme(true),
                 scheme(false),
                 ShellToCompositor::SetHighContrast { on: true },
+                ShellToCompositor::SetFont {
+                    family: "Some Sans".into()
+                },
                 still,
                 size(48),
                 size(32),

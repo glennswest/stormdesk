@@ -13,6 +13,7 @@
   (#129, THEME-007), and an Accessibility page with one-touch switches (SET-013).
 - **feat:** the picture can be turned left, right or upside down, on the Displays page (#129, COMP-029).
 - **feat:** `stormdesk-settings monitors` and `monitor NAME scale=1.5 rotation=left …` change monitors from a shell (#129, SET-014).
+- **feat:** the font of the desktop and that of the terminal can be chosen on the Appearance page (#129, THEME-013, TERM-011).
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 

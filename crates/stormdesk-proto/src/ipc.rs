@@ -111,6 +111,10 @@ pub enum ShellToCompositor {
     SetHighContrast {
         on: bool,
     },
+    /// THEME-013: the font family of title bars; empty for the theme's.
+    SetFont {
+        family: String,
+    },
     /// COMP-013: whether windows and menus come and go at once, without fading.
     SetReduceMotion {
         on: bool,

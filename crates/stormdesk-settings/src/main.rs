@@ -16,6 +16,7 @@ use ui::*;
 
 mod command;
 mod displays_page;
+mod fonts;
 mod monitors;
 mod outputs;
 mod users_page;
@@ -27,8 +28,8 @@ use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 use stormdesk_platform::settings::{Values, spawn_follower, spawn_store};
 use stormdesk_proto::displays;
 use stormdesk_proto::settings::{
-    HIGH_CONTRAST, KEYS, Key, Kind, TERMINAL_TEXT_SIZE, TEXT_SIZE, Value, key, pointer_size,
-    text_size,
+    FONT, HIGH_CONTRAST, KEYS, Key, Kind, TERMINAL_FONT, TERMINAL_TEXT_SIZE, TEXT_SIZE, Value, key,
+    pointer_size, text_size,
 };
 use tracing::warn;
 
@@ -41,6 +42,9 @@ const PAGES: &[&str] = &[
     "Accessibility",
     "About",
 ];
+
+/// What the usual font is called.
+const USUAL: &str = "Default";
 
 /// The page the settings of `id` are on.
 fn page_of(id: &str) -> &'static str {
@@ -67,13 +71,29 @@ fn choices(k: &Key, now: &Value) -> Vec<Value> {
             all.dedup();
             all.into_iter().map(Value::Int).collect()
         }
-        Kind::Str => vec![now.clone()],
+        // The usual one first, and the one in use where it is not installed.
+        Kind::Str => {
+            let installed = match k.id {
+                FONT => fonts::families().all.as_slice(),
+                TERMINAL_FONT => fonts::families().monospace.as_slice(),
+                _ => &[],
+            };
+            let mut all = vec![(k.default)()];
+            all.extend(installed.iter().cloned().map(Value::Str));
+            if !all.contains(now) {
+                all.push(now.clone());
+            }
+            all
+        }
     }
 }
 
-/// How a value is written on a page: `bottom` is "Bottom".
-fn show(v: &Value) -> SharedString {
+/// How a value of `k` is written on a page: `bottom` is "Bottom", but a font has its own name.
+fn show(k: &Key, v: &Value) -> SharedString {
     match v {
+        Value::Str(s) if matches!(k.kind, Kind::Str) => {
+            if s.is_empty() { USUAL } else { s.as_str() }.into()
+        }
         Value::Bool(b) => if *b { "On" } else { "Off" }.into(),
         Value::Int(i) => i.to_string().into(),
         Value::Str(s) => {
@@ -96,7 +116,7 @@ fn row(k: &Key, now: &Value) -> KeyRow {
             .position(|c| c == now)
             .and_then(|i| i32::try_from(i).ok())
             .unwrap_or(-1),
-        choices: ModelRc::new(VecModel::from_iter(all.iter().map(show))),
+        choices: ModelRc::new(VecModel::from_iter(all.iter().map(|v| show(k, v)))),
     }
 }
 
@@ -193,6 +213,8 @@ const FOLLOWED: &[&str] = &[
     TEXT_SIZE,
     TERMINAL_TEXT_SIZE,
     HIGH_CONTRAST,
+    FONT,
+    TERMINAL_FONT,
     "appearance.pointer-size",
     "mouse.speed",
     "mouse.acceleration",
@@ -231,6 +253,9 @@ fn show_values(w: &SettingsWindow, values: &Values) {
                 },
             );
         }
+        if id == FONT {
+            w.global::<Tokens>().set_font(raw.into());
+        }
         if id == TEXT_SIZE {
             w.global::<Tokens>()
                 .set_text_scale(f32::from(text_size(raw)) / 100.0);
@@ -264,6 +289,8 @@ fn chosen(w: &SettingsWindow, r: i32, i: i32) -> Option<(&'static str, String)> 
     // As shown, so that a number not in steps of 8 is still offered at its place.
     let value = match k.kind {
         Kind::Bool => (label == "On").to_string(),
+        Kind::Str if label == USUAL => String::new(),
+        Kind::Str => label.into(),
         _ => label.to_lowercase(),
     };
     k.parse(&value)?;
@@ -493,6 +520,17 @@ mod tests {
                     assert!(chosen(&w, r, i).is_some(), "{} {i}", k.id);
                 }
             }
+            // THEME-013: a font that is not installed is offered while it is in use, the usual one always.
+            let font = w.get_keys().iter().position(|r| r.id == FONT).unwrap();
+            show_values(&w, &is(FONT, "no such Font"));
+            let shown = w.get_keys().row_data(font).unwrap();
+            let last = shown.choices.row_count() - 1;
+            assert_eq!(shown.index, i32::try_from(last).unwrap());
+            let row = i32::try_from(font).unwrap();
+            let is_font = |name: &str| Some((FONT, name.to_owned()));
+            assert_eq!(chosen(&w, row, shown.index), is_font("no such Font"));
+            assert_eq!(chosen(&w, row, 0), is_font(""));
+            show_values(&w, &is(FONT, ""));
             show_values(&w, &is(COLOR_SCHEME, "light"));
             assert!(!w.get_dark());
             // Report the page and what the Displays page shows whenever they change; press

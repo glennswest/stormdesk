@@ -665,6 +665,8 @@ pub struct State {
     text_size: u16,
     /// THEME-007.
     high_contrast: bool,
+    /// THEME-013.
+    font: String,
     /// Nothing fades, whatever the shell says.
     still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
@@ -816,6 +818,7 @@ impl State {
             pointing: Pointing::default(),
             text_size: 100,
             high_contrast: false,
+            font: String::new(),
             still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
@@ -1121,6 +1124,7 @@ impl State {
             }
             &ShellToCompositor::SetColorScheme { dark } => self.dark = dark,
             &ShellToCompositor::SetHighContrast { on } => self.high_contrast = on,
+            ShellToCompositor::SetFont { family } => self.font.clone_from(family),
             &ShellToCompositor::SetReduceMotion { on } => self.reduce_motion = on,
             &ShellToCompositor::SetCursorSize { size } => {
                 self.cursor_size = Some(u32::from(size)).filter(|s| CURSOR_SIZES.contains(s));
@@ -1180,6 +1184,7 @@ impl State {
         self.pointing = Pointing::default();
         self.text_size = 100;
         self.high_contrast = false;
+        self.font.clear();
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3494,6 +3499,7 @@ impl State {
                 dark: self.dark,
                 high_contrast: self.high_contrast,
                 text_size: self.text_size,
+                font: self.font.clone(),
             };
             let (w, h) = sign.size();
             let at = ((area.size.w - w) / 2, (area.size.h - h) / 2).into();
@@ -3676,6 +3682,7 @@ impl State {
             dark: self.dark,
             high_contrast: self.high_contrast,
             text_size: self.text_size,
+            font: self.font.clone(),
         };
         Some((look, frame))
     }

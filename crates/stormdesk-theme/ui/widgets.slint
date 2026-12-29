@@ -185,22 +185,40 @@ export component ComboBox inherits Rectangle {
         x: 0;
         y: root.height;
         width: root.width;
+        // A long list, as of fonts, scrolls.
+        height: min(root.model.length, 8) * root.item-height;
         Rectangle {
             background: Tokens.surface-1;
             border-width: 1px;
             border-color: Tokens.outline;
             border-radius: Tokens.radius-1;
-            VerticalLayout {
+            clip: true;
+            Flickable {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                interactive: root.model.length > 8;
+                content-height: root.model.length * root.item-height;
+                // It opens with the choice in use in view.
+                init => {
+                    self.content-y = -max(0, min(root.current-index - 3, root.model.length - 8)) * root.item-height;
+                }
                 for value[i] in root.model: Rectangle {
+                    x: 0px;
+                    y: i * root.item-height;
+                    width: root.width;
                     height: root.item-height;
                     background: i == root.current-index ? Tokens.surface-3 : item.has-hover ? Tokens.surface-2 : transparent;
                     Text {
                         x: Tokens.space-3;
+                        width: parent.width - 2 * Tokens.space-3;
                         text: value;
                         color: Tokens.text-primary;
                         font-size: Tokens.font-1;
                         font-family: Tokens.font-family;
                         vertical-alignment: center;
+                        overflow: elide;
                     }
                     item := TouchArea {
                         clicked => { root.choose(i); }

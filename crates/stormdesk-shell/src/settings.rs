@@ -4,6 +4,7 @@
 //! - `appearance.color-scheme`: the panel's light or dark theme.
 //! - `appearance.reduce-motion`: passed on to the compositor, which animates (COMP-013).
 //! - `appearance.text-size`: how large text is, also passed on to the compositor (THEME-012).
+//! - `appearance.font`: the family of its text, likewise (THEME-013).
 //! - `appearance.pointer-size`: passed on to the compositor, which draws the pointer (THEME-011).
 //! - `mouse.*` and `touchpad.*`: passed on to the compositor, which reads the devices (COMP-026).
 //! - `panel.height`: the panel's height and exclusive zone.
@@ -13,7 +14,9 @@
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
 use stormdesk_proto::ipc::Pointing;
-use stormdesk_proto::settings::{HIGH_CONTRAST, TEXT_SIZE, Value, key, pointer_size, text_size};
+use stormdesk_proto::settings::{
+    FONT, HIGH_CONTRAST, TEXT_SIZE, Value, key, pointer_size, text_size,
+};
 use tracing::warn;
 
 /// Screen edge of the panel.
@@ -33,13 +36,15 @@ impl Edge {
 }
 
 /// What the shell applies, with the schema's defaults until settingsd says otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellSettings {
     pub dark: bool,
     pub high_contrast: bool,
     pub reduce_motion: bool,
     /// In hundredths of the usual.
     pub text_size: u16,
+    /// The family of its text; empty for the theme's.
+    pub font: String,
     /// In logical pixels.
     pub pointer_size: u16,
     pub pointing: Pointing,
@@ -54,6 +59,7 @@ pub const KEYS: &[&str] = &[
     HIGH_CONTRAST,
     "appearance.reduce-motion",
     TEXT_SIZE,
+    FONT,
     "appearance.pointer-size",
     "mouse.speed",
     "mouse.acceleration",
@@ -75,6 +81,7 @@ impl Default for ShellSettings {
             high_contrast: false,
             reduce_motion: false,
             text_size: 100,
+            font: String::new(),
             pointer_size: 32,
             pointing: Pointing::default(),
             panel_height: stormdesk_theme::PANEL_HEIGHT,
@@ -100,7 +107,7 @@ impl ShellSettings {
             }
             return false;
         };
-        let before = *self;
+        let before = self.clone();
         self.set(id, &v);
         *self != before
     }
@@ -111,6 +118,7 @@ impl ShellSettings {
             (HIGH_CONTRAST, Value::Bool(b)) => self.high_contrast = *b,
             ("appearance.reduce-motion", Value::Bool(b)) => self.reduce_motion = *b,
             (TEXT_SIZE, Value::Str(s)) => self.text_size = text_size(s),
+            (FONT, Value::Str(s)) => self.font.clone_from(s),
             ("appearance.pointer-size", Value::Str(s)) => self.pointer_size = pointer_size(s),
             ("panel.height", Value::Int(h)) => {
                 if let Ok(h) = u32::try_from(*h) {
@@ -144,7 +152,7 @@ fn applied(
         for (id, raw) in values {
             new |= current.apply(&id, &raw);
         }
-        !new || on_change(current)
+        !new || on_change(current.clone())
     }
 }
 
@@ -192,6 +200,7 @@ mod tests {
                 high_contrast: false,
                 reduce_motion: false,
                 text_size: 100,
+                font: String::new(),
                 pointer_size: 32,
                 pointing: Pointing::default(),
                 panel_height: 40,
@@ -221,6 +230,8 @@ mod tests {
         assert!(s.dark);
         assert!(s.apply(TEXT_SIZE, "largest"));
         assert_eq!(s.text_size, 150);
+        assert!(s.apply(FONT, "Some Sans"));
+        assert_eq!(s.font, "Some Sans");
         assert!(s.apply("appearance.pointer-size", "large"));
         assert_eq!(s.pointer_size, 48);
         assert!(s.apply("touchpad.natural-scroll", "true"));

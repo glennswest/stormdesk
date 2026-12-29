@@ -42,6 +42,7 @@ async fn reads_stored_settings_then_follows_changes() {
         ("appearance.high-contrast", "true"),
         ("appearance.reduce-motion", "true"),
         ("appearance.text-size", "large"),
+        ("appearance.font", "Some Sans"),
         ("appearance.pointer-size", "large"),
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),
@@ -82,6 +83,7 @@ async fn reads_stored_settings_then_follows_changes() {
             high_contrast: true,
             reduce_motion: true,
             text_size: 115,
+            font: "Some Sans".into(),
             pointer_size: 48,
             pointing: Pointing {
                 mouse_speed: 75,
@@ -149,6 +151,7 @@ async fn a_late_settingsd_is_read_when_it_starts() {
         ("appearance.high-contrast", "true"),
         ("appearance.reduce-motion", "true"),
         ("appearance.text-size", "large"),
+        ("appearance.font", "Some Sans"),
         ("appearance.pointer-size", "large"),
         ("mouse.speed", "slow"),
         ("mouse.acceleration", "true"),

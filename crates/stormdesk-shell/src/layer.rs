@@ -403,7 +403,7 @@ impl Panels {
         }
         let id = self.next_id;
         let opts = PanelOptions {
-            settings: self.settings,
+            settings: self.settings.clone(),
             ..self.opts
         };
         let panel = match panel::build(opts, self.shared.clone(), id) {
@@ -753,8 +753,8 @@ pub fn run_wired(
         fractional_manager,
         viewporter,
         made,
-        opts,
-        settings: opts.settings,
+        opts: opts.clone(),
+        settings: opts.settings.clone(),
         shared: Shared::new(opts, wiring),
         panels: Vec::new(),
         menu: None,
@@ -901,7 +901,7 @@ impl LayerShellHandler for Panels {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
-        let settings = self.settings;
+        let settings = self.settings.clone();
         if let Some(m) = &mut self.menu
             && m.canvas.layer.wl_surface() == layer.wl_surface()
         {

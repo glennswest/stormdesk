@@ -20,6 +20,7 @@ spacing, subtle depth. Original work — no reference assets from other projects
 | THEME-010 | MUST | M1 | The screens that say what machine this is, the boot screen, the greeter and About, have the operating system's name and logo, not the desktop's (#120): from `/etc/os-release`, else `/usr/lib/os-release`, `NAME` (else `PRETTY_NAME`) as the name, `PRETTY_NAME` below it in About, and `LOGO` as an icon's name (looked up as THEME-005 has it, in the system's directories only) or a path. Without a logo that can be shown there is the name alone. Without a name it is "stormdesk", with stormdesk's mark. |
 | THEME-011 | MUST | M1 | The pointer is 32 logical px large, drawn for the output's scale. `appearance.pointer-size` makes it small (24), medium (32), large (48), largest (64) or huge (96) at once; the shell tells the compositor. (#125) |
 | THEME-012 | MUST | M1 | `appearance.text-size` (small, normal, large, larger, largest) makes all text of the desktop 0.9, 1, 1.15, 1.3 or 1.5 times as large at once: the panel, the menus, title bars, Settings and the terminal; rows, fields and buttons grow with it. The greeter and the boot screen are before a user and keep the usual size. Other toolkits' windows do not follow it yet. (#129) |
+| THEME-013 | MUST | M1 | `appearance.font` is the family of the desktop's text, by its name: the panel, the menus, title bars, Settings and the terminal's menu follow at once. Empty, or not installed, it is the theme's (THEME-001). The Appearance page offers the installed families that have the Latin letters. The greeter and the boot screen keep the theme's. (#129) |
 | THEME-009 | MUST | M1 | Every stormdesk window follows `appearance.color-scheme` from settingsd, at start and at each change, without a restart. (#81) |
 
 **THEME-005-a** — Given an icon name, then its picture is looked for in the stormdesk theme, then in
@@ -36,6 +37,8 @@ there is none and the name stays.
 the initramfs on, on the one after it, and on the greeter. (`cargo xtask drm-test`)
 **THEME-007-a** — Given a session, when high contrast is set, then the panel and open windows change without a restart.
 (`cargo xtask drm-test`)
+**THEME-013-a** — Given a session, when another font is set, then the panel's text is drawn in it, and with none set in the
+theme's again. (`cargo xtask drm-test`)
 **THEME-012-a** — Given Settings on the Appearance page, when "Largest" is chosen as the text size, then the page, the
 panel and its menu have text of 1.5 times the size, without a restart. (`cargo xtask drm-test`)
 **THEME-008-a** — Given any output size, then the background is the same each time it is computed, the
