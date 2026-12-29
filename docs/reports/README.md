@@ -15,3 +15,4 @@ Size, effort and syscall-coverage snapshots of the stormdesk epic against its ba
 | [2026-12-25](stormdesk-size-report-2026-12-25.pdf) | Friday | - | 39 (epic) | 1,109 epic; stormdesk 1,495; window 98 net, 107 added per hour | 474 epic; stormdesk 408 (main) |
 | [2026-12-26](stormdesk-size-report-2026-12-26.pdf) | Saturday | - | 52 (epic) | 1,057 epic; stormdesk 1,198; window 1,073 net, 1,167 added per hour | 560 epic; stormdesk 415 (main) |
 | [2026-12-27](stormdesk-size-report-2026-12-27.pdf) | Sunday | - | 259 (epic) | 407 epic; stormdesk 1,198; window 28 net, 40 added per hour | 1,017 epic; stormdesk 415 (main) |
+| [2026-12-29](stormdesk-size-report-2026-12-29.pdf) | Tuesday | - | 269 (epic) | 400 epic; stormdesk 1,023; window 300 net, 345 added per hour | 1,042 epic; stormdesk 436 (main) |
