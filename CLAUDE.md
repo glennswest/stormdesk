@@ -158,10 +158,12 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Published (2026-12-28), not seen on the Go: the RPMs of 62d5e90 in stream `dev`, with #109, #120, #124 (the terminal's cursor),
   #125 (the scale from the monitor's size, the pointer), #126 (the packages' modes, done) and #131 (P0: the login is also
   `display-manager.service`, by a link in the greeter's package; `packaging/prove_alias.sh` with rustysd). Tested in QEMU at 1800 × 1200.
-- Published (2026-12-28, 32278c8), not proven on Lite: #132, the automatic login (ADR-0019, LOGIN-013 to LOGIN-015, SET-010), through the
-  system's `pam-session` (Lite's package `lite-pam-session`). Tested in QEMU with a stand-in for it;
-  the switch's `sudo` command works with sudo-rs on Linux (stormcos-lite, 2026-12-28). The stormcos-lite session
-  proves both together on StormKernel, and then publishes `lite-desktop`, which writes `login.conf` on the Go.
+- Published (2026-12-28, 32278c8), proven on StormKernel in QEMU by the stormcos-lite session, not seen on the Go: #132, the
+  automatic login (ADR-0019, LOGIN-013 to LOGIN-015, SET-010), through the system's `pam-session`. `lite-desktop` in
+  `appstream-dev` brings it to the Go and writes `login.conf` there.
+- On `main`, not published (2026-12-28): #129's first half (Mouse & Touchpad page, tapping, the size of text; left: fonts,
+  rotation, high contrast, the compositor's settings as a command) and #130's (Super+P; left: the choice on the Displays page,
+  dragging by a tap is #91's). The private protocol is version 9.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

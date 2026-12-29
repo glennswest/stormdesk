@@ -59,5 +59,6 @@ second is primary.
 | Overview / window spread | Ctrl+Alt+Up / Down |
 | Tile | Super+arrows |
 | Lock | Super+L |
+| Extend, mirror or use one screen (COMP-027) | Super+P |
 | Terminal | Ctrl+Alt+T |
 | Show desktop | Super+D |

@@ -550,6 +550,11 @@ fn check(vm: &mut Vm, libraries: Libraries, end: End) -> Result<()> {
     vm.wait_for_log("monitor driven", 1)?;
     vm.tell("plug")?;
     vm.wait_for_log("monitor driven", 2)?;
+    // COMP-027-b: the second shows what the first does, and then has a part of its own again.
+    vm.keys(&["meta_l", "p"])?;
+    vm.wait_for_log("monitor mirrors another", 1)?;
+    vm.keys(&["meta_l", "p"])?;
+    vm.wait_for_log("monitor mirrors no more", 1)?;
     vm.tell("monitor-out")?;
     vm.wait_for_log("monitor disconnected", 1)?;
     vm.tell("monitor-in")?;

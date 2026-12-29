@@ -82,6 +82,8 @@ struct Head {
     next: Instant,
     /// Drawing failed last time, so the next failure is not news.
     failing: bool,
+    /// It shows what another one does.
+    mirrors: bool,
 }
 
 impl Head {
@@ -679,11 +681,26 @@ impl Drm {
                     continue;
                 }
                 let name = &head.monitor.connector;
-                if state.output_named(name).is_none() {
-                    continue;
-                }
                 head.next = now + head.frame();
-                match head.screen.draw(&mut self.art, state, name) {
+                let mirrored = state.mirrored_on(name);
+                if head.mirrors != mirrored.is_some() {
+                    head.mirrors = mirrored.is_some();
+                    if head.mirrors {
+                        info!(output = name, "monitor mirrors another");
+                    } else {
+                        info!(output = name, "monitor mirrors no more");
+                    }
+                }
+                let drawn = if let Some((source, size)) = mirrored {
+                    head.screen
+                        .mirror(&mut self.art, state, (source.as_str(), name.as_str()), size)
+                } else if state.output_named(name).is_some() {
+                    head.screen.draw(&mut self.art, state, name)
+                } else {
+                    // Not used now (COMP-027).
+                    head.screen.turn_off().map(|()| false)
+                };
+                match drawn {
                     Ok(queued) => {
                         head.stale = head.screen.is_fading();
                         head.failing = false;
@@ -881,6 +898,7 @@ impl Card {
             in_flight: false,
             next: Instant::now(),
             failing: false,
+            mirrors: false,
         })
     }
 }

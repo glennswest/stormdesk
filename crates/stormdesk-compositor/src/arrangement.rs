@@ -95,6 +95,70 @@ pub enum Source {
     SideBySide,
 }
 
+/// Which of the connected monitors are used, and for what (COMP-027).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Screens {
+    /// Each shows a part of the desktop of its own.
+    #[default]
+    Extend,
+    /// All show the same.
+    Mirror,
+    /// Only those that are plugged in.
+    External,
+    /// Only the machine's own.
+    BuiltIn,
+}
+
+impl Screens {
+    /// The next choice there is for monitors on these connectors.
+    pub fn next(self, connectors: &[String]) -> Self {
+        let own = connectors.iter().filter(|c| is_built_in(c)).count();
+        match self {
+            _ if connectors.len() < 2 => Self::Extend,
+            Self::Extend => Self::Mirror,
+            Self::Mirror if (1..connectors.len()).contains(&own) => Self::External,
+            Self::External => Self::BuiltIn,
+            Self::Mirror | Self::BuiltIn => Self::Extend,
+        }
+    }
+
+    /// Those of `connectors` that have a part of the desktop. The others are dark or show what
+    /// one of these does.
+    pub fn used(self, connectors: &[String]) -> Vec<String> {
+        let source = connectors
+            .iter()
+            .position(|c| is_built_in(c))
+            .unwrap_or_default();
+        connectors
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| match self {
+                Self::Extend => true,
+                Self::Mirror => *i == source,
+                Self::External => !is_built_in(c),
+                Self::BuiltIn => is_built_in(c),
+            })
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+}
+
+/// Whether the monitor on this connector is a part of the machine.
+fn is_built_in(connector: &str) -> bool {
+    ["eDP-", "LVDS-", "DSI-"]
+        .iter()
+        .any(|kind| connector.starts_with(kind))
+}
+
+/// The scale at which a desktop of `logical` pixels just fits a monitor of `monitor` pixels, and how
+/// many it then takes.
+pub fn fit(logical: (i32, i32), monitor: (i32, i32)) -> (f64, (i32, i32)) {
+    let (w, h) = (f64::from(logical.0.max(1)), f64::from(logical.1.max(1)));
+    let scale = (f64::from(monitor.0) / w).min(f64::from(monitor.1) / h);
+    let part = |length: f64, most: i32| ((length * scale).round() as i32).clamp(1, most.max(1));
+    (scale, (part(w, monitor.0), part(h, monitor.1)))
+}
+
 /// A change the compositor makes to a monitor on top of the arrangement, until the set of
 /// connected monitors changes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -360,6 +424,39 @@ mod tests {
             modes: vec![mode.into(), (1280, 720).into()],
             scale: 1.0,
         }
+    }
+
+    /// COMP-027: the choices there are, and who shows the desktop.
+    #[test]
+    fn screens_are_chosen_in_turn() {
+        let names = |n: &[&str]| -> Vec<String> { n.iter().map(|n| (*n).into()).collect() };
+        let turn = |c: &[String]| {
+            let mut at = Screens::default();
+            std::iter::from_fn(|| {
+                at = at.next(c);
+                (at != Screens::Extend).then_some(at)
+            })
+            .collect::<Vec<_>>()
+        };
+        let laptop = names(&["DP-1", "eDP-1"]);
+        assert_eq!(
+            turn(&laptop),
+            [Screens::Mirror, Screens::External, Screens::BuiltIn]
+        );
+        assert_eq!(turn(&names(&["DP-1", "HDMI-A-1"])), [Screens::Mirror]);
+        assert!(turn(&names(&["eDP-1"])).is_empty());
+        assert_eq!(Screens::Extend.used(&laptop), laptop);
+        assert_eq!(Screens::Mirror.used(&laptop), ["eDP-1"]);
+        assert_eq!(Screens::External.used(&laptop), ["DP-1"]);
+        assert_eq!(Screens::BuiltIn.used(&laptop), ["eDP-1"]);
+        assert_eq!(Screens::Mirror.used(&names(&["DP-1", "DP-2"])), ["DP-1"]);
+    }
+
+    #[test]
+    fn a_mirrored_desktop_fits_the_monitor() {
+        assert_eq!(fit((900, 600), (1920, 1080)), (1.8, (1620, 1080)));
+        assert_eq!(fit((1920, 1080), (1920, 1080)), (1.0, (1920, 1080)));
+        assert_eq!(fit((1920, 1080), (1280, 1024)).1, (1280, 720));
     }
 
     #[test]

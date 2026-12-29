@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (external displays)
+- **feat:** Super+P goes through the ways to use a second screen: extend, mirror, only the external one, only the
+  machine's own (#130, COMP-027).
+
 ### 2026-12-28 (text size)
 - **feat:** the size of text is a choice on the Appearance page, for the whole desktop at once, and for the terminal
   besides (#129, THEME-012, TERM-012).

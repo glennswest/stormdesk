@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use smithay::backend::renderer::utils::{Buffer, CommitCounter, RendererSurfaceStateUserData};
-use smithay::output::Output;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_shm::Format;
@@ -238,8 +237,20 @@ impl Canvas {
         let Some(output) = state.output_named(name) else {
             return self.paint(Vec::new());
         };
-        let (items, pointer) = self.items(art, state, &output);
         let scale = output.current_scale().fractional_scale();
+        self.draw_for(art, state, (name, name), scale)
+    }
+
+    /// Make it what the first of two monitors shows, at `scale`, on the second (COMP-027). The parts
+    /// that changed.
+    pub(crate) fn draw_for(
+        &mut self,
+        art: &mut Artwork,
+        state: &State,
+        (name, on): (&str, &str),
+        scale: f64,
+    ) -> Vec<Area> {
+        let (items, pointer) = self.items(art, state, (name, on), scale);
         let there = state
             .animated(name)
             .into_iter()
@@ -361,18 +372,19 @@ impl Canvas {
         Rectangle::from_size(self.size.into())
     }
 
-    /// What `output` shows, front to back, and where the cursor is.
+    /// What the output called `name` shows, front to back, for the monitor on `on`, and where the
+    /// cursor is.
     fn items(
         &self,
         art: &mut Artwork,
         state: &State,
-        output: &Output,
+        (name, on): (&str, &str),
+        scale: f64,
     ) -> (Vec<Item>, Option<Area>) {
-        let scale = output.current_scale().fractional_scale();
         let before: HashMap<&Id, &Mark> = self.shown.iter().flatten().map(|m| (&m.id, m)).collect();
         let mut items: Vec<Item> = Vec::new();
         let mut pointer = None;
-        for item in state.scene(&output.name()) {
+        for item in state.scene(name) {
             match item {
                 SceneItem::Surface {
                     surface,
@@ -398,7 +410,7 @@ impl Canvas {
                     shadow,
                 } => items.push(shade(window, frame, shadow, scale)),
                 SceneItem::Background { dark } => {
-                    if let Some(b) = art.background(&output.name(), dark, self.size) {
+                    if let Some(b) = art.background(on, dark, self.size) {
                         let mut item = picture(Id::Background, b, Point::default(), 1.0);
                         item.opaque.push(item.mark.area);
                         items.push(item);

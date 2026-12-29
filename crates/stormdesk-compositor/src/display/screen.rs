@@ -16,6 +16,7 @@ use smithay::utils::{Rectangle, Transform};
 
 use super::compose::{Area, Canvas, gather};
 use super::{CardError, failed};
+use crate::arrangement::fit;
 use crate::render::Artwork;
 use crate::state::State;
 
@@ -26,6 +27,8 @@ struct Shown {
     buffer: DumbBuffer,
     /// What the canvas has changed since this was drawn.
     stale: Vec<Area>,
+    /// What is beside the canvas is black.
+    clean: bool,
 }
 
 impl Shown {
@@ -44,16 +47,31 @@ impl Shown {
             frame,
             buffer,
             stale: vec![Rectangle::from_size(size(mode).into())],
+            clean: false,
         })
     }
 
-    /// Bring it up to date with `canvas`.
-    fn copy(&mut self, fd: &DrmDeviceFd, canvas: &Canvas) -> std::io::Result<()> {
+    /// Bring it up to date with `canvas`, which is in the middle of the monitor's `full` size.
+    fn copy(
+        &mut self,
+        fd: &DrmDeviceFd,
+        canvas: &Canvas,
+        full: (i32, i32),
+    ) -> std::io::Result<()> {
         // The buffer outlives this use of its handle.
         let mut handle = *self.buffer.handle();
         let pitch = handle.pitch() as usize;
         let mut memory = fd.map_dumb_buffer(&mut handle)?;
-        canvas.copy(&self.stale, &mut memory, pitch);
+        if !self.clean {
+            memory.fill(0);
+            self.clean = true;
+        }
+        let (w, h) = canvas.size();
+        let beside = |full: i32, part: i32| usize::try_from((full - part) / 2).unwrap_or(0);
+        let first = beside(full.1, h) * pitch + beside(full.0, w) * 4;
+        if let Some(memory) = memory.get_mut(first..) {
+            canvas.copy(&self.stale, memory, pitch);
+        }
         self.stale.clear();
         Ok(())
     }
@@ -64,6 +82,10 @@ pub(crate) struct Screen {
     /// Dropped first: it stops the monitor showing the buffers.
     surface: DrmSurface,
     canvas: Canvas,
+    /// The mode's size: the canvas is smaller where it shows another monitor's desktop.
+    full: (i32, i32),
+    /// Turned off, until the next frame.
+    dark: bool,
     buffers: [Shown; 2],
     /// The buffers of the mode before, on the monitor until the next frame is.
     old: Vec<Shown>,
@@ -88,6 +110,8 @@ impl Screen {
         Ok(Self {
             surface,
             canvas: Canvas::new(size(mode)),
+            full: size(mode),
+            dark: false,
             buffers,
             old: Vec::new(),
             back: 0,
@@ -102,7 +126,8 @@ impl Screen {
             .map_err(failed("setting the mode"))?;
         self.old
             .extend(std::mem::replace(&mut self.buffers, buffers));
-        self.canvas = Canvas::new(size(mode));
+        self.full = size(mode);
+        self.canvas = Canvas::new(self.full);
         self.back = 0;
         self.owed = true;
         Ok(())
@@ -116,20 +141,61 @@ impl Screen {
 
     /// Whether another frame is due whatever happens (COMP-013).
     pub(crate) fn is_fading(&self) -> bool {
-        self.canvas.is_fading()
+        !self.dark && self.canvas.is_fading()
     }
 
     /// Someone else had the display: take it as it is now and show everything again.
     pub(crate) fn reset(&mut self) -> Result<(), CardError> {
         // Nothing is counted on to be as it was, neither what the buffers hold nor what is shown.
-        let whole = Rectangle::from_size(self.canvas.size().into());
-        for b in &mut self.buffers {
-            b.stale = vec![whole];
-        }
-        self.owed = true;
+        self.dark = false;
+        self.begin_again();
         self.surface
             .reset_state()
             .map_err(failed("taking an output back"))
+    }
+
+    /// Everything is to be copied and shown again.
+    fn begin_again(&mut self) {
+        let whole = Rectangle::from_size(self.canvas.size().into());
+        for b in &mut self.buffers {
+            b.stale = vec![whole];
+            b.clean = false;
+        }
+        self.owed = true;
+    }
+
+    /// Draw on a canvas of this size.
+    fn lay(&mut self, size: (i32, i32)) {
+        if self.canvas.size() != size {
+            self.canvas = Canvas::new(size);
+            self.begin_again();
+        }
+    }
+
+    /// Turn the monitor off, as nothing is on it (COMP-027).
+    pub(crate) fn turn_off(&mut self) -> Result<(), CardError> {
+        if self.dark {
+            return Ok(());
+        }
+        self.surface.clear().map_err(failed("turning it off"))?;
+        self.dark = true;
+        self.owed = true;
+        Ok(())
+    }
+
+    /// Draw what the output called `name`, `logical` pixels large, shows, as large as it fits on
+    /// this monitor, the one on `on`, and queue the frame. Whether there was anything new to show.
+    pub(crate) fn mirror(
+        &mut self,
+        art: &mut Artwork,
+        state: &State,
+        (name, on): (&str, &str),
+        logical: (i32, i32),
+    ) -> Result<bool, CardError> {
+        let (scale, size) = fit(logical, self.full);
+        self.lay(size);
+        let changed = self.canvas.draw_for(art, state, (name, on), scale);
+        self.queue(&changed)
     }
 
     /// Draw what the output called `name` shows and queue the frame. Whether there was anything new to show.
@@ -139,19 +205,25 @@ impl Screen {
         state: &State,
         name: &str,
     ) -> Result<bool, CardError> {
+        self.lay(self.full);
         let changed = self.canvas.draw(art, state, name);
+        self.queue(&changed)
+    }
+
+    /// Queue the canvas, on which these parts changed.
+    fn queue(&mut self, changed: &[Area]) -> Result<bool, CardError> {
         if changed.is_empty() && !self.owed {
             return Ok(false);
         }
         // Kept where showing it fails: the next try owes it still.
         self.owed = true;
         for b in &mut self.buffers {
-            gather(&mut b.stale, &changed);
+            gather(&mut b.stale, changed);
         }
         let back = &mut self.buffers[self.back];
-        back.copy(self.surface.device_fd(), &self.canvas)
+        back.copy(self.surface.device_fd(), &self.canvas, self.full)
             .map_err(failed("filling a buffer"))?;
-        let (w, h) = self.canvas.size();
+        let (w, h) = self.full;
         let plane = PlaneState {
             handle: self.surface.plane(),
             config: Some(PlaneConfig {
@@ -171,6 +243,7 @@ impl Screen {
         }
         .map_err(failed("showing the frame"))?;
         self.owed = false;
+        self.dark = false;
         self.back = 1 - self.back;
         Ok(true)
     }

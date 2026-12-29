@@ -110,9 +110,9 @@ use stormdesk_proto::ipc::{
     After, CompositorToShell, HotCornerAction, Pointing, ShellToCompositor, ShellWindow, WindowId,
 };
 use stormdesk_theme::Variant;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
-use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Source};
+use crate::arrangement::{self, Arrangement, Monitor, MonitorMode, Override, Screens, Source};
 use crate::backend::shm::{ShmImage, copy_buffer};
 use crate::decoration::{self, Look, Painter, Part, TITLE_BAR};
 use crate::output_management::{HeadState, OutputManagementState};
@@ -359,6 +359,8 @@ enum KeyAction {
     Restore,
     /// PANEL-009: Super+Alt+P gives the panel the keyboard.
     FocusPanel,
+    /// COMP-027: Super+P uses the monitors in the next way.
+    NextScreens,
     /// COMP-021: Ctrl+Alt+F1 to F12 go to that virtual terminal.
     SwitchVt(i32),
 }
@@ -595,6 +597,11 @@ pub struct State {
     minimized: Vec<Window>,
     /// The connected outputs, in the order the backend found them (COMP-002).
     outputs: Vec<OutputSlot>,
+    /// The connected monitors that are no outputs now (COMP-027).
+    idle: Vec<Monitor>,
+    /// The connectors of all of them, in the order the backend found them.
+    connectors: Vec<String>,
+    screens: Screens,
     /// The globals of outputs that went, and when: no longer offered, but a client that has not
     /// heard yet may still bind one (#88).
     gone_outputs: Vec<(Instant, GlobalId)>,
@@ -758,6 +765,9 @@ impl State {
             applied: None,
             output_management: OutputManagementState::new(dh),
             arrangement_source: Source::SideBySide,
+            idle: Vec::new(),
+            connectors: Vec::new(),
+            screens: Screens::Extend,
             next_window_id: 1,
             buttons: Vec::new(),
             last_press: None,
@@ -1901,6 +1911,9 @@ impl State {
                     if mods.alt && (sym == Keysym::p || sym == Keysym::P) {
                         return FilterResult::Intercept(Some(KeyAction::FocusPanel));
                     }
+                    if sym == Keysym::p || sym == Keysym::P {
+                        return FilterResult::Intercept(Some(KeyAction::NextScreens));
+                    }
                     if sym == Keysym::Up {
                         return FilterResult::Intercept(Some(KeyAction::Maximize));
                     }
@@ -1913,13 +1926,16 @@ impl State {
         );
         match action.flatten() {
             Some(KeyAction::FocusPanel) => self.focus_panel(),
+            Some(KeyAction::NextScreens) => self.use_screens(self.screens.next(&self.connectors)),
             Some(KeyAction::SwitchVt(vt)) => self.vt_request = Some(vt),
             Some(action) => {
                 if let Some(window) = self.focused_window() {
                     match action {
                         KeyAction::Maximize => self.maximize(&window),
                         KeyAction::Restore => self.unmaximize(&window),
-                        KeyAction::FocusPanel | KeyAction::SwitchVt(_) => {}
+                        KeyAction::FocusPanel
+                        | KeyAction::NextScreens
+                        | KeyAction::SwitchVt(_) => {}
                     }
                     self.refocus_pointer();
                 }
@@ -2363,15 +2379,77 @@ fn output_scale(scale: f64) -> Scale {
 /// Outputs: hotplug, arrangement, scales (COMP-002, COMP-015; #7).
 impl State {
     /// A monitor was connected: it becomes an output, and the outputs are arranged again
-    /// (COMP-015). A monitor on a connector that already has one replaces it.
+    /// (COMP-015), every monitor with a part of the desktop. A monitor on a connector that already
+    /// has one replaces it.
     pub fn add_output(&mut self, monitor: Monitor) {
-        if self
-            .outputs
-            .iter()
-            .any(|o| o.monitor.connector == monitor.connector)
-        {
+        if self.connectors.contains(&monitor.connector) {
             self.remove_output(&monitor.connector);
         }
+        self.connectors.push(monitor.connector.clone());
+        self.idle.push(monitor);
+        self.use_screens(Screens::Extend);
+    }
+
+    /// Use the connected monitors like this, until one comes or goes (COMP-027).
+    pub fn use_screens(&mut self, screens: Screens) {
+        if self.screens != screens {
+            info!(?screens, "monitors used");
+        }
+        self.screens = screens;
+        let used = screens.used(&self.connectors);
+        let (come, idle): (Vec<_>, Vec<_>) = std::mem::take(&mut self.idle)
+            .into_iter()
+            .partition(|m| used.contains(&m.connector));
+        self.idle = idle;
+        // First those that come, so that windows have somewhere to go.
+        if !come.is_empty() {
+            for monitor in come {
+                self.put_output(monitor);
+            }
+            let connectors = &self.connectors;
+            self.outputs.sort_by_key(|o| {
+                connectors
+                    .iter()
+                    .position(|c| *c == o.monitor.connector)
+            });
+            self.overrides.clear();
+            self.relayout();
+        }
+        let go: Vec<Monitor> = self
+            .outputs
+            .iter()
+            .map(|o| o.monitor.clone())
+            .filter(|m| !used.contains(&m.connector))
+            .collect();
+        for monitor in go {
+            self.take_output(&monitor.connector);
+            self.idle.push(monitor);
+        }
+    }
+
+    /// How the connected monitors are used.
+    pub fn screens(&self) -> Screens {
+        self.screens
+    }
+
+    /// Whether a monitor is connected there, used or not.
+    pub(crate) fn has_monitor(&self, connector: &str) -> bool {
+        self.connectors.iter().any(|c| c == connector)
+    }
+
+    /// The output that the monitor on `connector` shows too, and its size in logical pixels: only
+    /// for one that mirrors.
+    pub fn mirrored_on(&self, connector: &str) -> Option<(String, (i32, i32))> {
+        if self.screens != Screens::Mirror || !self.idle.iter().any(|m| m.connector == connector) {
+            return None;
+        }
+        let output = self.primary_output()?;
+        let size = self.space.output_geometry(&output)?.size;
+        Some((output.name(), (size.w, size.h)))
+    }
+
+    /// Make a monitor an output. The outputs are to be arranged after.
+    fn put_output(&mut self, monitor: Monitor) {
         let output = Output::new(
             monitor.connector.clone(),
             PhysicalProperties {
@@ -2395,8 +2473,6 @@ impl State {
             global,
             primary: false,
         });
-        self.overrides.clear();
-        self.relayout();
     }
 
     /// Remove the globals of outputs that went long enough ago for every client to have heard.
@@ -2420,16 +2496,29 @@ impl State {
             .then_some(output)
     }
 
-    /// A monitor was disconnected. Its windows move to the outputs that remain, and the layer
-    /// surfaces the compositor placed there go to the primary; those a client put on it are
-    /// closed. Returns whether there was such an output.
+    /// A monitor was disconnected: every other one has a part of the desktop again, and what was on
+    /// this one goes there ([`Self::take_output`]). Returns whether there was such a monitor.
     pub fn remove_output(&mut self, connector: &str) -> bool {
+        if !self.has_monitor(connector) {
+            return false;
+        }
+        self.connectors.retain(|c| c != connector);
+        self.idle.retain(|m| m.connector != connector);
+        // An output that is not among the connectors any more goes, after the others have come.
+        self.use_screens(Screens::Extend);
+        self.idle.retain(|m| m.connector != connector);
+        true
+    }
+
+    /// A monitor is no output any more. Its windows move to the outputs that remain, and the layer
+    /// surfaces the compositor placed there go to the primary; those a client put on it are closed.
+    fn take_output(&mut self, connector: &str) {
         let Some(i) = self
             .outputs
             .iter()
             .position(|o| o.monitor.connector == connector)
         else {
-            return false;
+            return;
         };
         // Its windows keep their place relative to the output's top left, on the primary.
         let gone = self.outputs[i].output.clone();
@@ -2490,7 +2579,6 @@ impl State {
             self.update_scales();
             self.refocus_pointer();
         }
-        true
     }
 
     /// The primary as the next arrangement will have it: for moving layers off a removed

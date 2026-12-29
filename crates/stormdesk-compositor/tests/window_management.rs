@@ -38,7 +38,7 @@ use smithay_client_toolkit::{
     delegate_registry, delegate_seat, delegate_shm, delegate_xdg_shell, delegate_xdg_window,
     registry_handlers,
 };
-use stormdesk_compositor::arrangement::{ArrangementFile, Monitor, Source};
+use stormdesk_compositor::arrangement::{ArrangementFile, Monitor, Screens, Source};
 use stormdesk_compositor::headless::Headless;
 use stormdesk_compositor::policy::Rect;
 use stormdesk_compositor::state::codes::{
@@ -1313,6 +1313,74 @@ fn comp_002_hotplug_moves_windows_off_a_removed_output() {
             .as_deref(),
         Some("headless-1")
     );
+    a.finish();
+}
+
+/// COMP-027-a: Super+P goes through the ways to use a laptop's screen and another; windows are always on
+/// one that is used, and every monitor is used again when one goes.
+#[test]
+fn comp_027_super_p_uses_the_monitors_in_turn() {
+    let mut comp = Headless::without_outputs().unwrap();
+    let laptop = |scale| Monitor {
+        connector: "eDP-1".into(),
+        scale,
+        ..monitor(1, (1800, 1200))
+    };
+    comp.state_mut().add_output(laptop(2.0));
+    comp.state_mut().add_output(monitor(2, (1920, 1080)));
+    comp.state_mut().pointer_motion((1000.0, 500.0), 1);
+    let a = start(&mut comp, toplevel("org.stormdesk.A", 300, 200));
+    let on = |s: &State| window(s, "org.stormdesk.A").unwrap().output;
+    assert_eq!(on(comp.state()).as_deref(), Some("headless-2"));
+    let press = |comp: &mut Headless| {
+        let s = comp.state_mut();
+        for (key, down) in [
+            (KEY_LEFTMETA, true),
+            (KEY_P, true),
+            (KEY_P, false),
+            (KEY_LEFTMETA, false),
+        ] {
+            s.key(key, down, 1);
+        }
+        settle(comp);
+    };
+    let used = |s: &State| -> Vec<String> { s.outputs().into_iter().map(|o| o.name).collect() };
+
+    press(&mut comp);
+    let s = comp.state();
+    assert_eq!(s.screens(), Screens::Mirror);
+    assert_eq!(used(s), ["eDP-1"]);
+    assert_eq!(
+        s.mirrored_on("headless-2"),
+        Some(("eDP-1".into(), (900, 600)))
+    );
+    assert_eq!(s.mirrored_on("eDP-1"), None);
+    assert_eq!(on(s).as_deref(), Some("eDP-1"));
+
+    press(&mut comp);
+    let s = comp.state();
+    assert_eq!(s.screens(), Screens::External);
+    assert_eq!(used(s), ["headless-2"]);
+    assert_eq!(output_rect(s, "headless-2"), Rect::new(0, 0, 1920, 1080));
+    assert_eq!(on(s).as_deref(), Some("headless-2"));
+    assert_eq!(s.mirrored_on("eDP-1"), None, "it is dark");
+
+    press(&mut comp);
+    assert_eq!(used(comp.state()), ["eDP-1"]);
+    press(&mut comp);
+    let s = comp.state();
+    assert_eq!(s.screens(), Screens::Extend);
+    assert_eq!(used(s), ["eDP-1", "headless-2"], "in the order they came");
+    assert_eq!(output_rect(s, "headless-2"), Rect::new(900, 0, 1920, 1080));
+
+    // Only the other one, and it is unplugged: the machine's own is used again.
+    press(&mut comp);
+    press(&mut comp);
+    assert_eq!(used(comp.state()), ["headless-2"]);
+    assert!(comp.state_mut().remove_output("headless-2"));
+    settle(&mut comp);
+    assert_eq!(used(comp.state()), ["eDP-1"]);
+    assert_eq!(on(comp.state()).as_deref(), Some("eDP-1"));
     a.finish();
 }
 
