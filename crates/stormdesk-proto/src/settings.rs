@@ -138,7 +138,7 @@ pub const KEYS: &[Key] = &[
         id: "appearance.reduce-motion",
         kind: Kind::Bool,
         default: || Value::Bool(false),
-        description: "Reduce motion: windows and menus come and go at once",
+        description: "Reduce motion",
     },
     // THEME-012; applied by every stormdesk window, and by the compositor, which hears of it from the
     // shell.
@@ -153,7 +153,7 @@ pub const KEYS: &[Key] = &[
         id: TERMINAL_TEXT_SIZE,
         kind: Kind::Choice(TEXT_SIZES),
         default: || Value::Str("normal".into()),
-        description: "Text size in the terminal, besides",
+        description: "Terminal text size",
     },
     // THEME-011; applied by the compositor, which hears of it from the shell.
     Key {
@@ -173,13 +173,13 @@ pub const KEYS: &[Key] = &[
         id: "mouse.acceleration",
         kind: Kind::Bool,
         default: || Value::Bool(true),
-        description: "A swept mouse goes further",
+        description: "Mouse acceleration",
     },
     Key {
         id: "mouse.left-handed",
         kind: Kind::Bool,
         default: || Value::Bool(false),
-        description: "Left-handed: exchange the mouse's buttons",
+        description: "Left-handed mouse",
     },
     Key {
         id: "touchpad.speed",
@@ -191,19 +191,19 @@ pub const KEYS: &[Key] = &[
         id: "touchpad.tap-to-click",
         kind: Kind::Bool,
         default: || Value::Bool(true),
-        description: "Tap the touchpad to click",
+        description: "Tap to click",
     },
     Key {
         id: "touchpad.natural-scroll",
         kind: Kind::Bool,
         default: || Value::Bool(false),
-        description: "Scroll the content with the fingers",
+        description: "Natural scrolling",
     },
     Key {
         id: "touchpad.ignore-while-typing",
         kind: Kind::Bool,
         default: || Value::Bool(true),
-        description: "Ignore the touchpad while typing",
+        description: "Ignore touchpad while typing",
     },
     // PANEL-006; applied by the shell's panel.
     Key {
