@@ -25,7 +25,7 @@ the log one key away.
 | BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
 | BOOT-008 | MUST | M1 | The greeter's package has a unit for init that starts `stormdesk-login --tabs` with `graphical.target`, in the stage *Desktop*, so that a machine with the package boots to the boot screen and the login. No other login is started on the terminals of the tabs. The unit also has the name `display-manager.service`, from the installation of the package on. |
 | BOOT-009 | MUST | M1 | `stormdesk-early` shows the boot screen from the initramfs on, before `stormdesk-login` runs, without the bar and the buttons. It draws on every monitor of every display device, in the mode the compositor chooses, also on one that is connected later, and on the firmware's framebuffer while there is no device; it goes on when a driver takes the display over and when the root directory changes. |
-| BOOT-010 | MUST | M1 | `stormdesk-login --tabs` takes the display over from it. The picture stays until the first tab's is there: the monitor is not turned off and nothing else is shown between. |
+| BOOT-010 | MUST | M1 | `stormdesk-login --tabs` takes the display over from it. The picture stays until the first tab's is there: the monitor is not turned off and nothing else is shown between. Only where that tab has shown nothing after 30 s is it given up. |
 
 ## Acceptance tests
 **BOOT-001-a** — Given a machine that starts `stormdesk-login --tabs`, when a stage fails, then the boot

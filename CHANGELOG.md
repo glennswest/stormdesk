@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-29 (from the boot screen to the login)
+- **fix:** the boot screen stays until the login is there, also on a machine that takes longer than 5 seconds for it. The
+  desktop's bare background showed between (#135, BOOT-010).
+
 ### 2026-12-29 (displays in large text)
 - **fix:** the Displays page's buttons stay on a small screen in every size of text: the drawing of the monitors gives way
   (#129, #130).

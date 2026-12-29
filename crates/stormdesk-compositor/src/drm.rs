@@ -44,8 +44,9 @@ use crate::render::Artwork;
 use crate::seat::SeatEvent;
 use crate::state::{OutputInfo, State};
 
-/// How long an earlier picture may wait for the first window.
-const KEEP: Duration = Duration::from_secs(5);
+/// How long an earlier picture may wait for the first window: longer than a slow machine takes to show the
+/// greeter from a cold start (#135). Past it there is no window to wait for.
+const KEEP: Duration = Duration::from_secs(30);
 
 /// Errors starting or running the DRM/KMS backend.
 #[derive(Debug, thiserror::Error)]
