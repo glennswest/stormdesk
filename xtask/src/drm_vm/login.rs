@@ -502,9 +502,17 @@ fn early_to_login(vm: &mut Vm) -> Result<()> {
     vm.tell("go-on")?;
     // As often as pictures can be taken, there is a boot screen on the display.
     let (looks, dark) = (Cell::new(0), Cell::new(0));
+    // The first that has none is kept, to see what was there instead.
+    let (now, without) = (
+        vm.picture.clone(),
+        vm.picture.with_extension("without.failure.ppm"),
+    );
     vm.wait_for("the boot screen with its tabs", STEP, |s| {
         looks.set(looks.get() + 1);
         if !(middle(s, DARK.accent) && middle(s, DARK.error)) {
+            if dark.get() == 0 {
+                let _ = std::fs::copy(&now, &without);
+            }
             dark.set(dark.get() + 1);
         }
         bar(s)
