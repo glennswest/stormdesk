@@ -1,23 +1,32 @@
 //! The settings as a command, for scripts and a shell from afar (SET-012): `list`, `get KEY` and
-//! `set KEY VALUE`. It needs the user's session bus, and no display.
+//! `set KEY VALUE`, which need the user's session bus and no display; and the monitors (SET-014).
 
 use anyhow::{Context as _, bail};
 use stormdesk_platform::settings::{get_and_wait, store_and_wait};
 use stormdesk_proto::settings::{KEYS, Key, Kind, key};
 
+use crate::displays_page::Files;
+use crate::monitors::{self, Change};
+
 /// What the program was called for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     List,
     Get(&'static str),
     /// A key and a value it accepts.
     Set(&'static str, String),
+    Monitors,
+    /// A monitor's connector and what to change on it.
+    Monitor(String, Vec<Change>),
 }
 
 const USAGE: &str = "usage: stormdesk-settings [--dark]
        stormdesk-settings list
        stormdesk-settings get KEY
-       stormdesk-settings set KEY VALUE";
+       stormdesk-settings set KEY VALUE
+       stormdesk-settings monitors
+       stormdesk-settings monitor NAME [mode=WIDTHxHEIGHT[@HZ]] [scale=NUMBER]
+                                       [rotation=normal|left|right|upside-down] [primary]";
 
 /// The values `k` accepts, in words.
 fn accepted(k: &Key) -> String {
@@ -50,12 +59,18 @@ impl Command {
                 }
                 Self::Set(k.id, value.into())
             }
+            ["monitors"] => Self::Monitors,
+            ["monitor", name, ref changes @ ..] if !changes.is_empty() => {
+                let changes: anyhow::Result<Vec<Change>> =
+                    changes.iter().map(|c| Change::parse(c)).collect();
+                Self::Monitor(name.into(), changes?)
+            }
             _ => bail!("{USAGE}"),
         }))
     }
 
     /// Do it. What there is to print.
-    pub fn run(&self) -> anyhow::Result<String> {
+    pub fn run(&self, files: &Files) -> anyhow::Result<String> {
         let get = |id: &str| -> anyhow::Result<String> {
             get_and_wait(id)?.with_context(|| format!("asking for {id}"))
         };
@@ -70,6 +85,11 @@ impl Command {
             Self::Get(id) => get(id)? + "\n",
             Self::Set(id, value) => {
                 store_and_wait(id, value)?.with_context(|| format!("setting {id}"))?;
+                String::new()
+            }
+            Self::Monitors => monitors::list(monitors::connect()?, files)?,
+            Self::Monitor(name, changes) => {
+                monitors::set(monitors::connect()?, files, name, changes)?;
                 String::new()
             }
         })
@@ -99,10 +119,19 @@ mod tests {
             parse("set panel.height 48").unwrap(),
             Some(Command::Set("panel.height", "48".into()))
         );
+        assert_eq!(parse("monitors").unwrap(), Some(Command::Monitors));
+        assert_eq!(
+            parse("monitor DP-1 scale=1.5 primary").unwrap(),
+            Some(Command::Monitor(
+                "DP-1".into(),
+                vec![Change::Scale(1.5), Change::Primary]
+            ))
+        );
         let why = |line: &str| parse(line).unwrap_err().to_string();
         assert!(why("set panel.height 480").contains("24 to 64"));
         assert!(why("set appearance.pointer-size tiny").contains("small, medium"));
         assert!(why("get no.such").contains("no setting"));
         assert!(why("set panel.height").starts_with("usage"));
+        assert!(why("monitor DP-1").starts_with("usage"));
     }
 }

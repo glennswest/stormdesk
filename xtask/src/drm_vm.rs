@@ -985,6 +985,7 @@ impl Vm {
                 " " => self.keys(&["spc"])?,
                 "-" => self.keys(&["minus"])?,
                 "." => self.keys(&["dot"])?,
+                "=" => self.keys(&["equal"])?,
                 "|" => self.keys(&["shift", "backslash"])?,
                 letter => self.keys(&[letter])?,
             }

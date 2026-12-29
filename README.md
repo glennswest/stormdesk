@@ -104,6 +104,7 @@ stormdesk-shell [--demo] [--dark] [--window | --about]
     # settingsd's appearance.color-scheme arrives
 stormdesk-settings [--dark]
 stormdesk-settings list    # every setting; also: get KEY, set KEY VALUE (SET-012)
+stormdesk-settings monitors  # the monitors; also: monitor NAME scale=1.5 rotation=left (SET-014)
 stormdesk-session [--backend drm|nested|headless]   # the session file's Exec; default drm
 stormdesk-login [--vt N | --tabs]    # as root, from init; --vt N shows the desktop on terminal N (1)
 stormdesk-terminal [-e COMMAND [ARG…]]  # the user's shell by default

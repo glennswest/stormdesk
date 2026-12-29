@@ -331,6 +331,14 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     ensure!(seen, "Ctrl did not show the pointer");
     vm.type_line("stormdesk-settings set appearance.high-contrast false")?;
     vm.wait_for("the usual contrast", STEP, |s| line(s, LIGHT.accent))?;
+    // SET-014-b: turned right by the command, the panel is at the display's left; and back.
+    vm.type_line("stormdesk-settings monitor virtual-1 rotation=right")?;
+    vm.wait_for("the panel at the left of the turned display", STEP, |s| {
+        is(s, 71, 850, LIGHT.surface[1]) && !is(s, 160, 850, LIGHT.surface[1])
+    })?;
+    picture(vm, "turned-right")?;
+    vm.type_line("stormdesk-settings monitor virtual-1 rotation=normal")?;
+    vm.wait_for("the display upright", STEP, |s| line(s, LIGHT.accent))?;
     vm.type_line("exit")?;
     vm.wait_for("the terminal closed", STEP, |s| s.bare(w / 2, h / 2 + 200))?;
 

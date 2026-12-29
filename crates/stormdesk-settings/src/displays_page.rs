@@ -88,11 +88,37 @@ impl std::fmt::Debug for DisplaysPage {
     }
 }
 
-fn read_file(path: &std::path::Path) -> ArrangementFile {
+pub(crate) fn read_file(path: &std::path::Path) -> ArrangementFile {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|t| ArrangementFile::parse(&t).ok())
         .unwrap_or_default()
+}
+
+/// Change the arrangements file at `path`, which need not be there.
+pub(crate) fn change_file(
+    path: &std::path::Path,
+    change: impl FnOnce(&mut ArrangementFile),
+) -> Result<(), String> {
+    let mut file = match std::fs::read_to_string(path) {
+        Ok(text) => ArrangementFile::parse(&text).unwrap_or_else(|e| {
+            // A file the compositor cannot read is moved aside, not lost.
+            warn!(%e, "the arrangements file is moved aside");
+            let _ = std::fs::rename(path, path.with_extension("toml.rejected"));
+            ArrangementFile::default()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => ArrangementFile::default(),
+        Err(e) => return Err(e.to_string()),
+    };
+    change(&mut file);
+    let text = file.to_toml().map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // Written whole, then renamed over the old one: the compositor never reads half a file.
+    let new = path.with_extension("toml.new");
+    std::fs::write(&new, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&new, path).map_err(|e| e.to_string())
 }
 
 /// Monitors, given by identity and connector, as the file names them.
@@ -278,25 +304,7 @@ impl Page {
             .user
             .as_deref()
             .ok_or("there is no configuration directory")?;
-        let mut file = match std::fs::read_to_string(path) {
-            Ok(text) => ArrangementFile::parse(&text).unwrap_or_else(|e| {
-                // A file the compositor cannot read is moved aside, not lost.
-                warn!(%e, "the arrangements file is moved aside");
-                let _ = std::fs::rename(path, path.with_extension("toml.rejected"));
-                ArrangementFile::default()
-            }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => ArrangementFile::default(),
-            Err(e) => return Err(e.to_string()),
-        };
-        change(&mut file);
-        let text = file.to_toml().map_err(|e| e.to_string())?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        // Written whole, then renamed over the old one: the compositor never reads half a file.
-        let new = path.with_extension("toml.new");
-        std::fs::write(&new, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&new, path).map_err(|e| e.to_string())
+        change_file(path, change)
     }
 
     /// The canvas position of a desktop point, and back.

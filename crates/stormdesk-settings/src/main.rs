@@ -16,6 +16,7 @@ use ui::*;
 
 mod command;
 mod displays_page;
+mod monitors;
 mod outputs;
 mod users_page;
 
@@ -325,9 +326,14 @@ fn displays_page(
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let files = displays_page::Files {
+        user: config_home().map(|c| displays::user_file(&c)),
+        admin: PathBuf::from(displays::ADMIN_FILE),
+        revert_after: stormdesk_model::displays::REVERT_AFTER,
+    };
     // What a script reads has no log in it.
     if let Some(command) = command::Command::parse(&args)? {
-        print!("{}", command.run()?);
+        print!("{}", command.run(&files)?);
         return Ok(());
     }
     tracing_subscriber::fmt()
@@ -343,15 +349,7 @@ fn main() -> anyhow::Result<()> {
     users_page::attach(&w, users_page::System::default());
     let conn = wayland_client::Connection::connect_to_env()
         .context("stormdesk-settings needs a Wayland session")?;
-    let _displays = displays_page(
-        &w,
-        conn,
-        displays_page::Files {
-            user: config_home().map(|c| displays::user_file(&c)),
-            admin: PathBuf::from(displays::ADMIN_FILE),
-            revert_after: stormdesk_model::displays::REVERT_AFTER,
-        },
-    );
+    let _displays = displays_page(&w, conn, files);
     w.run()?;
     Ok(())
 }

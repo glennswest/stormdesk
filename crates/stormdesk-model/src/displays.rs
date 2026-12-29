@@ -29,11 +29,20 @@ pub struct Mode {
 }
 
 impl Mode {
+    /// The refresh rate in hertz, its trailing zeros left out.
+    fn hertz(&self) -> String {
+        let hz = format!("{:.2}", f64::from(self.refresh) / 1000.0);
+        hz.trim_end_matches('0').trim_end_matches('.').into()
+    }
+
+    /// How a command writes it: `2560x1440@143.86` (SET-014).
+    pub fn name(&self) -> String {
+        format!("{}x{}@{}", self.width, self.height, self.hertz())
+    }
+
     /// How the page shows it: `2560 × 1440 @ 143.86 Hz`, the rate's trailing zeros left out.
     pub fn label(&self) -> String {
-        let hz = format!("{:.2}", f64::from(self.refresh) / 1000.0);
-        let hz = hz.trim_end_matches('0').trim_end_matches('.');
-        format!("{} × {} @ {hz} Hz", self.width, self.height)
+        format!("{} × {} @ {} Hz", self.width, self.height, self.hertz())
     }
 }
 
@@ -84,6 +93,31 @@ impl Display {
             (f64::from(width) / s).ceil() as i32,
             (f64::from(height) / s).ceil() as i32,
         )
+    }
+
+    /// The mode it offers that `text` names: `1920x1080`, which is the fastest of that size, or
+    /// `1920x1080@60`, the nearest within half a hertz.
+    pub fn mode_called(&self, text: &str) -> Option<Mode> {
+        let (size, rate) = match text.split_once('@') {
+            Some((size, rate)) => (size, Some(rate.parse::<f64>().ok()? * 1000.0)),
+            None => (text, None),
+        };
+        let (width, height) = size.split_once('x')?;
+        let size: (i32, i32) = (width.parse().ok()?, height.parse().ok()?);
+        let of_size = self
+            .modes
+            .iter()
+            .filter(|m| (m.width, m.height) == size)
+            .copied();
+        match rate {
+            None => of_size.max_by_key(|m| m.refresh),
+            Some(rate) => {
+                let off = |m: &Mode| (f64::from(m.refresh) - rate).abs();
+                of_size
+                    .filter(|m| off(m) <= 500.0)
+                    .min_by(|a, b| off(a).total_cmp(&off(b)))
+            }
+        }
     }
 
     pub fn rect(&self) -> Rect {
@@ -406,6 +440,26 @@ mod tests {
             refresh: 60_000,
         };
         assert_eq!(m.label(), "1920 × 1080 @ 60 Hz");
+        assert_eq!(m.name(), "1920x1080@60");
+    }
+
+    /// SET-014: a mode by its size, and by its rate where there are more.
+    #[test]
+    fn a_mode_is_found_by_its_name() {
+        let mut d = display("A", (1920, 1080), (0, 0), 1.0);
+        let mode = |refresh| Mode {
+            width: 1920,
+            height: 1080,
+            refresh,
+        };
+        d.modes = vec![mode(59_940), mode(60_000), mode(143_856)];
+        assert_eq!(d.mode_called("1920x1080"), Some(mode(143_856)));
+        assert_eq!(d.mode_called("1920x1080@60"), Some(mode(60_000)));
+        assert_eq!(d.mode_called("1920x1080@59.94"), Some(mode(59_940)));
+        assert_eq!(d.mode_called("1920x1080@75"), None);
+        assert_eq!(d.mode_called("1920x1080@NaN"), None);
+        assert_eq!(d.mode_called("1280x720"), None);
+        assert_eq!(d.mode_called("large"), None);
     }
 
     /// SET-006: a monitor dragged below another snaps against its bottom edge, lined up with its

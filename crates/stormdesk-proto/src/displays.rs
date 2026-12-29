@@ -151,6 +151,16 @@ pub enum Rotation {
 impl Rotation {
     pub const ALL: [Self; 4] = [Self::Normal, Self::Left, Self::UpsideDown, Self::Right];
 
+    /// As the arrangements file has it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Left => "left",
+            Self::UpsideDown => "upside-down",
+            Self::Right => "right",
+        }
+    }
+
     pub fn is_normal(&self) -> bool {
         *self == Self::Normal
     }
@@ -377,13 +387,15 @@ mod tests {
         assert_eq!(Rotation::Right.upright((1.0, 0.0)), (0.0, 0.0));
         assert_eq!(Rotation::UpsideDown.upright((1.0, 1.0)), (0.0, 0.0));
         assert_eq!(Rotation::Left.turned((3, 2)), (2, 3));
-        let file = ArrangementFile::parse(
-            "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\nrotation = \"upside-down\"\n",
-        )
-        .unwrap();
-        let p = &file.arrangement[0].monitor[0];
-        assert_eq!(p.rotation, Rotation::UpsideDown);
-        assert_eq!(ArrangementFile::parse(&file.to_toml().unwrap()), Ok(file));
+        for r in Rotation::ALL {
+            let text = format!(
+                "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"A\"\nx = 0\ny = 0\nrotation = \"{}\"\n",
+                r.name()
+            );
+            let file = ArrangementFile::parse(&text).unwrap();
+            assert_eq!(file.arrangement[0].monitor[0].rotation, r);
+            assert_eq!(ArrangementFile::parse(&file.to_toml().unwrap()), Ok(file));
+        }
     }
 
     fn placement(identity: &str, x: i32, primary: bool) -> Placement {
