@@ -2085,16 +2085,7 @@ impl State {
         // activated with a good token (COMP-005).
         self.place_at(&window, (spot.x, spot.y));
         // One that is larger than the room there is made to fit, as far as it lets itself.
-        let least = window
-            .toplevel()
-            .map_or((0, 0), |t| size_limits(t.wl_surface()).0);
-        let fits = (spot.w.max(least.0), (spot.h - th).max(least.1).max(1));
-        if (fits.0 < geo.size.w || fits.1 < geo.size.h)
-            && let Some(t) = window.toplevel()
-        {
-            t.with_pending_state(|s| s.size = Some(fits.into()));
-            t.send_pending_configure();
-        }
+        shrink_into(&window, (spot.w, spot.h));
         let (maximize, focus) = with_wm(&window, |d| {
             (
                 std::mem::take(&mut d.maximize_on_map),
@@ -3053,7 +3044,8 @@ impl State {
     }
 
     /// Bring a window that is not wholly on the outputs onto the one it is mostly on, within its
-    /// usable area (#7). Maximized windows are fitted instead.
+    /// usable area (#7), and no larger than that as far as it lets itself. Maximized windows are fitted
+    /// instead.
     fn rescue(&mut self, w: &Window) {
         if with_wm(w, |d| d.restore.is_some()) {
             return;
@@ -3069,7 +3061,13 @@ impl State {
         let Some(output) = self.output_of_rect(r) else {
             return;
         };
-        let to = arrangement::fit_into(r, self.usable_of(&output));
+        let usable = self.usable_of(&output);
+        let (width, height) = if with_wm(w, |d| d.fullscreen.is_some()) {
+            (r.w, r.h)
+        } else {
+            shrink_into(w, (usable.w, usable.h))
+        };
+        let to = arrangement::fit_into(Rect::new(r.x, r.y, width, height), usable);
         if to != (r.x, r.y) {
             debug!(?r, ?to, "bringing a window back onto an output");
             self.place_at(w, to);
@@ -3131,6 +3129,26 @@ impl State {
 
 /// An output and a place on it, relative to its top left.
 type OnOutput = (Output, Point<i32, Logical>);
+
+/// Ask `window` to be no larger than `room`, title bar included, down to its own least size. The size
+/// that it then has, title bar included.
+fn shrink_into(window: &Window, room: (i32, i32)) -> (i32, i32) {
+    let size = window.geometry().size;
+    let th = title_height(window);
+    let Some(t) = window.toplevel() else {
+        return (size.w, size.h + th);
+    };
+    let least = size_limits(t.wl_surface()).0;
+    let fits = (
+        size.w.min(room.0.max(least.0)).max(1),
+        size.h.min((room.1 - th).max(least.1)).max(1),
+    );
+    if fits != (size.w, size.h) {
+        t.with_pending_state(|s| s.size = Some(fits.into()));
+        t.send_pending_configure();
+    }
+    (fits.0, fits.1 + th)
+}
 
 /// A rotation as the protocols name it: a quarter against the clock is 90 there.
 fn transform(rotation: Rotation) -> Transform {

@@ -321,6 +321,41 @@ fn comp_004_b_a_window_too_large_is_asked_to_fit() {
     client.finish();
 }
 
+/// COMP-029-c: when the picture is turned, the output has its turned size and a window that is now too wide
+/// is asked to fit it.
+#[test]
+fn comp_029_c_a_window_fits_the_turned_output() {
+    use stormdesk_compositor::arrangement::ArrangementFile;
+    const NAME: &str = "headless-1";
+
+    let mut comp = Headless::new((1920, 1080)).unwrap();
+    let client = start(&mut comp, toplevel("org.stormdesk.Test", 1600, 700));
+    assert!(comp.run_until(LIMIT, |s| s.windows().len() == 1).unwrap());
+    assert_eq!(
+        comp.state().windows()[0].geometry,
+        Rect::new(160, 190, 1600, 700)
+    );
+    let turned = ArrangementFile::parse(&format!(
+        "[[arrangement]]\n[[arrangement.monitor]]\nconnector = \"{NAME}\"\nx = 0\ny = 0\nrotation = \"left\"\n"
+    ))
+    .unwrap();
+    comp.state_mut()
+        .set_arrangements(turned.arrangement, Vec::new());
+    assert_eq!(
+        comp.state().outputs()[0].geometry,
+        Rect::new(0, 0, 1080, 1920)
+    );
+    let fits = comp
+        .run_until(LIMIT, |s| {
+            s.windows()
+                .first()
+                .is_some_and(|w| w.geometry == Rect::new(0, 190, 1080, 700))
+        })
+        .unwrap();
+    assert!(fits, "{:?}", comp.state().windows());
+    client.finish();
+}
+
 /// COMP-004: a second window of the same size cascades by 32 px.
 #[test]
 fn comp_004_second_window_cascades() {

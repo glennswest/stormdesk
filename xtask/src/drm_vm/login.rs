@@ -414,6 +414,10 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.wait_for("the panel at the right of the turned display", STEP, |s| {
         is(s, w - 72, 349, LIGHT.surface[1]) && !is(s, w - 160, 349, LIGHT.surface[1])
     })?;
+    // COMP-029-c: the window's close button is on the display, at the turned top right.
+    vm.wait_for("a window that fits the turned display", STEP, |s| {
+        (20..44).any(|x| (24..56).any(|y| s.at(x, y)[1] < 100))
+    })?;
     picture(vm, "turned")?;
     println!("    all of it twice as large on a small screen: seen");
     Ok(())
