@@ -161,7 +161,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Published (2026-12-28, 32278c8), proven on StormKernel in QEMU by the stormcos-lite session, not seen on the Go: #132, the
   automatic login (ADR-0019, LOGIN-013 to LOGIN-015, SET-010), through the system's `pam-session`. `lite-desktop` in
   `appstream-dev` brings it to the Go and writes `login.conf` there.
-- Built and tested (2026-12-28, 5321430), to be published when forge1 is on: `login.conf` left out of the packages, as
+- Published (2026-12-29, 5321430), not seen on the Go, which waits for the Lite session's upgrade test: `login.conf` left out of the packages, as
   stormdnf resets it at an upgrade (#132, stormdnf#15; the Go skips 32278c8), #129's first half (Mouse & Touchpad page, tapping, the size of text; left: fonts,
   rotation, high contrast, the compositor's settings as a command) and #130's (Super+P; left: the choice on the Displays page,
   dragging by a tap is #91's). The private protocol is version 9.
