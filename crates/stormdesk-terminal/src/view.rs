@@ -312,6 +312,10 @@ impl Inner {
     }
 
     fn resize(&mut self, width: f32, height: f32) {
+        // Before the window has a size: what the shell says already must not wrap at two columns.
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
         let Some(w) = self.window.upgrade() else {
             return;
         };
