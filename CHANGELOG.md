@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (display-manager)
+- **feat:** the login is also `display-manager.service`: `systemctl status display-manager` and
+  `systemctl restart display-manager` work once the package `stormdesk-greeter` is installed (#131, BOOT-008).
+
 ### 2026-12-28 (small screens with many pixels)
 - **feat:** a monitor starts at a scale that suits its size: a 10 inch screen of 1800 × 1200 is drawn twice as large, from
   the boot screen on. Settings, Displays still changes it, for each set of monitors (#125, COMP-025).

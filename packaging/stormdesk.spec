@@ -65,6 +65,7 @@ cp -a %{STAGE}/. %{buildroot}/
 %dir /usr/libexec/stormdesk
 %attr(0755,root,root) /usr/libexec/stormdesk/early-files
 /usr/lib/systemd/system/stormdesk-login.service
+/usr/lib/systemd/system/display-manager.service
 /usr/lib/systemd/system/graphical.target.wants/stormdesk-login.service
 
 %files terminal

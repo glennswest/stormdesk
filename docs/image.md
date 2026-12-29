@@ -40,7 +40,7 @@ arch = "x86_64"
 
 ## The machine
 
-- **Init:** the greeter's package starts `stormdesk-login.service` with `graphical.target`, so the image boots to
+- **Init:** the greeter's package starts `stormdesk-login.service` (also `display-manager.service`) with `graphical.target`, so the image boots to
   that target, with rustysd (stormcos-lite#44). An init without units runs `/usr/bin/stormdesk-login --tabs` as
   root and starts it again when it ends.
 - **No console login on tty1 to tty6.** The one on the serial console stays.

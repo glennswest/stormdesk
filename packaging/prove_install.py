@@ -43,7 +43,8 @@ CHECKS = (
     ("session", "stormdesk-session --help"),
     ("static", "for p in /usr/bin/stormdesk-*; do if grep -q ld-linux $p; then exit 1; fi; done"),
     ("files", "test -f /usr/share/wayland-sessions/stormdesk.desktop && test -x /usr/bin/stormdesk-login"
-              " && test -f /usr/lib/systemd/system/graphical.target.wants/stormdesk-login.service"),
+              " && test -f /usr/lib/systemd/system/graphical.target.wants/stormdesk-login.service"
+              " && test $(readlink /usr/lib/systemd/system/display-manager.service) = stormdesk-login.service"),
 )
 
 

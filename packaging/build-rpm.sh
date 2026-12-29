@@ -29,6 +29,8 @@ install -D -m 644 data/systemd/system/stormdesk-login.service "$system/stormdesk
 # Images are put together from packages alone, so the package itself says that it is started.
 mkdir -p "$system/graphical.target.wants"
 ln -s ../stormdesk-login.service "$system/graphical.target.wants/stormdesk-login.service"
+# The name that a login screen has on every system (#131). A link in /etc, of another one, comes before it.
+ln -s stormdesk-login.service "$system/display-manager.service"
 install -D -m 644 data/applications/stormdesk-terminal.desktop "$stage/usr/share/applications/stormdesk-terminal.desktop"
 install -D -m 644 data/applications/stormdesk-settings.desktop "$stage/usr/share/applications/stormdesk-settings.desktop"
 install -D -m 644 data/portal/stormdesk.portal "$stage/usr/share/xdg-desktop-portal/portals/stormdesk.portal"
