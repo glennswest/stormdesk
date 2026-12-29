@@ -153,7 +153,7 @@ No network ports. On the session bus:
 
 The compositor serves a private Unix socket at `$XDG_RUNTIME_DIR/stormdesk/compositor.sock`
 (ADR-0006): length-prefixed postcard frames from `stormdesk-proto::ipc`, a `Hello`/`Welcome`
-version handshake (protocol version 8), and only processes the compositor launched, as its own user, are let in.
+version handshake (protocol version 9), and only processes the compositor launched, as its own user, are let in.
 `stormdesk-login` serves the greeter on a socket under `/run/stormdesk-login/` and `stormdesk-early` hands the display over on an abstract socket (`stormdesk-proto::login`).
 
 ## Tests

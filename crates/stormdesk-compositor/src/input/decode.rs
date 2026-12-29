@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use smithay::backend::input::AxisSource;
 
+use stormdesk_proto::ipc::Pointing;
+
 use super::InputEvent;
 use super::touchpad::{Pad, Touchpad};
 use crate::backend::ioctl::evdev::Axis;
@@ -263,6 +265,9 @@ pub struct Decoder {
     /// The fingers a touch screen's clients know of.
     told: BTreeMap<usize, (i32, i32, i32)>,
     pad: Option<Touchpad>,
+    pointing: Pointing,
+    /// The left and right buttons are exchanged. It changes only while neither is down.
+    exchanged: bool,
     lost: bool,
 }
 
@@ -294,8 +299,36 @@ impl Decoder {
             fingers: 0,
             told: BTreeMap::new(),
             pad,
+            pointing: Pointing::default(),
+            exchanged: false,
             lost: false,
         })
+    }
+
+    /// How a mouse or touchpad is to behave from now on (COMP-026).
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        self.pointing = pointing;
+        if let Some(pad) = &mut self.pad {
+            pad.set_pointing(pointing);
+        }
+        self.exchange();
+    }
+
+    /// Exchange the buttons as asked, once what was pressed before has been let go.
+    fn exchange(&mut self) {
+        let held = |c: &u16| matches!(*c, BTN_LEFT | BTN_RIGHT);
+        if !self.down.iter().any(held) && !self.changed.iter().any(|(c, _)| held(c)) {
+            self.exchanged = self.pointing.left_handed && self.pad.is_none();
+        }
+    }
+
+    /// The code a button or key is told as.
+    fn told_as(&self, code: u16) -> u16 {
+        match code {
+            BTN_LEFT if self.exchanged => BTN_RIGHT,
+            BTN_RIGHT if self.exchanged => BTN_LEFT,
+            _ => code,
+        }
     }
 
     pub fn role(&self) -> Role {
@@ -459,7 +492,8 @@ impl Decoder {
             let count = fingers
                 .len()
                 .max(if fingers.is_empty() { 0 } else { self.fingers });
-            let typing = typed.is_some_and(|t| time.wrapping_sub(t) < Touchpad::TYPING);
+            let typing = self.pointing.ignore_while_typing
+                && typed.is_some_and(|t| time.wrapping_sub(t) < Touchpad::TYPING);
             let (keys, buttons): (Vec<_>, Vec<_>) =
                 changed.into_iter().partition(|(code, _)| is_key(*code));
             for (code, pressed) in keys {
@@ -477,8 +511,9 @@ impl Decoder {
             );
         } else {
             for (code, pressed) in changed {
-                events.push(pressed_event(code, pressed, time));
+                events.push(pressed_event(self.told_as(code), pressed, time));
             }
+            self.exchange();
         }
         let (right, up) = std::mem::take(&mut self.wheel);
         if (right, up) != (0, 0) {
@@ -494,7 +529,7 @@ impl Decoder {
     }
 
     /// How far the pointer goes for what the device moved: as far at a careful pace, up to 2.5
-    /// times as far when it is swept.
+    /// times as far when it is swept, and by the speed the user chose.
     fn pointed(&mut self, time: u32) -> (f64, f64) {
         let (x, y) = std::mem::take(&mut self.moved);
         let (x, y) = (f64::from(x), f64::from(y));
@@ -505,7 +540,12 @@ impl Decoder {
             .filter(|t| *t < 50)
             .map_or(8.0, |t| f64::from(t.max(1)));
         self.last_motion = Some(time);
-        let gain = (1.0 + 0.5 * (x.hypot(y) / took - 1.0)).clamp(1.0, 2.5);
+        let swept = if self.pointing.mouse_acceleration {
+            (1.0 + 0.5 * (x.hypot(y) / took - 1.0)).clamp(1.0, 2.5)
+        } else {
+            1.0
+        };
+        let gain = swept * f64::from(self.pointing.mouse_speed) / 100.0;
         (x * gain, y * gain)
     }
 
@@ -575,7 +615,10 @@ impl Decoder {
             pad.let_go(time, events);
             down.retain(|c| is_key(*c));
         }
-        events.extend(down.into_iter().map(|c| pressed_event(c, false, time)));
+        events.extend(
+            down.into_iter()
+                .map(|c| pressed_event(self.told_as(c), false, time)),
+        );
         if !std::mem::take(&mut self.told).is_empty() {
             events.push(InputEvent::TouchCancel);
         }
@@ -769,6 +812,39 @@ mod tests {
         assert_eq!(far(4), 4.0);
         assert_eq!(far(16), 24.0, "2 counts a millisecond: half as far again");
         assert_eq!(far(400), 1000.0, "at most 2.5 times");
+    }
+
+    /// COMP-026-b: a mouse as fast as chosen, and for the left hand.
+    #[test]
+    fn a_mouse_is_as_the_user_wants_it() {
+        let mut mouse = decoder(mouse());
+        mouse.set_pointing(Pointing {
+            mouse_speed: 50,
+            mouse_acceleration: false,
+            ..Pointing::default()
+        });
+        let events = fed(&mut mouse, &[&[(EV_REL, REL_X, 40)]]);
+        assert!(
+            matches!(events[..], [InputEvent::Motion { dx, .. }] if dx == 20.0),
+            "{events:?}"
+        );
+        let button = |events: Vec<InputEvent>| match events[..] {
+            [InputEvent::Button { code, pressed, .. }] => (code, pressed),
+            _ => panic!("{events:?}"),
+        };
+        let (left, right) = (u32::from(BTN_LEFT), u32::from(BTN_RIGHT));
+        let press = |mouse: &mut Decoder, on| {
+            button(fed(mouse, &[&[(EV_KEY, BTN_LEFT, i32::from(on))]]))
+        };
+        assert_eq!(press(&mut mouse, true), (left, true));
+        // Chosen while a button is down: that one is let go as it was pressed.
+        mouse.set_pointing(Pointing {
+            left_handed: true,
+            ..Pointing::default()
+        });
+        assert_eq!(press(&mut mouse, false), (left, false));
+        assert_eq!(press(&mut mouse, true), (right, true));
+        assert_eq!(press(&mut mouse, false), (right, false));
     }
 
     #[test]

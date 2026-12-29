@@ -11,6 +11,7 @@ use std::time::Duration;
 use rustix::fs::OFlags;
 use rustix::time::{ClockId, clock_gettime};
 use smithay::input::keyboard::LedState;
+use stormdesk_proto::ipc::Pointing;
 use tracing::debug;
 
 use super::InputEvent;
@@ -87,6 +88,11 @@ impl EventFile {
 
     pub fn role(&self) -> Role {
         self.decoder.role()
+    }
+
+    /// How a mouse or touchpad is to behave from now on (COMP-026).
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        self.decoder.set_pointing(pointing);
     }
 
     /// Read what there is.

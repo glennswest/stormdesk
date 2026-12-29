@@ -745,6 +745,7 @@ impl Drm {
     #[cfg(not(feature = "c-input"))]
     fn read_input(&mut self, id: u64) {
         let mut events = Vec::new();
+        self.inputs.set_pointing(self.comp.state().pointing());
         let there = self.inputs.read(id, &mut events);
         for event in events {
             self.input(event);

@@ -533,8 +533,8 @@ fn refused_in_settings(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
         is(s, left + 800, top + 600, LIGHT.surface[0])
     })?;
     std::thread::sleep(Duration::from_secs(1));
-    // Users is the fourth tile.
-    vm.point(left + 24 + 3 * 184 + 84, top + 32 + 132, (w, h))?;
+    // Users is the fifth tile: the first of the second row.
+    vm.point(left + 24 + 84, top + 32 + 132 + 136, (w, h))?;
     vm.click()?;
     std::thread::sleep(Duration::from_secs(1));
     // The only user's switch, which is on.

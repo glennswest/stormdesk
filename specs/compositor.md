@@ -41,6 +41,7 @@ Display windows, route input, and enforce window-management policy for a traditi
 | COMP-023 | MUST | M1 | A window that asks to be fullscreen fills its output, without a title bar, above the panel, and takes no move or resize; only overlay surfaces show above it. When it no longer asks, it is back where it was, maximized if it was. One that asks while there is no output fills the first that comes. While another window is on top of it, the panel shows. |
 | COMP-024 | MUST | M1 | Depth: a window the compositor frames casts the theme's shadow (THEME-001) on what is below, elevation 3 while it is active and 2 otherwise, and the top corners of its title bar are rounded by the theme's largest radius. A maximized or fullscreen window has neither. Behind everything is the theme's background (THEME-008). Title bars and background are light or dark as the shell tells the compositor (`appearance.color-scheme`); without a shell they are light. (#81) |
 | COMP-025 | MUST | M1 | A monitor on bare metal starts at the scale that suits its size: the one of 1, 1.25, 1.5, 1.75, 2, 2.5 and 3 that brings its pixels an inch, from the millimetres its connector gives, nearest to 108. It is 1 below 130 pixels an inch, and where the size is missing, only a shape (160 × 90 mm) or not that of square pixels; no scale leaves less than 800 × 600 logical px. The panel, menus, windows, title bars, text and the pointer follow it, and so do the boot screen and the greeter. A scale saved in a display arrangement (COMP-015, SET-006) goes before it. (#125) |
+| COMP-026 | MUST | M1 | How mice and touchpads behave is the user's choice, applied at once to every device in use and those plugged in later; the shell tells the compositor. `mouse.speed` and `touchpad.speed` (slowest, slow, normal, fast, fastest) move the pointer 0.5, 0.75, 1, 1.5 or 2 times as far; without `mouse.acceleration` a swept mouse goes no further than a slow one; `mouse.left-handed` exchanges a mouse's left and right buttons, not a touchpad's. `touchpad.tap-to-click` (on, also at the login): a touch of at most 200 ms in which no finger goes further than 1.5 mm clicks as a press of the pad with as many fingers does. `touchpad.natural-scroll`: the content goes with the fingers. `touchpad.ignore-while-typing` is COMP-022's rest after a key. Dragging by a tap and a touch is not there yet (#91). (#129) |
 
 ## Client errors
 A client request that the protocol makes an error is answered with that error for that client;
@@ -88,6 +89,12 @@ finger scroll of 20 logical px down and none across, and a stop when one lifts.
 **COMP-022-c** — Given an absolute pointer over a button, when a new compositor starts and the pointer is
 pressed without a move, then the button is pressed. One that nobody has used leaves the pointer alone.
 (`cargo xtask drm-test`)
+**COMP-026-a** — Given a touchpad, when two fingers touch it for 50 ms and stay where they are, then the right
+button is clicked; a touch that is long, goes somewhere, scrolls or lands while typing clicks nothing.
+**COMP-026-b** — Given a mouse whose left button is down, when the user chooses left-handed, then that button is
+let go as the left one, and the next press of it is the right one.
+**COMP-026-c** — Given natural scrolling, when two fingers move 2 mm down, then the client gets a scroll of 20
+logical px up.
 **COMP-025-a** — Given a monitor of 1800 × 1200 pixels and 21 × 14 cm, then its scale is 2; one of 1920 × 1080 with
 24 inches has 1, and so has one that gives no size.
 **COMP-025-b** — Given a machine with such a small monitor, when it starts, then the greeter, the panel, the menu, the

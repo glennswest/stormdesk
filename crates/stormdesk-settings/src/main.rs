@@ -27,11 +27,20 @@ use stormdesk_proto::displays;
 use stormdesk_proto::settings::{KEYS, Key, Kind, Value, key};
 use tracing::warn;
 
-const PAGES: &[&str] = &["Appearance", "Panel", "Displays", "Users", "About"];
+const PAGES: &[&str] = &[
+    "Appearance",
+    "Panel",
+    "Displays",
+    "Mouse & Touchpad",
+    "Users",
+    "About",
+];
 
 /// The page the settings of `id` are on.
 fn page_of(id: &str) -> &'static str {
     match id.split('.').next() {
+        _ if id == "appearance.pointer-size" => "Mouse & Touchpad",
+        Some("mouse" | "touchpad") => "Mouse & Touchpad",
         Some("panel" | "window-list") => "Panel",
         _ => "Appearance",
     }
@@ -119,6 +128,13 @@ const FOLLOWED: &[&str] = &[
     COLOR_SCHEME,
     "appearance.reduce-motion",
     "appearance.pointer-size",
+    "mouse.speed",
+    "mouse.acceleration",
+    "mouse.left-handed",
+    "touchpad.speed",
+    "touchpad.tap-to-click",
+    "touchpad.natural-scroll",
+    "touchpad.ignore-while-typing",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",
@@ -357,6 +373,13 @@ mod tests {
             assert!(of_edge.iter().any(|c| c == "Bottom"));
             for i in 0..of_edge.row_count() {
                 assert!(chosen(&w, edge, i32::try_from(i).unwrap()).is_some());
+            }
+            // COMP-026: every choice of every key can be stored.
+            for (r, k) in w.get_keys().iter().enumerate() {
+                for i in 0..k.choices.row_count() {
+                    let (r, i) = (i32::try_from(r).unwrap(), i32::try_from(i).unwrap());
+                    assert!(chosen(&w, r, i).is_some(), "{} {i}", k.id);
+                }
             }
             show_values(&w, &is(COLOR_SCHEME, "light"));
             assert!(!w.get_dark());

@@ -119,6 +119,41 @@ pub enum ShellToCompositor {
     SetCursorSize {
         size: u16,
     },
+    /// COMP-026: how mice and touchpads behave.
+    SetPointing(Pointing),
+}
+
+/// How mice and touchpads behave (COMP-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pointing {
+    /// How far a mouse moves the pointer, in hundredths of the usual.
+    pub mouse_speed: u16,
+    /// A mouse that is swept moves the pointer further than one that is moved with care.
+    pub mouse_acceleration: bool,
+    /// A mouse's left and right buttons are exchanged.
+    pub left_handed: bool,
+    /// How far a finger on a touchpad moves the pointer, in hundredths of the usual.
+    pub touchpad_speed: u16,
+    /// A touch of a touchpad clicks.
+    pub tap_to_click: bool,
+    /// The content goes where two fingers go, as if they held it.
+    pub natural_scroll: bool,
+    /// Fingers that land on a touchpad while the user types do nothing.
+    pub ignore_while_typing: bool,
+}
+
+impl Default for Pointing {
+    fn default() -> Self {
+        Self {
+            mouse_speed: 100,
+            mouse_acceleration: true,
+            left_handed: false,
+            touchpad_speed: 100,
+            tap_to_click: true,
+            natural_scroll: false,
+            ignore_while_typing: true,
+        }
+    }
 }
 
 /// A toplevel as the shell's window list sees it.

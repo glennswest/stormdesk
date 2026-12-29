@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use stormdesk_proto::ipc::Pointing;
 use stormdesk_proto::settings::{INTERFACE, OBJECT_PATH};
 use stormdesk_shell::settings::{Edge, ShellSettings, follow, follow_starts};
 use zbus::object_server::SignalEmitter;
@@ -40,6 +41,13 @@ async fn reads_stored_settings_then_follows_changes() {
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
         ("appearance.pointer-size", "large"),
+        ("mouse.speed", "slow"),
+        ("mouse.acceleration", "true"),
+        ("mouse.left-handed", "true"),
+        ("touchpad.speed", "normal"),
+        ("touchpad.tap-to-click", "true"),
+        ("touchpad.natural-scroll", "false"),
+        ("touchpad.ignore-while-typing", "true"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
         ("window-list.all-workspaces", "false"),
@@ -70,6 +78,11 @@ async fn reads_stored_settings_then_follows_changes() {
             dark: true,
             reduce_motion: true,
             pointer_size: 48,
+            pointing: Pointing {
+                mouse_speed: 75,
+                left_handed: true,
+                ..Pointing::default()
+            },
             panel_height: 32,
             edge: Edge::Top,
             all_workspaces: false,
@@ -129,6 +142,13 @@ async fn a_late_settingsd_is_read_when_it_starts() {
         ("appearance.color-scheme", "dark"),
         ("appearance.reduce-motion", "true"),
         ("appearance.pointer-size", "large"),
+        ("mouse.speed", "slow"),
+        ("mouse.acceleration", "true"),
+        ("mouse.left-handed", "true"),
+        ("touchpad.speed", "normal"),
+        ("touchpad.tap-to-click", "true"),
+        ("touchpad.natural-scroll", "false"),
+        ("touchpad.ignore-while-typing", "true"),
         ("panel.height", "32"),
         ("panel.edge", "top"),
         ("window-list.all-workspaces", "false"),

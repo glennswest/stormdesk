@@ -31,7 +31,7 @@ use stormdesk_model::menu::{Category, MenuIndex};
 use stormdesk_model::windows::{ClickAction, MenuItem, Window, WindowList};
 use stormdesk_platform::ACTIVATION_TOKEN_ENV;
 use stormdesk_proto::ipc::{
-    After, CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
+    After, CompositorToShell, HotCornerAction, Pointing, ShellToCompositor, ShellWindow, WindowId,
     WorkspaceId,
 };
 use stormdesk_proto::menu::MenuFile;
@@ -212,6 +212,7 @@ pub struct Shared {
     reduce_motion: Cell<bool>,
     /// The pointer's size it was told; it has its own at first.
     pointer_size: Cell<u16>,
+    pointing: Cell<Pointing>,
     items: Rc<VecModel<GroupItem>>,
     wiring: Wiring,
     /// The menu waiting for its host, and what the entries of the open menu do.
@@ -270,6 +271,7 @@ impl Shared {
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
             pointer_size: Cell::new(ShellSettings::default().pointer_size),
+            pointing: Cell::new(Pointing::default()),
             items: Rc::new(VecModel::default()),
             wiring,
             pending_menu: RefCell::new(None),
@@ -457,6 +459,13 @@ impl Shared {
     fn set_pointer_size(&self, size: u16) {
         if self.pointer_size.replace(size) != size {
             self.send(ShellToCompositor::SetCursorSize { size });
+        }
+    }
+
+    /// Tell the compositor how mice and touchpads behave (COMP-026), once it is not as by itself.
+    fn set_pointing(&self, pointing: Pointing) {
+        if self.pointing.replace(pointing) != pointing {
+            self.send(ShellToCompositor::SetPointing(pointing));
         }
     }
 
@@ -1015,6 +1024,7 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     shared.set_dark(settings.dark);
     shared.set_reduce_motion(settings.reduce_motion);
     shared.set_pointer_size(settings.pointer_size);
+    shared.set_pointing(settings.pointing);
     panel.set_panel_height(settings.panel_height as f32);
     panel.set_vertical(settings.edge.is_vertical());
     shared.set_all_workspaces(settings.all_workspaces);
@@ -1355,6 +1365,14 @@ mod tests {
         for size in [32, 48, 48, 32] {
             shared.set_pointer_size(size);
         }
+        // COMP-026: mice and touchpads likewise.
+        let left = Pointing {
+            left_handed: true,
+            ..Pointing::default()
+        };
+        for pointing in [Pointing::default(), left, left] {
+            shared.set_pointing(pointing);
+        }
         drop(shared);
         let mut told = Vec::new();
         while let Ok(m) = stormdesk_proto::ipc::read_frame::<_, ShellToCompositor>(&mut theirs) {
@@ -1365,7 +1383,14 @@ mod tests {
         let size = |size| ShellToCompositor::SetCursorSize { size };
         assert_eq!(
             told,
-            [scheme(true), scheme(false), still, size(48), size(32)]
+            [
+                scheme(true),
+                scheme(false),
+                still,
+                size(48),
+                size(32),
+                ShellToCompositor::SetPointing(left)
+            ]
         );
     }
 

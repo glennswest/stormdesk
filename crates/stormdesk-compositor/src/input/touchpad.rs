@@ -1,8 +1,11 @@
 //! A touchpad (COMP-022): one finger points, two scroll, and pressing the pad clicks: with one
-//! finger the left button, with two the right, with three the middle.
+//! finger the left button, with two the right, with three the middle. A short touch does the same
+//! (COMP-026).
 #![forbid(unsafe_code)]
 
 use smithay::backend::input::AxisSource;
+
+use stormdesk_proto::ipc::Pointing;
 
 use super::InputEvent;
 use super::decode::{BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
@@ -14,6 +17,12 @@ const REACH: f64 = 10.0;
 const USUAL_WIDTH: f64 = 100.0;
 /// How far two fingers go before it is scrolling, in millimetres: resting ones tremble.
 const SCROLLS: f64 = 1.0;
+
+/// A touch that is to click is not longer than this, in milliseconds, from the first finger's landing
+/// to the last one's lifting.
+const TAPS_WITHIN: u32 = 200;
+/// Nor does a finger go further than this in it, in millimetres.
+const TAP_WANDERS: f64 = 1.5;
 
 /// What a pad reports.
 #[derive(Debug, Clone, Copy)]
@@ -46,6 +55,16 @@ enum Doing {
     Ignored,
 }
 
+/// A touch that may be to click.
+#[derive(Debug)]
+struct Tap {
+    since: u32,
+    /// Where each finger landed.
+    landed: Vec<(i32, i32, i32)>,
+    /// The most fingers there were.
+    most: usize,
+}
+
 #[derive(Debug)]
 pub struct Touchpad {
     /// The pad itself is the button.
@@ -58,6 +77,8 @@ pub struct Touchpad {
     time: u32,
     /// The buttons down: the device's, and what they were told as.
     down: Vec<(u16, u16)>,
+    tap: Option<Tap>,
+    pointing: Pointing,
 }
 
 impl Touchpad {
@@ -81,7 +102,18 @@ impl Touchpad {
             doing: Doing::Nothing,
             time: 0,
             down: Vec::new(),
+            tap: None,
+            pointing: Pointing::default(),
         }
+    }
+
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        self.pointing = pointing;
+    }
+
+    /// How far a finger moves the pointer, against the usual.
+    fn pace(&self) -> f64 {
+        f64::from(self.pointing.touchpad_speed) / 100.0
     }
 
     pub fn report(&mut self, pad: &Pad<'_>, events: &mut Vec<InputEvent>) {
@@ -108,11 +140,68 @@ impl Touchpad {
         }) {
             // Something is held: the finger that moves drags it, the others hold the button.
             self.stop(pad.time, events);
-            point((x, y), took, pad.time, events);
+            point((x, y), took, self.pace(), pad.time, events);
         }
+        self.tap(pad, events);
         self.before = pad.fingers.to_vec();
         for &(code, pressed) in pad.buttons {
             self.button(code, pressed, pad.time, events);
+        }
+    }
+
+    /// Click for a touch that was short and stayed where it was.
+    fn tap(&mut self, pad: &Pad<'_>, events: &mut Vec<InputEvent>) {
+        if !self.pointing.tap_to_click
+            || !pad.buttons.is_empty()
+            || !self.down.is_empty()
+            || matches!(self.doing, Doing::Ignored | Doing::Scrolling { .. })
+        {
+            self.tap = None;
+            return;
+        }
+        if pad.count > 0 {
+            if self.before.is_empty() {
+                self.tap = Some(Tap {
+                    since: pad.time,
+                    landed: Vec::new(),
+                    most: 0,
+                });
+            }
+            let Some(tap) = &mut self.tap else {
+                return;
+            };
+            tap.most = tap.most.max(pad.count);
+            let mut stays = true;
+            for &(id, x, y) in pad.fingers {
+                match tap.landed.iter().find(|l| l.0 == id) {
+                    Some(&(_, lx, ly)) => {
+                        let across = (f64::from(x) - f64::from(lx)) * self.unit.0;
+                        let down = (f64::from(y) - f64::from(ly)) * self.unit.1;
+                        stays &= across.hypot(down) <= TAP_WANDERS;
+                    }
+                    None => tap.landed.push((id, x, y)),
+                }
+            }
+            if !stays {
+                self.tap = None;
+            }
+            return;
+        }
+        let Some(tap) = self.tap.take() else {
+            return;
+        };
+        let button = match tap.most {
+            1 => BTN_LEFT,
+            2 => BTN_RIGHT,
+            3 => BTN_MIDDLE,
+            _ => return,
+        };
+        if pad.time.wrapping_sub(tap.since) <= TAPS_WITHIN {
+            events.extend([true, false].map(|pressed| InputEvent::Button {
+                code: button.into(),
+                pressed,
+                time: pad.time,
+            }));
         }
     }
 
@@ -139,7 +228,7 @@ impl Touchpad {
             .iter()
             .fold((0.0, 0.0), |a, d| (a.0 + d.0 / n, a.1 + d.1 / n));
         match self.doing {
-            Doing::Pointing => point(mean, took, time, events),
+            Doing::Pointing => point(mean, took, self.pace(), time, events),
             Doing::Resting(sum) => {
                 let sum = (sum.0 + mean.0, sum.1 + mean.1);
                 // Only the axes meant: a hand does not move quite straight.
@@ -152,8 +241,13 @@ impl Touchpad {
                 };
             }
             Doing::Scrolling { across, down } => {
-                // The content follows the fingers' direction as a wheel's does: down is further on.
-                let far = |on: bool, d: f64| (on && d != 0.0).then_some((d * REACH, None));
+                // Down is further on, as with a wheel, or the content goes with the fingers.
+                let reach = if self.pointing.natural_scroll {
+                    -REACH
+                } else {
+                    REACH
+                };
+                let far = |on: bool, d: f64| (on && d != 0.0).then_some((d * reach, None));
                 let (horizontal, vertical) = (far(across, mean.0), far(down, mean.1));
                 if horizontal.is_some() || vertical.is_some() {
                     events.push(InputEvent::Scroll {
@@ -216,19 +310,20 @@ impl Touchpad {
         }
         self.before.clear();
         self.count = 0;
+        self.tap = None;
         self.doing = Doing::Nothing;
     }
 }
 
 /// Move the pointer for a finger that went `by` millimetres in `took` milliseconds: up to three
-/// times as far for a fast one, half as far for one that aims.
-fn point(by: (f64, f64), took: f64, time: u32, events: &mut Vec<InputEvent>) {
+/// times as far for a fast one, half as far for one that aims, at the user's `pace`.
+fn point(by: (f64, f64), took: f64, pace: f64, time: u32, events: &mut Vec<InputEvent>) {
     if by == (0.0, 0.0) {
         return;
     }
     // Millimetres a second.
     let speed = by.0.hypot(by.1) / took * 1000.0;
-    let reach = REACH * (0.5 + speed / 100.0).clamp(0.5, 3.0);
+    let reach = REACH * pace * (0.5 + speed / 100.0).clamp(0.5, 3.0);
     events.push(InputEvent::Motion {
         dx: by.0 * reach,
         dy: by.1 * reach,
@@ -247,7 +342,13 @@ mod tests {
             resolution: 10,
             ..Axis::default()
         };
-        Touchpad::new(true, (axis(1000), axis(600)))
+        let mut pad = Touchpad::new(true, (axis(1000), axis(600)));
+        // The tests of COMP-022 lift fingers at once.
+        pad.set_pointing(Pointing {
+            tap_to_click: false,
+            ..Pointing::default()
+        });
+        pad
     }
 
     struct Hand {
@@ -342,6 +443,96 @@ mod tests {
             hand.does(&[], &[]);
             assert_eq!(hand.does(&[], &[(BTN_LEFT, false)]), [click(false, 1040)]);
         }
+    }
+
+    /// COMP-026-a: a short touch clicks by its fingers; a long one, one that goes somewhere, a scroll,
+    /// and a press of the pad do not click besides.
+    #[test]
+    fn a_short_touch_clicks() {
+        let tapping = || {
+            let mut hand = Hand::new();
+            hand.pad.set_pointing(Pointing::default());
+            hand
+        };
+        let clicks = |events: &[InputEvent]| -> Vec<(u32, bool)> {
+            events
+                .iter()
+                .filter_map(|e| match e {
+                    InputEvent::Button { code, pressed, .. } => Some((*code, *pressed)),
+                    _ => None,
+                })
+                .collect()
+        };
+        for (fingers, button) in [(1, BTN_LEFT), (2, BTN_RIGHT), (3, BTN_MIDDLE)] {
+            let mut hand = tapping();
+            let on: Vec<_> = (0..fingers).map(|i| (i, 300 + 100 * i, 300)).collect();
+            // They land one by one, and lift one by one.
+            for n in 1..=on.len() {
+                assert!(clicks(&hand.does(&on[..n], &[])).is_empty());
+            }
+            for n in (1..on.len()).rev() {
+                assert!(clicks(&hand.does(&on[..n], &[])).is_empty());
+            }
+            let button = u32::from(button);
+            assert_eq!(
+                clicks(&hand.does(&[], &[])),
+                [(button, true), (button, false)]
+            );
+        }
+        let four: Vec<_> = (0..4).map(|i| (i, 300 + 100 * i, 300)).collect();
+        let mut hand = tapping();
+        hand.does(&four, &[]);
+        assert!(hand.does(&[], &[]).is_empty());
+        // Long.
+        hand.does(&[(9, 300, 300)], &[]);
+        hand.time += TAPS_WITHIN;
+        assert!(hand.does(&[], &[]).is_empty());
+        // Two millimetres, and back.
+        hand.does(&[(10, 300, 300)], &[]);
+        hand.does(&[(10, 320, 300)], &[]);
+        hand.does(&[(10, 300, 300)], &[]);
+        assert!(hand.does(&[], &[]).is_empty());
+        // Pressed.
+        hand.does(&[(11, 300, 300)], &[(BTN_LEFT, true)]);
+        hand.does(&[(11, 300, 300)], &[(BTN_LEFT, false)]);
+        assert!(hand.does(&[], &[]).is_empty());
+        // Typing.
+        hand.typing = true;
+        hand.does(&[(12, 300, 300)], &[]);
+        assert!(hand.does(&[], &[]).is_empty());
+    }
+
+    /// COMP-026-c: the content goes with the fingers, and the pointer at the pace chosen.
+    #[test]
+    fn a_pad_is_as_the_user_wants_it() {
+        let mut hand = Hand::new();
+        hand.pad.set_pointing(Pointing {
+            natural_scroll: true,
+            touchpad_speed: 200,
+            tap_to_click: false,
+            ..Pointing::default()
+        });
+        hand.does(&[(1, 500, 300)], &[]);
+        assert_eq!(
+            hand.does(&[(1, 510, 300)], &[]),
+            [InputEvent::Motion {
+                dx: 30.0,
+                dy: 0.0,
+                time: 1020
+            }]
+        );
+        hand.does(&[], &[]);
+        hand.does(&[(2, 400, 300), (3, 600, 300)], &[]);
+        hand.does(&[(2, 400, 315), (3, 600, 315)], &[]);
+        assert_eq!(
+            hand.does(&[(2, 400, 335), (3, 600, 335)], &[]),
+            [InputEvent::Scroll {
+                source: AxisSource::Finger,
+                horizontal: None,
+                vertical: Some((-20.0, None)),
+                time: 1060,
+            }]
+        );
     }
 
     #[test]

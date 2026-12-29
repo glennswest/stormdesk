@@ -4,12 +4,14 @@
 //! - `appearance.color-scheme`: the panel's light or dark theme.
 //! - `appearance.reduce-motion`: passed on to the compositor, which animates (COMP-013).
 //! - `appearance.pointer-size`: passed on to the compositor, which draws the pointer (THEME-011).
+//! - `mouse.*` and `touchpad.*`: passed on to the compositor, which reads the devices (COMP-026).
 //! - `panel.height`: the panel's height and exclusive zone.
 //! - `panel.edge`: the screen edge the layer-shell panel is anchored to.
 //! - `window-list.all-workspaces`: whether the window list shows every workspace's windows.
 
 use futures_util::Stream;
 use stormdesk_platform::settings::{self as shared, Values};
+use stormdesk_proto::ipc::Pointing;
 use stormdesk_proto::settings::{Value, key, pointer_size};
 use tracing::warn;
 
@@ -36,6 +38,7 @@ pub struct ShellSettings {
     pub reduce_motion: bool,
     /// In logical pixels.
     pub pointer_size: u16,
+    pub pointing: Pointing,
     pub panel_height: u32,
     pub edge: Edge,
     pub all_workspaces: bool,
@@ -46,6 +49,13 @@ pub const KEYS: &[&str] = &[
     "appearance.color-scheme",
     "appearance.reduce-motion",
     "appearance.pointer-size",
+    "mouse.speed",
+    "mouse.acceleration",
+    "mouse.left-handed",
+    "touchpad.speed",
+    "touchpad.tap-to-click",
+    "touchpad.natural-scroll",
+    "touchpad.ignore-while-typing",
     "panel.height",
     "panel.edge",
     "window-list.all-workspaces",
@@ -57,6 +67,7 @@ impl Default for ShellSettings {
             dark: false,
             reduce_motion: false,
             pointer_size: 32,
+            pointing: Pointing::default(),
             panel_height: stormdesk_theme::PANEL_HEIGHT,
             edge: Edge::Bottom,
             all_workspaces: false,
@@ -104,7 +115,7 @@ impl ShellSettings {
                 }
             }
             ("window-list.all-workspaces", Value::Bool(b)) => self.all_workspaces = *b,
-            _ => {}
+            _ => self.pointing.set(id, v),
         }
     }
 }
@@ -169,6 +180,7 @@ mod tests {
                 dark: false,
                 reduce_motion: false,
                 pointer_size: 32,
+                pointing: Pointing::default(),
                 panel_height: 40,
                 edge: Edge::Bottom,
                 all_workspaces: false,
@@ -196,6 +208,8 @@ mod tests {
         assert!(s.dark);
         assert!(s.apply("appearance.pointer-size", "large"));
         assert_eq!(s.pointer_size, 48);
+        assert!(s.apply("touchpad.natural-scroll", "true"));
+        assert!(s.pointing.natural_scroll);
         assert!(s.apply("window-list.all-workspaces", "true"));
         assert!(s.all_workspaces);
         assert!(!s.apply("no.such-key", "1"));

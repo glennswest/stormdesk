@@ -107,7 +107,7 @@ use smithay::{
 };
 use stormdesk_proto::PANEL_NAMESPACE;
 use stormdesk_proto::ipc::{
-    After, CompositorToShell, HotCornerAction, ShellToCompositor, ShellWindow, WindowId,
+    After, CompositorToShell, HotCornerAction, Pointing, ShellToCompositor, ShellWindow, WindowId,
 };
 use stormdesk_theme::Variant;
 use tracing::{debug, warn};
@@ -629,6 +629,8 @@ pub struct State {
     reduce_motion: bool,
     /// The pointer's size the user chose, in logical pixels (THEME-011).
     cursor_size: Option<u32>,
+    /// COMP-026: how mice and touchpads behave, as the shell says.
+    pointing: Pointing,
     /// Nothing fades, whatever the shell says.
     still: bool,
     /// Activation tokens handed out for a recent input event (COMP-005); a request with any
@@ -766,6 +768,7 @@ impl State {
             dark: false,
             reduce_motion: false,
             cursor_size: None,
+            pointing: Pointing::default(),
             still: false,
             good_tokens: HashSet::new(),
             to_shell: Vec::new(),
@@ -1072,6 +1075,7 @@ impl State {
             &ShellToCompositor::SetCursorSize { size } => {
                 self.cursor_size = Some(u32::from(size)).filter(|s| CURSOR_SIZES.contains(s));
             }
+            &ShellToCompositor::SetPointing(pointing) => self.pointing = pointing,
             &ShellToCompositor::SwitchTerminal { terminal } => {
                 self.vt_request = Some(i32::from(terminal));
             }
@@ -1121,6 +1125,7 @@ impl State {
         self.dark = false;
         self.reduce_motion = false;
         self.cursor_size = None;
+        self.pointing = Pointing::default();
         if self.logout == Logout::Told {
             self.logout = Logout::No;
         }
@@ -3163,6 +3168,11 @@ impl State {
     }
 
     /// Whether window `id` still exists.
+    /// COMP-026: how mice and touchpads behave.
+    pub fn pointing(&self) -> Pointing {
+        self.pointing
+    }
+
     /// The pointer's size the user chose, if any.
     pub(crate) fn cursor_size(&self) -> Option<u32> {
         self.cursor_size

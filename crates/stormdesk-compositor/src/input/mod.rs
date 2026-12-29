@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use smithay::backend::input::AxisSource;
 use smithay::backend::session::{AsErrno, Session};
 use smithay::input::keyboard::LedState;
+use stormdesk_proto::ipc::Pointing;
 use tracing::{debug, info, warn};
 
 use crate::devices::{Device, Properties};
@@ -97,6 +98,7 @@ pub struct Inputs {
     /// When a key that types was last pressed: fingers that then land on a touchpad are the
     /// typing hand's.
     typed: Option<u32>,
+    pointing: Pointing,
 }
 
 impl Inputs {
@@ -129,8 +131,19 @@ impl Inputs {
             Err(e) => return Err(OpenError::Failed(e.to_string())),
         };
         file.show_leds(leds);
+        file.set_pointing(self.pointing);
         info!(path = %device.path.display(), name = file.name(), kind = ?file.role(), "input device");
         Ok(Some(self.open.entry(device.id).or_insert(file)))
+    }
+
+    /// How mice and touchpads are to behave from now on (COMP-026).
+    pub fn set_pointing(&mut self, pointing: Pointing) {
+        if self.pointing != pointing {
+            self.pointing = pointing;
+            for file in self.open.values_mut() {
+                file.set_pointing(pointing);
+            }
+        }
     }
 
     /// Whether device `id` is in use.

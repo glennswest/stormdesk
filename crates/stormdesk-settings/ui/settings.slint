@@ -54,6 +54,8 @@ component PagePicture inherits Rectangle {
                 ? "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 3 L 12 21 M 12 8 L 19 8 M 12 12 L 20 12 M 12 16 L 19 16"
             : root.page == "Panel" ? "M 3 4 L 21 4 L 21 20 L 3 20 Z M 3 15 L 21 15 M 6 17.5 L 10 17.5"
             : root.page == "Displays" ? "M 3 4 L 21 4 L 21 16 L 3 16 Z M 12 16 L 12 20 M 8 20 L 16 20"
+            : root.page == "Mouse & Touchpad"
+                ? "M 12 3 A 6 6 0 0 1 18 9 L 18 15 A 6 6 0 0 1 6 15 L 6 9 A 6 6 0 0 1 12 3 Z M 12 7 L 12 11"
             : root.page == "Users" ? "M 12 4 A 4 4 0 0 1 12 12 A 4 4 0 0 1 12 4 Z M 4 20 A 8 6 0 0 1 20 20 Z"
             : "M 12 3 A 9 9 0 0 1 12 21 A 9 9 0 0 1 12 3 Z M 12 11 L 12 17 M 12 7 L 12 8";
     }

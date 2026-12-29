@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### 2026-12-28 (mouse and touchpad)
+- **feat:** a touch of the touchpad clicks: one finger left, two right, three middle (#91, #129, COMP-026).
+- **feat:** Settings has a Mouse & Touchpad page: speeds, acceleration, left-handed, tapping, which way two fingers
+  scroll, and the pointer's size, which was on the Appearance page. The private protocol is version 9.
+
 ### 2026-12-28 (automatic login)
 - **feat:** a user can be logged in when the machine starts, without a password that is stored or asked for:
   `/etc/stormdesk/login.conf`, `stormdesk-login --automatic NAME|off`, and a switch on the new Users page of Settings,

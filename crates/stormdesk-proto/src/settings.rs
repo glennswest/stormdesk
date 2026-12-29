@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ipc::Pointing;
+
 /// settingsd's well-known name on the session bus (ADR-0006).
 pub const BUS_NAME: &str = "org.stormdesk.Settings1";
 /// The object settingsd serves the interface at.
@@ -70,6 +72,37 @@ impl Key {
     }
 }
 
+/// The values of `mouse.speed` and `touchpad.speed`.
+const SPEEDS: &[&str] = &["slowest", "slow", "normal", "fast", "fastest"];
+
+/// How far the pointer goes for a value of `mouse.speed` or `touchpad.speed`, in hundredths of the
+/// usual.
+pub fn speed(value: &str) -> u16 {
+    match value {
+        "slowest" => 50,
+        "slow" => 75,
+        "fast" => 150,
+        "fastest" => 200,
+        _ => 100,
+    }
+}
+
+impl Pointing {
+    /// Take the value of a key, if it is one of COMP-026's.
+    pub fn set(&mut self, id: &str, value: &Value) {
+        match (id, value) {
+            ("mouse.speed", Value::Str(s)) => self.mouse_speed = speed(s),
+            ("mouse.acceleration", Value::Bool(b)) => self.mouse_acceleration = *b,
+            ("mouse.left-handed", Value::Bool(b)) => self.left_handed = *b,
+            ("touchpad.speed", Value::Str(s)) => self.touchpad_speed = speed(s),
+            ("touchpad.tap-to-click", Value::Bool(b)) => self.tap_to_click = *b,
+            ("touchpad.natural-scroll", Value::Bool(b)) => self.natural_scroll = *b,
+            ("touchpad.ignore-while-typing", Value::Bool(b)) => self.ignore_while_typing = *b,
+            _ => {}
+        }
+    }
+}
+
 /// The schema. Add keys here with the spec ID that introduced them and the component that applies
 /// them.
 pub const KEYS: &[Key] = &[
@@ -93,6 +126,49 @@ pub const KEYS: &[Key] = &[
         kind: Kind::Choice(&["small", "medium", "large", "largest"]),
         default: || Value::Str("medium".into()),
         description: "Pointer size",
+    },
+    // COMP-026; applied by the compositor, which hears of them from the shell.
+    Key {
+        id: "mouse.speed",
+        kind: Kind::Choice(SPEEDS),
+        default: || Value::Str("normal".into()),
+        description: "Mouse speed",
+    },
+    Key {
+        id: "mouse.acceleration",
+        kind: Kind::Bool,
+        default: || Value::Bool(true),
+        description: "A swept mouse goes further",
+    },
+    Key {
+        id: "mouse.left-handed",
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        description: "Left-handed: exchange the mouse's buttons",
+    },
+    Key {
+        id: "touchpad.speed",
+        kind: Kind::Choice(SPEEDS),
+        default: || Value::Str("normal".into()),
+        description: "Touchpad speed",
+    },
+    Key {
+        id: "touchpad.tap-to-click",
+        kind: Kind::Bool,
+        default: || Value::Bool(true),
+        description: "Tap the touchpad to click",
+    },
+    Key {
+        id: "touchpad.natural-scroll",
+        kind: Kind::Bool,
+        default: || Value::Bool(false),
+        description: "Scroll the content with the fingers",
+    },
+    Key {
+        id: "touchpad.ignore-while-typing",
+        kind: Kind::Bool,
+        default: || Value::Bool(true),
+        description: "Ignore the touchpad while typing",
     },
     // PANEL-006; applied by the shell's panel.
     Key {
@@ -141,6 +217,26 @@ mod tests {
             assert!(k.accepts(&(k.default)()), "default invalid for {}", k.id);
             assert!(ids.insert(k.id), "duplicate key {}", k.id);
         }
+    }
+
+    /// COMP-026: the schema's defaults are what the compositor does by itself, and every key counts.
+    #[test]
+    fn pointing_follows_its_keys() {
+        let mut p = Pointing {
+            mouse_speed: 1,
+            mouse_acceleration: false,
+            left_handed: true,
+            touchpad_speed: 1,
+            tap_to_click: false,
+            natural_scroll: true,
+            ignore_while_typing: false,
+        };
+        for k in KEYS {
+            p.set(k.id, &(k.default)());
+        }
+        assert_eq!(p, Pointing::default());
+        p.set("touchpad.speed", &Value::Str("fast".into()));
+        assert_eq!((p.touchpad_speed, p.mouse_speed), (150, 100));
     }
 
     #[test]
