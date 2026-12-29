@@ -160,7 +160,7 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   `display-manager.service`, by a link in the greeter's package; `packaging/prove_alias.sh` with rustysd). Tested in QEMU at 1800 × 1200.
 - Published (2026-12-28, 32278c8), not proven on Lite: #132, the automatic login (ADR-0019, LOGIN-013 to LOGIN-015, SET-010), through the
   system's `pam-session` (Lite's package `lite-pam-session`). Tested in QEMU with a stand-in for it;
-  the switch in Settings has not been tried with a real `sudo` (the guest cannot run the host's). The stormcos-lite session
+  the switch's `sudo` command works with sudo-rs on Linux (stormcos-lite, 2026-12-28). The stormcos-lite session
   proves both together on StormKernel, and then publishes `lite-desktop`, which writes `login.conf` on the Go.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.

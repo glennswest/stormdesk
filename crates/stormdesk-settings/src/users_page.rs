@@ -84,11 +84,12 @@ fn change(command: &[OsString], who: &str, password: &str) -> Result<(), String>
     if out.status.success() {
         return Ok(());
     }
-    // What stormdesk-login itself says; what sudo says is not for a person at a page.
+    // What stormdesk-login itself says, which may follow sudo's prompt on its line; what sudo says is not
+    // for a person at a page.
     let text = String::from_utf8_lossy(&out.stderr);
     Err(text
         .lines()
-        .find_map(|l| l.strip_prefix("Error: "))
+        .find_map(|l| Some(l.split_once("Error: ")?.1))
         .map_or_else(
             || "the password is wrong, or you may not administer this computer.".into(),
             str::to_owned,
@@ -138,7 +139,7 @@ pub fn test_system(dir: &std::path::Path) -> System {
     )
     .unwrap();
     let script = "read -r p; [ \"$p\" = right ] || { echo 'sudo: no' >&2; exit 1; }\n\
-                  [ \"$3\" != bob ] || { echo 'Error: not bob' >&2; exit 1; }\n\
+                  [ \"$3\" != bob ] || { echo '[sudo] Password: Error: not bob' >&2; exit 1; }\n\
                   e=true; [ \"$3\" != off ] || e=false\n\
                   printf '[daemon]\\nAutomaticLoginEnable=%s\\nAutomaticLogin=%s\\n' $e \"$3\" >\"$1\"";
     System {
