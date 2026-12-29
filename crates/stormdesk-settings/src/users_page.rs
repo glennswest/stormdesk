@@ -86,10 +86,13 @@ fn change(command: &[OsString], who: &str, password: &str) -> Result<(), String>
     }
     // What stormdesk-login itself says; what sudo says is not for a person at a page.
     let text = String::from_utf8_lossy(&out.stderr);
-    Err(text.lines().find_map(|l| l.strip_prefix("Error: ")).map_or_else(
-        || "the password is wrong, or you may not administer this computer.".into(),
-        str::to_owned,
-    ))
+    Err(text
+        .lines()
+        .find_map(|l| l.strip_prefix("Error: "))
+        .map_or_else(
+            || "the password is wrong, or you may not administer this computer.".into(),
+            str::to_owned,
+        ))
 }
 
 /// Fill the page, and make the changes that are asked for on it.
@@ -111,7 +114,9 @@ pub fn attach(w: &SettingsWindow, system: System) {
                 w.set_users_busy(false);
             });
         };
-        let started = std::thread::Builder::new().name("automatic-login".into()).spawn(work);
+        let started = std::thread::Builder::new()
+            .name("automatic-login".into())
+            .spawn(work);
         if let (Err(e), Some(w)) = (started, failed.upgrade()) {
             w.set_users_status(format!("Not changed: {e}").into());
             w.set_users_busy(false);
@@ -171,12 +176,18 @@ mod tests {
         assert_eq!(on(), None);
         change(&system.change, "ann", "right").unwrap();
         assert_eq!(on().as_deref(), Some("ann"));
-        assert_eq!(change(&system.change, "bob", "right").unwrap_err(), "not bob");
+        assert_eq!(
+            change(&system.change, "bob", "right").unwrap_err(),
+            "not bob"
+        );
         assert_eq!(on().as_deref(), Some("ann"));
         change(&system.change, "off", "right").unwrap();
         assert_eq!(on(), None);
         let none = ["/nonexistent/sudo".into()];
-        assert_eq!(change(&none, "ann", "right").unwrap_err(), "this system has no sudo.");
+        assert_eq!(
+            change(&none, "ann", "right").unwrap_err(),
+            "this system has no sudo."
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

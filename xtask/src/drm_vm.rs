@@ -350,6 +350,7 @@ while read -r command; do
         setpriv --reuid 2000 --regid 2000 --clear-groups sleep 600 &
         echo \"another session: there\" ;;
     kept) echo \"runtime directory: $(cat /run/user/2000/kept)\" ;;
+    login-conf) echo \"login.conf: $(grep -h ^Automatic /etc/stormdesk/login.conf | xargs)\" ;;
     runtime) [ -e /run/user/2000 ] || echo \"runtime directory: gone\" ;;
     see-tty2)
         until [ \"$(cat /sys/class/tty/tty0/active)\" = tty2 ]; do sleep 0.1; done

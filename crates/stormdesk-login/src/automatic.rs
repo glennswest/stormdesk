@@ -194,19 +194,26 @@ mod tests {
 
     #[test]
     fn login_014_an_account_that_comes_later() {
-        let conf = |name: &str| format!("[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin={name}\n");
+        let conf =
+            |name: &str| format!("[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin={name}\n");
         let looks = std::cell::Cell::new(0);
         let passwd = || {
             looks.set(looks.get() + 1);
             let ann = "ann:x:1000:1000::/home/ann:/bin/sh\n";
-            format!("root:x:0:0::/root:/bin/sh\n{}", if looks.get() > 2 { ann } else { "" })
+            format!(
+                "root:x:0:0::/root:/bin/sh\n{}",
+                if looks.get() > 2 { ann } else { "" }
+            )
         };
         let found = choose(|| Ok(conf("ann")), passwd, || true).unwrap();
         assert_eq!((found.map(|a| a.uid), looks.get()), (Some(1000), 3));
         // root is there, and is not waited for.
         assert!(choose(|| Ok(conf("root")), passwd, || panic!("waited")).is_err());
         assert!(choose(|| Ok(conf("bob")), passwd, || false).is_err());
-        assert_eq!(choose(|| Ok(String::new()), passwd, || panic!("waited")), Ok(None));
+        assert_eq!(
+            choose(|| Ok(String::new()), passwd, || panic!("waited")),
+            Ok(None)
+        );
         assert!(choose(|| Err(io::Error::other("no")), passwd, || panic!("waited")).is_err());
     }
 

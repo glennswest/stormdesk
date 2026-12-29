@@ -512,10 +512,55 @@ fn check_automatic(vm: &mut Vm) -> Result<()> {
     ensure!(!vm.log().contains("root is taken"), "root was taken");
     vm.wait_for_log("pam-session: open stormdesk-autologin ann tty3", 1)?;
     std::thread::sleep(Duration::from_secs(1));
-    log_out(vm, (desktop.width, desktop.height), ROW_ABOVE)?;
+    let size = (desktop.width, desktop.height);
+    refused_in_settings(vm, size)?;
+    log_out(vm, size, ROW_ABOVE)?;
     vm.wait_for_log("pam-session: closed, 0", 1)?;
     vm.wait_for("the greeter after the logout", STEP, greeter)?;
     println!("    logged in without being asked, the greeter after the logout: seen");
+    Ok(())
+}
+
+/// SET-010-a: the Users page asks for a password, and says that this user's does not do.
+fn refused_in_settings(vm: &mut Vm, (w, h): (usize, usize)) -> Result<()> {
+    vm.keys(&["meta_l"])?;
+    vm.wait_for("the menu for Settings", STEP, |s| !s.bare(150, h - 60))?;
+    vm.point(80, h - 464, (w, h))?;
+    vm.click()?;
+    // 900 × 600 below its title bar, centred above the panel.
+    let (left, top) = ((w - 900) / 2, (h - 40 - 632) / 2);
+    vm.wait_for("Settings", STEP, |s| {
+        is(s, left + 800, top + 600, LIGHT.surface[0])
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    // Users is the fourth tile.
+    vm.point(left + 24 + 3 * 184 + 84, top + 32 + 132, (w, h))?;
+    vm.click()?;
+    std::thread::sleep(Duration::from_secs(1));
+    // The only user's switch, which is on.
+    let switch = (left + 634, top + 32 + 118);
+    vm.wait_for("a switch that is on", STEP, |s| {
+        (switch.0 - 16..switch.0).any(|x| is(s, x, switch.1, LIGHT.accent))
+    })?;
+    picture(vm, "users")?;
+    vm.point(switch.0, switch.1, (w, h))?;
+    vm.click()?;
+    // The question is 380 × 190, in the middle of the page.
+    vm.wait_for("the question for the password", STEP, |s| {
+        is(s, w / 2 - 170, top + 32 + 300 + 80, LIGHT.surface[2])
+    })?;
+    picture(vm, "password")?;
+    vm.type_line(PASSWORD)?;
+    vm.wait_for("the refusal on the page", STEP, |s| {
+        (top + 32..top + 232).any(|y| (left..left + 680).any(|x| is(s, x, y, LIGHT.error)))
+    })?;
+    picture(vm, "refused")?;
+    vm.tell("login-conf")?;
+    vm.wait_for_log("login.conf: AutomaticLoginEnable=true AutomaticLogin=ann", 1)?;
+    vm.point(left + 880, top + 16, (w, h))?;
+    vm.click()?;
+    vm.wait_for("Settings closed", STEP, |s| s.bare(w / 2, h / 2))?;
+    println!("    the Users page, and a password that does not do: seen");
     Ok(())
 }
 
