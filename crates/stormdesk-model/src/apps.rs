@@ -117,6 +117,11 @@ impl AppIndex {
             .filter_map(|id| self.entries.get(id).and_then(Option::as_ref))
     }
 
+    /// The entry with this desktop-file ID.
+    pub fn by_id(&self, id: &str) -> Option<&DesktopEntry> {
+        self.entries.get(id).and_then(Option::as_ref)
+    }
+
     /// The entry for `app_id`, matched as the module docs say.
     pub fn entry_for(&self, app_id: &str) -> Option<&DesktopEntry> {
         if app_id.is_empty() {

@@ -10,6 +10,7 @@ members = [
     "crates/stormdesk-settings",
     "crates/stormdesk-settingsd",
     "crates/stormdesk-notifyd",
+    "crates/stormdesk-open",
     "crates/stormdesk-bus",
     "crates/stormdesk-ext-host",
     "crates/stormdesk-early",
@@ -38,6 +39,7 @@ stormdesk-theme = { path = "crates/stormdesk-theme", version = "0.1.0" }
 stormdesk-compositor = { path = "crates/stormdesk-compositor", version = "0.1.0" }
 stormdesk-greeter = { path = "crates/stormdesk-greeter", version = "0.1.0" }
 stormdesk-login = { path = "crates/stormdesk-login", version = "0.1.0" }
+stormdesk-open = { path = "crates/stormdesk-open", version = "0.1.0" }
 stormdesk-platform = { path = "crates/stormdesk-platform", version = "0.1.0" }
 
 # common

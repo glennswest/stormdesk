@@ -179,7 +179,8 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   #117's calendar and Date & Time page (PANEL-003, SET-015; the page not against the real service) are built and tested with them
   (927ef81), with #134's Firewall page (SET-016; not against the real firewall; the zone a new Wi-Fi network joins with is not in
   it). That has zbus 5.19.2 and 6.10.0 (RUSTSEC-2026-0740, -0741), which the published bb558f3 has not: publish soon after
-  the Go's upgrade. #145 (the keyboard after a window closes) waits for the owner. Left of #129: other toolkits' text size, how letters are smoothed, the Go.
+  the Go's upgrade. On `main`, not built
+  yet: `stormdesk-open` (#136, SESS-010; no link named `xdg-open` in our packages). #145 (the keyboard after a window closes) waits for the owner. Left of #129: other toolkits' text size, how letters are smoothed, the Go.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

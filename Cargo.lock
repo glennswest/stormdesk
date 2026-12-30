@@ -4611,6 +4611,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "stormdesk-open"
+version = "0.1.0"
+dependencies = [
+ "stormdesk-model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "stormdesk-platform"
 version = "0.1.0"
 dependencies = [
@@ -4711,6 +4719,7 @@ dependencies = [
  "smithay-client-toolkit",
  "stormdesk-compositor",
  "stormdesk-model",
+ "stormdesk-open",
  "stormdesk-platform",
  "stormdesk-proto",
  "stormdesk-theme",

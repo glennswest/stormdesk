@@ -441,8 +441,11 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     vm.wait_for("the menu for Settings", STEP, |s| {
         is(s, 1200, h - 900, LIGHT.accent)
     })?;
-    vm.point(160, h - 2 * 464, (w, h))?;
-    vm.click()?;
+    // #109: found by typing its name, with no click.
+    vm.type_text("settings")?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "menu-found")?;
+    vm.keys(&["ret"])?;
     vm.wait_for("Settings", STEP, |s| {
         is(s, w - 40, h - 120, LIGHT.surface[0])
     })?;

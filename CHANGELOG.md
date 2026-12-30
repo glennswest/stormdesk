@@ -15,6 +15,7 @@
 - **feat:** `stormdesk-settings monitors` and `monitor NAME scale=1.5 rotation=left …` change monitors from a shell (#129, SET-014).
 - **feat:** the font of the desktop and that of the terminal can be chosen on the Appearance page (#129, THEME-013, TERM-011).
 - **security:** zbus 5.19.2 and 6.10.0, zvariant 5.15.2 (RUSTSEC-2026-0740, RUSTSEC-2026-0741): a message on the bus could end a program's connection, stop the program or use up its memory.
+- **feat:** `stormdesk-open` opens a file or a URL with its default application (#136, SESS-010).
 - **feat:** a click on the clock opens a calendar; the clock counts 24 hours or twice 12 (#17, #117, PANEL-003).
 - **feat:** a Firewall page: on and off, each network's zone, what it can reach, ports, blocking all traffic (#134, SET-016).
 - **feat:** a Date & Time page: time zone, time from the network, the clock by hand, over the system's time service (#117, SET-015).

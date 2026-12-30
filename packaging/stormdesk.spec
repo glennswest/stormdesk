@@ -52,6 +52,7 @@ cp -a %{STAGE}/. %{buildroot}/
 %attr(0755,root,root) /usr/bin/stormdesk-settings
 %attr(0755,root,root) /usr/bin/stormdesk-settingsd
 %attr(0755,root,root) /usr/bin/stormdesk-notifyd
+%attr(0755,root,root) /usr/bin/stormdesk-open
 %attr(0755,root,root) /usr/bin/stormdesk-bus
 %attr(0755,root,root) /usr/bin/stormdesk-session
 /usr/share/wayland-sessions/stormdesk.desktop

@@ -23,6 +23,8 @@ pub struct DesktopEntry {
     pub only_show_in: Vec<String>,
     pub not_show_in: Vec<String>,
     pub actions: Vec<String>,
+    /// The types it opens (SESS-010).
+    pub mime_types: Vec<String>,
 }
 
 /// Before the command of a program that needs a terminal.
@@ -106,6 +108,7 @@ impl DesktopEntry {
             only_show_in: list("OnlyShowIn"),
             not_show_in: list("NotShowIn"),
             actions: list("Actions"),
+            mime_types: list("MimeType"),
         })
     }
 
@@ -135,7 +138,36 @@ impl DesktopEntry {
     /// there is no `Exec` or it does not parse (an unclosed quote). A program that needs a
     /// terminal gets ours (MENU-013).
     pub fn command(&self) -> Option<Vec<String>> {
-        let program = self.arguments()?;
+        self.in_terminal(self.arguments()?)
+    }
+
+    /// The command line that opens a URL, or a file by its URL and its path (SESS-010). An `Exec` that has
+    /// no place for either gets it at its end. `None` as for [`Self::command`], and for a URL that is not
+    /// a file where files are all it takes.
+    pub fn command_for(&self, target: Option<(&str, Option<&str>)>) -> Option<Vec<String>> {
+        let Some((url, path)) = target else {
+            return self.command();
+        };
+        let args = split_exec(&unescape(self.exec.as_deref()?))?;
+        let mut out = Vec::with_capacity(args.len() + 1);
+        let mut given = false;
+        for arg in &args {
+            // Alone or in a longer argument, as `--url=%u`.
+            let (filled, has) = fill_target(arg, url, path)?;
+            if has {
+                out.push(filled);
+            } else {
+                out.extend(self.argument(arg));
+            }
+            given |= has;
+        }
+        if !given {
+            out.push(path.unwrap_or(url).to_owned());
+        }
+        self.in_terminal(out)
+    }
+
+    fn in_terminal(&self, program: Vec<String>) -> Option<Vec<String>> {
         if !self.terminal {
             return Some(program);
         }
@@ -147,25 +179,30 @@ impl DesktopEntry {
     fn arguments(&self) -> Option<Vec<String>> {
         let args = split_exec(&unescape(self.exec.as_deref()?))?;
         let mut out = Vec::with_capacity(args.len());
-        for arg in args {
-            match arg.as_str() {
-                "%i" => {
-                    if let Some(icon) = self.icon.as_deref().filter(|i| !i.is_empty()) {
-                        out.push("--icon".to_string());
-                        out.push(icon.to_string());
-                    }
-                }
-                "%c" => out.push(self.name.clone()),
-                "%f" | "%F" | "%u" | "%U" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {}
-                _ => {
-                    let a = expand_codes(&arg, &self.name);
-                    if !a.is_empty() || arg.is_empty() {
-                        out.push(a);
-                    }
+        for arg in &args {
+            out.extend(self.argument(arg));
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    /// What one argument of `Exec` stands for, without files.
+    fn argument(&self, arg: &str) -> Vec<String> {
+        match arg {
+            "%i" => match self.icon.as_deref().filter(|i| !i.is_empty()) {
+                Some(icon) => vec!["--icon".to_string(), icon.to_string()],
+                None => Vec::new(),
+            },
+            "%c" => vec![self.name.clone()],
+            "%f" | "%F" | "%u" | "%U" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => Vec::new(),
+            _ => {
+                let a = expand_codes(arg, &self.name);
+                if a.is_empty() && !arg.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![a]
                 }
             }
         }
-        (!out.is_empty()).then_some(out)
     }
 }
 
@@ -218,6 +255,32 @@ fn split_exec(v: &str) -> Option<Vec<String>> {
     }
     args.extend(cur);
     Some(args)
+}
+
+/// `arg` with the file's path or the URL where its codes ask for them, and whether one did. `None` where a
+/// path is asked for and there is none.
+fn fill_target(arg: &str, url: &str, path: Option<&str>) -> Option<(String, bool)> {
+    let (mut out, mut has) = (String::with_capacity(arg.len()), false);
+    let mut chars = arg.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('f' | 'F') => {
+                out.push_str(path?);
+                has = true;
+            }
+            Some('u' | 'U') => {
+                out.push_str(url);
+                has = true;
+            }
+            Some('%') => out.push('%'),
+            _ => {}
+        }
+    }
+    Some((out, has))
 }
 
 /// Field codes inside an argument: `%%` is `%`, `%c` the name, any other is dropped.
@@ -289,6 +352,23 @@ Icon=text-editor
 [Desktop Action new-window]
 Name=New Window
 ";
+
+    /// SESS-010: where an entry's command wants what it opens.
+    #[test]
+    fn a_target_goes_where_exec_asks_for_it() {
+        let command = |exec: &str, path| {
+            let text = format!("[Desktop Entry]\nType=Application\nName=x\nExec={exec}\n");
+            let entry = DesktopEntry::parse("x.desktop", &text, None).unwrap();
+            entry.command_for(Some(("file:///a%20b", path)))
+        };
+        let is = |args: &[&str]| Some(args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+        let path = Some("/a b");
+        assert_eq!(command("x %U -n", path), is(&["x", "file:///a%20b", "-n"]));
+        assert_eq!(command("x --in=%f 5%%", path), is(&["x", "--in=/a b", "5%"]));
+        assert_eq!(command("x %i", path), is(&["x", "/a b"]));
+        assert_eq!(command("x %f", None), None);
+        assert_eq!(command("x", None), is(&["x", "file:///a%20b"]));
+    }
 
     #[test]
     fn parses_main_group_only() {

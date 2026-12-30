@@ -1,0 +1,23 @@
+[package]
+name = "stormdesk-open"
+description = "Opens a file or a URL with its default application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-open"
+path = "src/main.rs"
+
+[dependencies]
+stormdesk-model.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

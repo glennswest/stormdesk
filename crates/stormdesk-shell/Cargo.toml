@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 stormdesk-model.workspace = true
+stormdesk-open.workspace = true
 stormdesk-proto.workspace = true
 stormdesk-theme.workspace = true
 slint.workspace = true
