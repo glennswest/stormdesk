@@ -39,9 +39,12 @@ proof.write_text(head + '''def display_manager(console, screen, greeter):
     pid = "$(systemctl show -P MainPID {})"
     console.run("dm-status", "systemctl status display-manager --no-pager | tee /tmp/dm; grep stormdesk-login /tmp/dm && grep -i 'active (running)' /tmp/dm")
     console.run("dm-same", f"P={pid.format('display-manager')}; echo $P >/run/dm-before; test $P != 0 && test $P = {pid.format('stormdesk-login')} && grep -x stormdesk-login /proc/$P/comm")
+    # The boot screen's tab has a program of the same name, so there may be more than one.
+    greeters = "for P in /proc/[0-9]*; do test \"$(cat $P/comm 2>/dev/null)\" != stormdesk-greet || echo ${P#/proc/}; done"
+    console.run("dm-greeters", f"{greeters} >/run/dm-greeters; cat /run/dm-greeters; test -s /run/dm-greeters")
     console.run("dm-restart", "systemctl restart display-manager && systemctl is-active display-manager stormdesk-login")
     console.run("dm-new", f"P={pid.format('stormdesk-login')}; echo $P after $(cat /run/dm-before); test $P != 0 && test $P != $(cat /run/dm-before)")
-    console.run("dm-greeter", greeter + "; sleep 3; test $(cat /proc/[0-9]*/comm 2>/dev/null | grep -cx stormdesk-greet) = 1")
+    console.run("dm-greeter", f"{greeters} >/tmp/now; cat /tmp/now; ! grep -Fxf /run/dm-greeters /tmp/now && " + greeter)
     time.sleep(6)
     if (count := screen.colours("restarted")) < 20:
         raise ValueError(f"the screen has {count} colours and no login on it after the restart of display-manager")
@@ -82,6 +85,8 @@ def rules_of_pam(console, screen, logged, size):
 PATCH
 python3 -m py_compile tools/prove_image.py
 git diff --stat
+# Its build takes no checkout with changes.
+git -c user.name=stormdesk -c user.email=stormdesk@invalid commit -qam "stormdesk $commit and its checks"
 passed=0
 PROOFS=desktop deploy/build-lean-image.sh || passed=$?
 mapfile -t proofs < <(cd tmp && find . -maxdepth 4 -type d -name 'desktop-*-proof')
