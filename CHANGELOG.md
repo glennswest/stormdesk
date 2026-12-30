@@ -24,6 +24,8 @@
 - **fix:** an icon in the accent's colour is seen in the menu's chosen row (#109).
 - **feat:** a login with a password goes through PAM where the system has `pam-session`, so the rules in `/etc/pam.d` count
   at the display too. The service is `stormdesk`. A password that has to be changed is said to be (#146, ADR-0020).
+- **test:** `packaging/prove_on_lite.sh` puts a commit's packages in StormCOS Lite's desktop image and proves the login there, on
+  StormKernel and Linux: `display-manager` by `systemctl` (#131) and the rules of PAM (#146).
 - **fix:** the login's clock counts the hours as the desktop's does: 3:20 PM where the machine's language writes it so (#109, #117).
 
 ### 2026-12-29 (from the boot screen to the login)
