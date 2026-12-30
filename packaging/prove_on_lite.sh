@@ -3,7 +3,8 @@
 # proof of the login on the screen and more of ours (#131, #146). On a build VM, from the checkout:
 #   SC_BUILD_LARGE=1 SC_TOOLS=stormblock@golden-stormblock-59545e2efdb9 \
 #   SC_BUILD_OUT=lite-proof.tar.gz SC_BUILD_OUT_TO=$PWD/tmp/lite-proof.tar.gz sc-build --wait packaging/prove_on_lite.sh
-# lite-proof.tar.gz has the consoles' logs and the pictures.
+# lite-proof.tar.gz has the consoles' logs and the pictures. With LITE_DISKS=1 it also has disks/: the image for each
+# kernel with a test account on it, for packaging/prove_on_pve.py (#81).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -90,8 +91,30 @@ git diff --stat
 # Its build takes no checkout with changes.
 git -c user.name=stormdesk -c user.email=stormdesk@invalid commit -qam "stormdesk $commit and its checks"
 passed=0
-PROOFS=desktop deploy/build-lean-image.sh || passed=$?
+# Without the images that have no package of ours in them.
+PACKAGES=only PROOFS=desktop deploy/build-lean-image.sh || passed=$?
 mapfile -t proofs < <(cd tmp && find . -maxdepth 4 -type d -name 'desktop-*-proof')
 echo "proofs: ${proofs[*]}"
-tar -C tmp --exclude='*.raw' -czf "$root/lite-proof.tar.gz" "${proofs[@]}"
+if [[ ${LITE_DISKS:-} == 1 && $passed == 0 ]]; then
+  mkdir tmp/disks
+  python3 - <<'DISKS'
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, "tools")
+import prove_live
+
+for lane in ("stormkernel", "linux"):
+    [image] = Path("tmp/lean-image/packaged", f"desktop-{lane}").glob("desktop-*-raw.img")
+    disk = Path("tmp/disks", f"{lane}.raw")
+    shutil.copyfile(image, disk)
+    with tempfile.TemporaryDirectory() as scratch:
+        # Made for this disk only, and worth nothing elsewhere.
+        disk.with_suffix(".password").write_text(prove_live.put_person(disk, Path(scratch)))
+DISKS
+  proofs+=(./disks)
+fi
+tar -C tmp -S --exclude='*-proof/*.raw' -czf "$root/lite-proof.tar.gz" "${proofs[@]}"
 exit "$passed"

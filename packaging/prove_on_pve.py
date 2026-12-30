@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""StormCOS Lite's desktop image with our packages on a pve VM (#81): the login, the session, the terminal, the logout.
+
+  LITE_DISKS=1 packaging/prove_on_lite.sh           on a build VM, makes lite-proof.tar.gz with disks/
+  packaging/prove_on_pve.py DISKS OUTPUT [KERNEL]   on the host that has `stormcentral`; KERNEL is stormkernel or linux
+
+The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots twice:
+  password   the password is typed on the login; menu, terminal and logout by the pointer
+  automatic  the automatic login (LOGIN-013); menu and terminal by the pointer, `uname -a` typed in it, logout
+root on the serial console says when each of these is due, and checks what came of it. The pictures are in OUTPUT, for
+somebody to look at, and stormcentral keeps those of each run in its Screenbook.
+"""
+
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+MACHINE = os.environ.get("MACHINE", "desktoptest1")
+SIZE = (1280, 800)  # What the firmware gives the standard VGA card there.
+USER = "ann"
+LEASE = 1500
+# The places are those of our own test (xtask/src/drm_vm/login.rs).
+CLICKS = {"menu": (40, SIZE[1] - 20), "terminal": (80, SIZE[1] - 496), "menu-again": (40, SIZE[1] - 20), "log-out": (80, SIZE[1] - 96)}
+LOG = "journalctl -b -u stormdesk-login --no-pager"
+
+
+def until(test, seconds):
+    return f"n=0; until {test}; do n=$((n+1)); test $n -lt {seconds} || {{ {LOG} | tail -n 30; exit 1; }}; sleep 1; done"
+
+
+def runs(name, owner=None):
+    """A program of this name is there, and is `owner`'s. A kernel shortens a name to 15 letters."""
+    mine = f' && test "$(stat -c %U $P)" = {owner}' if owner else ""
+    return f"for P in /proc/[0-9]*; do test \"$(cat $P/comm 2>/dev/null)\" = {name[:15]}{mine} && echo yes; done | grep -q yes"
+
+
+def said(text, times):
+    return f"test \"$({LOG} | grep -c '{text}')\" = {times}"
+
+
+def click(place):
+    x, y = place
+    move = [{"type": "abs", "data": {"axis": axis, "value": (2 * at + 1) * 0x7FFF // (2 * of)}}
+            for axis, at, of in (("x", x, SIZE[0]), ("y", y, SIZE[1]))]
+    button = [[{"type": "btn", "data": {"button": "left", "down": down}}] for down in (True, False)]
+    return "\n".join(["pointer tablet", *(json.dumps(line) for line in (move, move, move, *button))]) + "\n"
+
+
+class Boot:
+    """One run of the machine, with root's shell on its serial console."""
+
+    def __init__(self, disk, password, typed, output):
+        self.output, self.text, self.at = output, "", 0
+        output.mkdir(parents=True)
+        inputs = []
+        for name, place in CLICKS.items():
+            path = output / f"{name}.input"
+            path.write_text(click(place))
+            inputs += ["--input-after", f"due-{name}-42", "--input", str(path)]
+        self.log = (output / "run.log").open("wb")
+        self.run = subprocess.Popen(
+            ["stormcentral", "testhost", "boot", MACHINE, "--project", "stormdesk", "--image", str(disk), "--disk-bus", "ahci",
+             "--display", "std", "--usb-controller", "xhci", "--usb-tablet", "--serial", "--lease", str(LEASE),
+             "--expect", "proof-passed-42", "--fail", "proof-failed-42", "--type", typed + "\\n", "--type-after", "due-type-42", *inputs],
+            stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log)
+        self.console, self.id = None, self.started()
+        print(f"  run {self.id}", flush=True)
+        self.attach()
+        self.wait(r"login: ", 400)
+        self.type("root\r")
+        self.wait(r"Password: ", 30)
+        self.type(password + "\r")
+        self.wait(r"lite# ", 60)
+
+    def started(self):
+        # The image goes to the machine first, and the machine may be in use.
+        for _ in range(900):
+            found = re.search(r"serial console of (\S+) on ", (self.output / "run.log").read_text(errors="replace"))
+            if found:
+                return found[1]
+            if self.run.poll() is not None:
+                raise ValueError("no boot: " + (self.output / "run.log").read_text(errors="replace")[-600:])
+            time.sleep(1)
+        raise ValueError("the boot did not start in 15 minutes")
+
+    def attach(self):
+        for _ in range(100):
+            console = subprocess.Popen(["stormcentral", "testhost", "serial", self.id], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=self.log)
+            time.sleep(3)
+            if console.poll() is None:
+                self.console = console
+                threading.Thread(target=self.read, daemon=True).start()
+                return
+            if self.run.poll() is not None:
+                break
+        raise ValueError("no serial console")
+
+    def read(self):
+        while data := os.read(self.console.stdout.fileno(), 65536):
+            self.text += data.decode(errors="replace")
+
+    def type(self, text):
+        self.console.stdin.write(text.encode())
+        self.console.stdin.flush()
+
+    def wait(self, pattern, seconds, failed="Kernel panic"):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            new = self.text[self.at:]
+            if found := re.search(pattern, new):
+                self.at += found.end()
+                return
+            if bad := re.search(failed, new):
+                raise ValueError(f"{bad[0]}: {new[-1500:]}")
+            if self.console.poll() is not None:
+                raise ValueError("the serial console ended")
+            time.sleep(0.2)
+        raise ValueError(f"nothing like {pattern!r} in {seconds} s: {self.text[self.at:][-1500:]}")
+
+    def check(self, name, command, seconds=90):
+        # The typed line has no 42, so its echo cannot pass for the answer.
+        self.type(f"( {command} ) && echo good-{name}-$((6*7)) || echo bad-{name}-$((6*7))\r")
+        self.wait(f"good-{name}-42", seconds, failed=f"bad-{name}-42|Kernel panic")
+        print(f"  {name}: yes", flush=True)
+
+    def due(self, name):
+        self.check(f"asked-{name}", f"echo due-{name}-$((6*7))")
+        self.sent(name)
+
+    def sent(self, name):
+        """stormcentral says so in its log once the keys or the pointer have gone in."""
+        for _ in range(120):
+            if re.search(rf"'due-{name}-42' on serial: .*(typed|sent)", (self.output / "run.log").read_text(errors="replace")):
+                return
+            time.sleep(1)
+        raise ValueError(f"{name} did not go in")
+
+    def look(self, name):
+        path = self.output / f"{name}.png"
+        subprocess.run(["stormcentral", "testhost", "screen", MACHINE, "--project", "stormdesk", "--out", str(path)],
+                       check=True, stdout=subprocess.DEVNULL, timeout=120)
+        size = struct.unpack(">II", path.read_bytes()[16:24])
+        if size != SIZE:
+            raise ValueError(f"the display is {size}, and the places to click are for {SIZE}")
+
+    def close(self, passed):
+        (self.output / "serial.log").write_text(self.text)
+        if self.console and self.console.poll() is None:
+            if passed:
+                self.type("echo proof-passed-$((6*7))\r")
+                time.sleep(8)
+            self.console.stdin.close()
+        elif self.id:
+            subprocess.run(["stormcentral", "testhost", "boot-cancel", self.id], check=False)
+        try:
+            status = self.run.wait(300)
+        finally:
+            self.log.close()
+            (self.output / "serial.log").write_text(self.text)
+        if passed and status:
+            raise ValueError(f"the run did not end as passed: {(self.output / 'run.log').read_text(errors='replace')[-600:]}")
+
+
+def session(boot, typed):
+    """In the session: the terminal by the pointer, what is typed in it, and the logout."""
+    boot.check("session", until(runs("stormdesk-shell", USER), 60))
+    time.sleep(8)
+    boot.look("session")
+    boot.due("menu")
+    time.sleep(3)
+    boot.look("menu")
+    boot.due("terminal")
+    boot.check("terminal", until(runs("stormdesk-terminal", USER), 30))
+    time.sleep(4)
+    if typed:
+        boot.due("type")
+        boot.check("uname", until(f"grep '^Linux ' /home/{USER}/out", 30) + f" && test $(stat -c %U /home/{USER}/out) = {USER}")
+        time.sleep(2)
+    boot.look("terminal")
+    boot.due("menu-again")
+    time.sleep(3)
+    boot.look("menu-again")
+    boot.due("log-out")
+    boot.check("logged-out", until(said("the session ended", 1), 40))
+    owned = f"for P in /proc/[0-9]*; do test \"$(stat -c %U $P 2>/dev/null)\" = {USER} && echo yes; done | grep -q yes"
+    boot.check("nothing-left", until(f"! ( {owned} )", 20) + f"; ! test -e /run/user/$(id -u {USER})/bus")
+    boot.check("greeter-again", until(runs("stormdesk-greeter"), 60))
+    time.sleep(8)
+    boot.look("login-again")
+
+
+def ready(boot):
+    # The boot screen, whose program has the same name, gives way to the login when every stage is done.
+    done = """case "$(cat /run/boot-status)" in *'"System services"'*'"done"'*) true;; *) false;; esac"""
+    boot.check("booted", until(done, 240), 260)
+    boot.check("greeter", until(runs("stormdesk-greeter"), 60))
+
+
+def with_password(boot):
+    ready(boot)
+    time.sleep(8)
+    boot.look("login")
+    boot.due("type")
+    boot.check("logged-in", until(said("logged in", 1), 40))
+    session(boot, typed=False)
+
+
+def automatic(boot):
+    ready(boot)
+    boot.check("automatic", f"stormdesk-login --automatic {USER} && systemctl restart display-manager")
+    session(boot, typed=True)
+
+
+def main():
+    if len(sys.argv) not in (3, 4):
+        sys.exit(__doc__)
+    disks, output = Path(sys.argv[1]), Path(sys.argv[2])
+    failed = []
+    # StormKernel is the product and comes first; Linux is there to compare.
+    for kernel in sys.argv[3:] or ("stormkernel", "linux"):
+        password = (disks / f"{kernel}.password").read_text().strip()
+        for name, typed, steps in (("password", password, with_password), ("automatic", "uname -a | tee out", automatic)):
+            print(f"{kernel}, {name}:", flush=True)
+            boot, passed = None, False
+            try:
+                boot = Boot(disks / f"{kernel}.raw", password, typed, output / f"{kernel}-{name}")
+                steps(boot)
+                passed = True
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                failed.append(f"{kernel}, {name}")
+                print(f"  FAILED: {error}", flush=True)
+            if boot:
+                try:
+                    boot.close(passed)
+                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    failed.append(f"{kernel}, {name}: its end")
+                    print(f"  FAILED at its end: {error}", flush=True)
+    print("FAILED: " + "; ".join(failed) if failed else "passed", flush=True)
+    sys.exit(bool(failed))
+
+
+if __name__ == "__main__":
+    main()
