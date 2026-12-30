@@ -390,6 +390,17 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     })?;
     std::thread::sleep(Duration::from_secs(1));
     picture(vm, "firewall")?;
+    // It is longer than this display: the wheel brings its end, and the first row back.
+    let first = |s: &Screen| is(s, 2 * 624, 2 * 120, LIGHT.accent);
+    vm.wait_for("the firewall's switch", STEP, first)?;
+    vm.point(2 * 300, 2 * 400, (w, h))?;
+    vm.wheel("wheel-down", 20)?;
+    vm.wait_for("the end of the Firewall page", STEP, |s| !first(s))?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "firewall-end")?;
+    vm.wheel("wheel-up", 20)?;
+    vm.wait_for("the start of the Firewall page", STEP, first)?;
+    std::thread::sleep(Duration::from_secs(1));
     // The switch at the end of its first row.
     vm.point(2 * 634, 2 * 122, (w, h))?;
     vm.click()?;

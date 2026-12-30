@@ -357,95 +357,29 @@ export component SettingsWindow inherits Window {
                     color: Tokens.error;
                     wrap: word-wrap;
                 }
-                if root.on-firewall: VerticalLayout {
-                    spacing: Tokens.space-3;
+                // Longer than a small screen: it scrolls.
+                if root.on-firewall: Flickable {
+                    vertical-stretch: 1;
+                    content-height: max(firewall.preferred-height, self.height);
                     init => { root.firewall-opened(); }
-                    if root.firewall-status != "": Text {
-                        text: root.firewall-status;
-                        color: Tokens.error;
-                        wrap: word-wrap;
-                    }
-                    if root.firewall-there: HorizontalLayout {
-                        height: Tokens.panel-height;
-                        spacing: Tokens.space-4;
-                        Text {
-                            text: root.firewall-state;
-                            color: Tokens.text-primary;
-                            font-size: Tokens.font-2;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Switch {
-                                label: "Firewall";
-                                on: root.firewall-on;
-                                enabled: !root.firewall-busy && root.firewall-question == "";
-                                toggled(on) => { root.firewall-asked("power", "", "", on); }
-                            }
-                        }
-                    }
-                    if root.firewall-there && root.firewall-panic: HorizontalLayout {
-                        alignment: start;
-                        Button {
-                            text: "Let traffic through again";
-                            primary: true;
-                            enabled: !root.firewall-busy;
-                            clicked => { root.firewall-asked("panic", "", "", false); }
-                        }
-                    }
-                    if root.firewall-there && root.firewall-on: VerticalLayout {
+                    firewall := VerticalLayout {
+                        // What is smaller than its parent is in the middle by itself.
+                        y: 0px;
+                        width: parent.width;
+                        height: self.preferred-height;
                         spacing: Tokens.space-3;
-                        for net in root.firewall-nets: VerticalLayout {
-                            spacing: Tokens.space-2;
-                            HorizontalLayout {
-                                spacing: Tokens.space-4;
-                                Text {
-                                    text: "Network on " + net.name + ": " + net.label;
-                                    color: Tokens.text-primary;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Button {
-                                    text: "Its rules";
-                                    enabled: !root.firewall-busy && net.zone != root.firewall-zone;
-                                    clicked => {
-                                        root.firewall-zone = net.zone;
-                                        root.firewall-opened();
-                                    }
-                                }
-                            }
-                            HorizontalLayout {
-                                alignment: start;
-                                spacing: Tokens.space-2;
-                                for zone in root.firewall-zones: Button {
-                                    text: zone.label;
-                                    primary: zone.zone == net.zone;
-                                    enabled: !root.firewall-busy;
-                                    clicked => {
-                                        if zone.zone != net.zone {
-                                            root.firewall-asked("net", net.name, zone.zone, true);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Text {
-                            text: root.firewall-open ? root.firewall-zone-label + " networks can reach everything on this computer."
-                                : "What " + root.firewall-zone-label + " networks can reach";
-                            color: Tokens.text-secondary;
+                        if root.firewall-status != "": Text {
+                            text: root.firewall-status;
+                            color: Tokens.error;
                             wrap: word-wrap;
                         }
-                        for service in root.firewall-services: HorizontalLayout {
-                            // In a zone that lets all in they change nothing.
-                            visible: !root.firewall-open;
-                            height: root.firewall-open ? 0px : Tokens.panel-height - Tokens.space-2;
+                        if root.firewall-there: HorizontalLayout {
+                            height: Tokens.panel-height;
                             spacing: Tokens.space-4;
                             Text {
-                                text: service.label;
+                                text: root.firewall-state;
                                 color: Tokens.text-primary;
+                                font-size: Tokens.font-2;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -453,69 +387,144 @@ export component SettingsWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 Switch {
-                                    label: service.label;
-                                    on: service.on;
+                                    label: "Firewall";
+                                    on: root.firewall-on;
                                     enabled: !root.firewall-busy && root.firewall-question == "";
-                                    toggled(on) => {
-                                        root.firewall-asked("service", service.name, root.firewall-zone, on);
+                                    toggled(on) => { root.firewall-asked("power", "", "", on); }
+                                }
+                            }
+                        }
+                        if root.firewall-there && root.firewall-panic: HorizontalLayout {
+                            alignment: start;
+                            Button {
+                                text: "Let traffic through again";
+                                primary: true;
+                                enabled: !root.firewall-busy;
+                                clicked => { root.firewall-asked("panic", "", "", false); }
+                            }
+                        }
+                        if root.firewall-there && root.firewall-on: VerticalLayout {
+                            spacing: Tokens.space-3;
+                            for net in root.firewall-nets: VerticalLayout {
+                                spacing: Tokens.space-2;
+                                HorizontalLayout {
+                                    spacing: Tokens.space-4;
+                                    Text {
+                                        text: "Network on " + net.name + ": " + net.label;
+                                        color: Tokens.text-primary;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Button {
+                                        text: "Its rules";
+                                        enabled: !root.firewall-busy && net.zone != root.firewall-zone;
+                                        clicked => {
+                                            root.firewall-zone = net.zone;
+                                            root.firewall-opened();
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Tokens.space-2;
+                                    for zone in root.firewall-zones: Button {
+                                        text: zone.label;
+                                        primary: zone.zone == net.zone;
+                                        enabled: !root.firewall-busy;
+                                        clicked => {
+                                            if zone.zone != net.zone {
+                                                root.firewall-asked("net", net.name, zone.zone, true);
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        for port in root.firewall-ports: HorizontalLayout {
-                            spacing: Tokens.space-4;
                             Text {
-                                text: "Port " + port;
-                                color: Tokens.text-primary;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            Button {
-                                text: "Remove";
-                                enabled: !root.firewall-busy;
-                                clicked => { root.firewall-asked("port", port, root.firewall-zone, false); }
-                            }
-                        }
-                        if !root.firewall-open: HorizontalLayout {
-                            spacing: Tokens.space-2;
-                            number := Field {
-                                hint: "Add a port, as 8080";
-                                horizontal-stretch: 1;
-                            }
-                            for kind in ["TCP", "UDP"]: Button {
-                                text: "Add " + kind;
-                                enabled: !root.firewall-busy && number.text != "";
-                                clicked => {
-                                    root.firewall-asked("port", number.text + (kind == "TCP" ? "/tcp" : "/udp"), root.firewall-zone, true);
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            Button {
-                                text: root.firewall-advanced ? "Hide advanced" : "Advanced";
-                                clicked => { root.firewall-advanced = !root.firewall-advanced; }
-                            }
-                        }
-                        if root.firewall-advanced: VerticalLayout {
-                            spacing: Tokens.space-3;
-                            Text {
-                                text: root.firewall-rules;
+                                text: root.firewall-open ? root.firewall-zone-label + " networks can reach everything on this computer."
+                                    : "What " + root.firewall-zone-label + " networks can reach";
                                 color: Tokens.text-secondary;
                                 wrap: word-wrap;
                             }
-                            HorizontalLayout {
-                                alignment: start;
-                                spacing: Tokens.space-2;
-                                Button {
-                                    text: "Block all traffic";
-                                    enabled: !root.firewall-busy && !root.firewall-panic;
-                                    clicked => { root.firewall-asked("panic", "", "", true); }
+                            for service in root.firewall-services: HorizontalLayout {
+                                // In a zone that lets all in they change nothing.
+                                visible: !root.firewall-open;
+                                height: root.firewall-open ? 0px : Tokens.panel-height - Tokens.space-2;
+                                spacing: Tokens.space-4;
+                                Text {
+                                    text: service.label;
+                                    color: Tokens.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        label: service.label;
+                                        on: service.on;
+                                        enabled: !root.firewall-busy && root.firewall-question == "";
+                                        toggled(on) => {
+                                            root.firewall-asked("service", service.name, root.firewall-zone, on);
+                                        }
+                                    }
+                                }
+                            }
+                            for port in root.firewall-ports: HorizontalLayout {
+                                spacing: Tokens.space-4;
+                                Text {
+                                    text: "Port " + port;
+                                    color: Tokens.text-primary;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
                                 }
                                 Button {
-                                    text: "Reset to defaults";
+                                    text: "Remove";
                                     enabled: !root.firewall-busy;
-                                    clicked => { root.firewall-asked("reset", "", "", true); }
+                                    clicked => { root.firewall-asked("port", port, root.firewall-zone, false); }
+                                }
+                            }
+                            if !root.firewall-open: HorizontalLayout {
+                                spacing: Tokens.space-2;
+                                number := Field {
+                                    hint: "Add a port, as 8080";
+                                    horizontal-stretch: 1;
+                                }
+                                for kind in ["TCP", "UDP"]: Button {
+                                    text: "Add " + kind;
+                                    enabled: !root.firewall-busy && number.text != "";
+                                    clicked => {
+                                        root.firewall-asked("port", number.text + (kind == "TCP" ? "/tcp" : "/udp"), root.firewall-zone, true);
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: root.firewall-advanced ? "Hide advanced" : "Advanced";
+                                    clicked => { root.firewall-advanced = !root.firewall-advanced; }
+                                }
+                            }
+                            if root.firewall-advanced: VerticalLayout {
+                                spacing: Tokens.space-3;
+                                Text {
+                                    text: root.firewall-rules;
+                                    color: Tokens.text-secondary;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Tokens.space-2;
+                                    Button {
+                                        text: "Block all traffic";
+                                        enabled: !root.firewall-busy && !root.firewall-panic;
+                                        clicked => { root.firewall-asked("panic", "", "", true); }
+                                    }
+                                    Button {
+                                        text: "Reset to defaults";
+                                        enabled: !root.firewall-busy;
+                                        clicked => { root.firewall-asked("reset", "", "", true); }
+                                    }
                                 }
                             }
                         }
@@ -621,7 +630,8 @@ export component SettingsWindow inherits Window {
                 }
                 // In large text there are more rows than a small screen has room for.
                 Rectangle {
-                    vertical-stretch: 1;
+                    vertical-stretch: root.on-firewall ? 0 : 1;
+                    max-height: root.on-firewall ? 0px : 100000px;
                     list := Flickable {
                         width: 100%;
                         height: 100%;

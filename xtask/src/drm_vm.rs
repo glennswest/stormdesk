@@ -951,6 +951,17 @@ impl Vm {
         Ok(())
     }
 
+    /// Turn the wheel, `wheel-up` or `wheel-down`, this many steps.
+    fn wheel(&mut self, way: &str, steps: usize) -> Result<()> {
+        for down in [true, false].repeat(steps) {
+            self.qmp(
+                "input-send-event",
+                json!({"events": [{"type": "btn", "data": {"button": way, "down": down}}]}),
+            )?;
+        }
+        Ok(())
+    }
+
     /// Have the guest's script do something.
     fn tell(&mut self, command: &str) -> Result<()> {
         writeln!(self.commands, "{command}")?;
