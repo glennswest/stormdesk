@@ -49,6 +49,12 @@ export struct FirewallService {
     on: bool,
 }
 
+// A time zone found on the Date & Time page (SET-015).
+export struct ZoneRow {
+    zone: string,
+    offset: string,
+}
+
 // Who can log in, on the Users page (SET-010).
 export struct UserRow {
     name: string,
@@ -230,7 +236,7 @@ export component SettingsWindow inherits Window {
     in property <bool> time-service;
     in-out property <bool> time-busy;
     in property <string> time-status;
-    in property <[string]> zones;
+    in property <[ZoneRow]> zones;
     callback time-opened();
     callback zone-searched(string);
     callback zone-chosen(string);
@@ -587,22 +593,27 @@ export component SettingsWindow inherits Window {
                         hint: "Search for a city";
                         edited(text) => { root.zone-searched(text); }
                     }
-                    for zone in root.zones: Rectangle {
+                    for row in root.zones: Rectangle {
                         height: Tokens.panel-height - Tokens.space-2;
                         border-radius: Tokens.radius-1;
                         background: over.has-hover ? Tokens.surface-3 : Tokens.surface-2;
                         accessible-role: button;
-                        accessible-label: zone;
-                        accessible-action-default => { root.zone-chosen(zone); }
+                        accessible-label: row.zone + " " + row.offset;
+                        accessible-action-default => { root.zone-chosen(row.zone); }
                         Text {
                             x: Tokens.space-3;
-                            text: zone;
+                            text: row.zone;
                             color: Tokens.text-primary;
+                        }
+                        Text {
+                            x: parent.width - self.width - Tokens.space-3;
+                            text: row.offset;
+                            color: Tokens.text-secondary;
                         }
                         over := TouchArea {
                             enabled: !root.time-busy;
                             clicked => {
-                                root.zone-chosen(zone);
+                                root.zone-chosen(row.zone);
                                 root.zone-searched("");
                             }
                         }

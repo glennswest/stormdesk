@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use serde_json::Value;
 use slint::{ComponentHandle as _, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use stormdesk_model::calendar::Date;
 
-use crate::ui::SettingsWindow;
+use crate::ui::{SettingsWindow, ZoneRow};
 
 /// Where the service listens.
 pub const SOCKET: &str = "/run/lite/timedate.sock";
@@ -99,6 +100,17 @@ fn found<'a>(zones: &'a [String], text: &str) -> Vec<&'a String> {
     all.sort_by_key(|z| !plain(z).split('/').any(|part| part.starts_with(&text)));
     all.truncate(SHOWN);
     all
+}
+
+/// How far `zone` is from UTC now, as `UTC-06:00`. The system's own `date` knows the rules of every zone;
+/// empty where there is none.
+fn offset(zone: &str) -> String {
+    let out = Command::new("date").arg("+%:z").env("TZ", zone).output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+    text.ok()
+        .filter(|t| t.starts_with(['+', '-']))
+        .map(|t| format!("UTC{t}"))
+        .unwrap_or_default()
 }
 
 /// The date and time a person wrote, as the service takes it.
@@ -201,7 +213,10 @@ pub fn attach(w: &SettingsWindow, socket: PathBuf) -> TimePage {
             }
         }
         let known = known.borrow();
-        let rows = found(&known, &text).into_iter().map(SharedString::from);
+        let rows = found(&known, &text).into_iter().map(|zone| ZoneRow {
+            zone: zone.into(),
+            offset: offset(zone).into(),
+        });
         w.set_zones(ModelRc::new(VecModel::from_iter(rows)));
     });
     let (weak, path) = (w.as_weak(), socket.clone());
@@ -315,6 +330,13 @@ mod tests {
         ];
         let part_first: Vec<String> = part_first.map(Into::into).into();
         assert_eq!(found(&part_first, "porto")[2], "Europe/Lisporto");
+    }
+
+    #[test]
+    fn a_zone_has_its_offset() {
+        // It has no summer time.
+        assert_eq!(offset("Asia/Tokyo"), "UTC+09:00");
+        assert_eq!(offset("UTC"), "UTC+00:00");
     }
 
     #[test]
