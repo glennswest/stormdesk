@@ -193,7 +193,9 @@ impl DesktopEntry {
                 None => Vec::new(),
             },
             "%c" => vec![self.name.clone()],
-            "%f" | "%F" | "%u" | "%U" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => Vec::new(),
+            "%f" | "%F" | "%u" | "%U" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {
+                Vec::new()
+            }
             _ => {
                 let a = expand_codes(arg, &self.name);
                 if a.is_empty() && !arg.is_empty() {
@@ -364,7 +366,10 @@ Name=New Window
         let is = |args: &[&str]| Some(args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
         let path = Some("/a b");
         assert_eq!(command("x %U -n", path), is(&["x", "file:///a%20b", "-n"]));
-        assert_eq!(command("x --in=%f 5%%", path), is(&["x", "--in=/a b", "5%"]));
+        assert_eq!(
+            command("x --in=%f 5%%", path),
+            is(&["x", "--in=/a b", "5%"])
+        );
         assert_eq!(command("x %i", path), is(&["x", "/a b"]));
         assert_eq!(command("x %f", None), None);
         assert_eq!(command("x", None), is(&["x", "file:///a%20b"]));

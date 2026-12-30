@@ -705,6 +705,14 @@ component MenuRow inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
+    // An icon in the accent's colour is seen on the accent too.
+    if root.icon.width > 0 && root.selected && root.active: Rectangle {
+        x: Tokens.space-2 - 2px;
+        width: Icons.size + 4px;
+        height: self.width;
+        border-radius: Tokens.radius-1;
+        background: Tokens.surface-1;
+    }
     if root.icon.width > 0: Image {
         x: Tokens.space-2;
         source: root.icon;

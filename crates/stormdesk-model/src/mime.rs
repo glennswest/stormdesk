@@ -250,7 +250,8 @@ impl Associations {
             for list in &self.lists {
                 removed.extend(list.removed.get(mime).into_iter().flatten());
                 let mut added = list.added.get(mime).into_iter().flatten();
-                if let Some(entry) = added.find_map(|id| usable(id).filter(|_| !removed.contains(id)))
+                if let Some(entry) =
+                    added.find_map(|id| usable(id).filter(|_| !removed.contains(id)))
                 {
                     return Some(entry);
                 }
@@ -381,9 +382,8 @@ mod tests {
             ("other.desktop", "text/html;"),
             ("gone.desktop", "text/html;"),
         ] {
-            let text = format!(
-                "[Desktop Entry]\nType=Application\nName=x\nExec=x %u\nMimeType={types}\n"
-            );
+            let text =
+                format!("[Desktop Entry]\nType=Application\nName=x\nExec=x %u\nMimeType={types}\n");
             apps.insert(id, &text, None);
         }
         apps
@@ -425,9 +425,18 @@ mod tests {
         assert_eq!(scheme("mailto:a@example.org").as_deref(), Some("mailto"));
         assert_eq!(scheme("/a:b"), None);
         assert_eq!(scheme("example.org"), None);
-        assert_eq!(path_of("file:///a%20b/c%C3%A9").unwrap(), "/a b/c\u{e9}".as_bytes());
+        assert_eq!(
+            path_of("file:///a%20b/c%C3%A9").unwrap(),
+            "/a b/c\u{e9}".as_bytes()
+        );
         assert_eq!(path_of("file://localhost/a#b").unwrap(), b"/a");
-        for bad in ["file://elsewhere/a", "file:///a%2", "file:///a%00", "http://x/a", "file:a"] {
+        for bad in [
+            "file://elsewhere/a",
+            "file:///a%2",
+            "file:///a%00",
+            "http://x/a",
+            "file:a",
+        ] {
             assert_eq!(path_of(bad), None, "{bad}");
         }
         assert_eq!(url_of("/a b/\u{e9}#".as_bytes()), "file:///a%20b/%C3%A9%23");
