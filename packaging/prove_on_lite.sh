@@ -40,7 +40,7 @@ proof.write_text(head + '''def display_manager(console, screen, greeter):
     console.run("dm-status", "systemctl status display-manager --no-pager | tee /tmp/dm; grep stormdesk-login /tmp/dm && grep -i 'active (running)' /tmp/dm")
     console.run("dm-same", f"P={pid.format('display-manager')}; echo $P >/run/dm-before; test $P != 0 && test $P = {pid.format('stormdesk-login')} && grep -x stormdesk-login /proc/$P/comm")
     # The boot screen's tab has a program of the same name, so there may be more than one.
-    greeters = "for P in /proc/[0-9]*; do test \"$(cat $P/comm 2>/dev/null)\" != stormdesk-greet || echo ${P#/proc/}; done"
+    greeters = "grep -lx stormdesk-greet /proc/[0-9]*/comm 2>/dev/null"
     console.run("dm-greeters", f"{greeters} >/run/dm-greeters; cat /run/dm-greeters; test -s /run/dm-greeters")
     console.run("dm-restart", "systemctl restart display-manager && systemctl is-active display-manager stormdesk-login")
     console.run("dm-new", f"P={pid.format('stormdesk-login')}; echo $P after $(cat /run/dm-before); test $P != 0 && test $P != $(cat /run/dm-before)")
