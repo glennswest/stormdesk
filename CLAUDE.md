@@ -176,8 +176,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Built and tested with them (2026-12-29, 3422cce): high contrast (THEME-007, also in the exports and the portal), the Accessibility
   page (SET-013), `stormdesk-settings get` and `set` in `drm-test` (SET-012-b), the picture turned (COMP-029), windows made to
   fit their monitor, the monitors as a command (SET-014). The fonts to choose (THEME-013), and
-  #117's calendar and Date & Time page (PANEL-003, SET-015; the page not against the real service) are on `main`, not built yet;
-  so is #134's Firewall page (SET-016; not against the real firewall; the zone a new Wi-Fi network joins with is not in it). Left of #129: other toolkits' text size, how letters are smoothed, the Go.
+  #117's calendar and Date & Time page (PANEL-003, SET-015; the page not against the real service) are built and tested with them
+  (87907fd). That has zbus 5.19.2 and 6.10.0 (RUSTSEC-2026-0740, -0741), which the published bb558f3 has not: publish soon after
+  the Go's upgrade. On `main`, not built yet: #134's Firewall page (SET-016; not against the real firewall; the zone a new Wi-Fi
+  network joins with is not in it). Left of #129: other toolkits' text size, how letters are smoothed, the Go.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

@@ -81,6 +81,10 @@ fn a_session_without_a_bus() {
     let dir = std::env::temp_dir().join(format!("stormdesk-nobus-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     drop(std::os::unix::net::UnixListener::bind(dir.join("bus")).unwrap());
+    // A program that another test starts just now has it until it runs, as a copy of this process.
+    while std::os::unix::net::UnixStream::connect(dir.join("bus")).is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(dir.join("bus").exists());
     let programs = Programs {
         bus: None,

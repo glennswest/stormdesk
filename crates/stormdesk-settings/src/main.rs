@@ -385,7 +385,7 @@ fn main() -> anyhow::Result<()> {
     // SET-015: the clock's calendar asks for a page.
     if let [first, page] = args.as_slice()
         && first == "--page"
-        && let Some(i) = PAGES.iter().position(|p| p == page)
+        && let Some(i) = PAGES.iter().position(|p| p.eq_ignore_ascii_case(page))
     {
         w.set_current_page(i32::try_from(i).unwrap_or(-1));
     }

@@ -101,6 +101,19 @@ mv -f /etc/passwd.new /etc/passwd
 (umask 077; echo 'ann:@HASH@:20000::::::' > /etc/shadow.new)
 mv -f /etc/shadow.new /etc/shadow
 chown 2000:2000 /home/ann
+# In place of a firewall, one that only says how it is (SET-016).
+cat > /usr/bin/firewall-cmd <<'FIREWALL'
+#!/bin/bash
+case \"$*\" in
+  --state) echo running;;
+  --get-default-zone) echo public;;
+  --get-active-zones) printf 'home\\n  interfaces: wlan0\\n';;
+  --query-panic) echo no; exit 1;;
+  *--list-all) printf 'home (active)\\n  target: default\\n  interfaces: wlan0\\n  services: ssh mdns\\n  ports: 8080/tcp\\n';;
+  *) exit 2;;
+esac
+FIREWALL
+chmod 755 /usr/bin/firewall-cmd
 # As init does, before anything else.
 echo '{\"stage\":\"Network\",\"state\":\"working\"}' > /run/boot-status
 if grep -q drm-test-early /proc/cmdline; then
@@ -368,6 +381,29 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
         !is(s, w - 40, h - 120, LIGHT.surface[0])
     })?;
     // The terminal gets the keyboard again.
+    vm.point(w / 2, h / 2 + 200, (w, h))?;
+    vm.click()?;
+    // SET-016: the Firewall page, and what it asks before the firewall is turned off.
+    vm.type_line("stormdesk-settings --page firewall")?;
+    vm.wait_for("the Firewall page", STEP, |s| {
+        is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
+    std::thread::sleep(Duration::from_secs(1));
+    picture(vm, "firewall")?;
+    // The switch at the end of its first row.
+    vm.point(2 * 634, 2 * 122, (w, h))?;
+    vm.click()?;
+    // Beside the question's text, in the middle of the window.
+    vm.wait_for("the question", STEP, |s| {
+        is(s, w / 2 - 400, 2 * 296, LIGHT.surface[2])
+    })?;
+    picture(vm, "firewall-asked")?;
+    vm.keys(&["esc"])?;
+    vm.point(w - 2 * 20, 2 * 16, (w, h))?;
+    vm.click()?;
+    vm.wait_for("the Firewall page closed", STEP, |s| {
+        !is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
     vm.point(w / 2, h / 2 + 200, (w, h))?;
     vm.click()?;
     vm.point(160, h - 2 * 496, (w, h))?;

@@ -201,9 +201,12 @@ export component Panel inherits Window {
     // Fixed sizes along the panel, so a button's place follows from its index (WLIST-008).
     out property <length> gap: Tokens.space-1;
     out property <length> menu-size: root.vertical ? root.panel-height : root.panel-height * 2 * Tokens.room;
+    // The clock's, with room for the half of the day where it is shown.
+    out property <length> clock-size: root.vertical ? root.panel-height
+        : root.clock.character-count > 5 ? root.panel-height * 2.75 * Tokens.room : root.menu-size;
     // WLIST-011: as wide as four times the panel's height, less where they would not all fit.
     property <length> button-size: root.vertical ? root.panel-height
-        : clamp((root.width - 2 * root.menu-size - 3 * root.gap) / max(1, root.groups.length) - root.gap,
+        : clamp((root.width - root.menu-size - root.clock-size - 3 * root.gap) / max(1, root.groups.length) - root.gap,
             root.panel-height, root.panel-height * 4 * Tokens.room);
     out property <length> across: root.panel-height - 2 * root.gap;
     property <int> last-index: root.groups.length + 1;
@@ -317,7 +320,7 @@ export component Panel inherits Window {
         PanelButton {
             x: parent.width - self.width - root.gap;
             y: root.gap;
-            width: root.menu-size;
+            width: root.clock-size;
             height: root.across;
             label: root.clock;
             keyboard-focus: root.keyboard-active && root.focus-index == root.last-index;
@@ -362,7 +365,7 @@ export component Panel inherits Window {
             x: root.gap;
             y: parent.height - self.height - root.gap;
             width: root.across;
-            height: root.menu-size;
+            height: root.clock-size;
             label: root.clock;
             keyboard-focus: root.keyboard-active && root.focus-index == root.last-index;
             clicked => { root.clock-clicked(); }

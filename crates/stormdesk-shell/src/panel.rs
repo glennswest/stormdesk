@@ -1253,7 +1253,7 @@ pub fn build(
     let (s, weak) = (shared.clone(), panel.as_weak());
     panel.on_clock_clicked(move || {
         if let Some(p) = weak.upgrade() {
-            let (gap, along, across) = (p.get_gap(), p.get_menu_size(), p.get_across());
+            let (gap, along, across) = (p.get_gap(), p.get_clock_size(), p.get_across());
             let size = p.window().size().to_logical(p.window().scale_factor());
             s.calendar(
                 id,
