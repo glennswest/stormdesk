@@ -153,7 +153,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Code complete, not seen on server1's screen: #109, the simple look: login card without the boot screen's tabs, menu with
   favourites and Shut down at its left, Settings as tiles. The accent stays green (owner). Tested in QEMU at 1024 × 768,
   1280 × 800 and 1920 × 1080 (2026-12-28; pictures in `docs/screens`). Published with 62d5e90. The tray is #18, the clock's calendar #17 and #117.
-  Built and tested again (2026-12-30, d27370d, with 9c8e7cf's icons in the menu's chosen row, which is not published); pictures renewed. Left: server1's screen, the Screenbook (stormcentral#2549).
+  Built and tested again (2026-12-30, d27370d, with 9c8e7cf's icons in the menu's chosen row, which is not published); pictures renewed. The login's clock counts the hours
+  as the desktop's does (28736ef, built and tested 2026-12-30, not published). Left: server1's screen (asked for with
+  `stormcentral wait-hardware`), the Screenbook (stormcentral#2549).
 - Code complete, tested in QEMU (2026-12-28), not seen on Lite's image or the Dell: #120, the operating system's name and
   logo (os-release, THEME-010) on the boot screen, the login and About. The test guest's are in `xtask/os`.
 - Published (2026-12-28), not seen on the Go: the RPMs of 62d5e90 in stream `dev`, with #109, #120, #124 (the terminal's cursor),
