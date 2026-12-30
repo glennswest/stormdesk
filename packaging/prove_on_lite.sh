@@ -64,6 +64,8 @@ def rules_of_pam(console, screen, logged, size):
         screen.look(name)
 
     console.run("pam-session", f"journalctl -b --no-pager | grep 'pam_unix(stormdesk:session): session opened for user {user}'")
+    # With somebody else there, the login on the screen has nobody chosen (LOGIN-001), and a password goes nowhere.
+    console.run("pam-alone", "for F in passwd shadow; do grep -v '^bob:' /etc/$F >/run/$F; cat /run/$F >/etc/$F; rm /run/$F; done; ! grep '^bob:' /etc/passwd /etc/shadow && grep -c '^" + user + ":' /etc/shadow")
     screen.press("meta_l")
     time.sleep(3)
     screen.click(80, size[1] - 96, size)
