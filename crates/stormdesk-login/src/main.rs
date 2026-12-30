@@ -86,13 +86,17 @@ fn main() -> Result<()> {
     }
     let files = Files("/etc".into());
     if !tabs {
-        let login = Login::new(files.clone(), None);
+        let login = Login::new(files.clone(), None, run::PAM_SESSION.into());
         let terminal = Terminal(terminal.unwrap_or(1));
         match serve_terminal(&login, &files, terminal, false, true) {}
     }
     let log = Arc::new(Log::default());
     log::follow(&log).context("following the log")?;
-    let login = Login::new(files.clone(), Some(Boot::new(stages::FILE.into(), log)));
+    let login = Login::new(
+        files.clone(),
+        Some(Boot::new(stages::FILE.into(), log)),
+        run::PAM_SESSION.into(),
+    );
     // BOOT-008: a terminal that is open is in use, so nobody starts a login of their own on it.
     let _held: Vec<std::fs::File> = (BOOT_TAB..=LAST_TAB)
         .filter_map(|tab| run::hold(Terminal(tab)).ok())
@@ -178,7 +182,13 @@ fn serve_terminal(
         let began = Instant::now();
         let ended = greet(login, files, terminal, std::mem::take(&mut keep)).and_then(|who| {
             who.map_or(Ok(()), |account| {
-                let ended = session(&account, files, terminal, run::start);
+                // LOGIN-016.
+                let start: Start = if login.has_pam() {
+                    run::start_checked
+                } else {
+                    run::start
+                };
+                let ended = session(&account, files, terminal, start);
                 login.left(account.uid);
                 follow(ended?);
                 Ok(())
@@ -222,7 +232,7 @@ fn log_in_automatically(login: &Login, files: &Files, terminal: Terminal) -> Res
     Ok(())
 }
 
-/// How a session is started: [`run::start`] or [`run::start_automatic`].
+/// How a session is started: [`run::start`], [`run::start_checked`] or [`run::start_automatic`].
 type Start = fn(
     &Account,
     &[u32],

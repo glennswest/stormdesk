@@ -24,13 +24,14 @@ use crate::accounts::Account;
 pub const BECOME: &str = "--become";
 /// The first argument of the start inside a PAM session (LOGIN-014, ADR-0019).
 pub const WITHIN: &str = "--within";
-/// Opens a PAM session, as root: `SERVICE USER TTY PROGRAM [ARGUMENT...]`. It ends as the program does.
+/// Opens a PAM session, as root: `[--authenticated] SERVICE USER TTY PROGRAM [ARGUMENT...]`. It ends as the
+/// program does. With `--check` in front and no program it checks a password ([`crate::auth::ask_pam`]).
 pub const PAM_SESSION: &str = "/usr/libexec/pam-session";
-const PAM_SERVICE: &str = "stormdesk-autologin";
+const AUTOMATIC_SERVICE: &str = "stormdesk-autologin";
 /// How [`PAM_SESSION`] ends when PAM refuses; the program has not run then.
 pub const REFUSED: i32 = 77;
 
-const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+pub(crate) const PATH: &str = "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /// How long a program that was asked to end may take.
 const GRACE: Duration = Duration::from_secs(5);
 /// How long after a session its user's other programs are given to end.
@@ -239,12 +240,32 @@ pub fn start_automatic(
     env: Vec<(&'static str, OsString)>,
     program: &[OsString],
 ) -> io::Result<Child> {
+    let command = pam_session(&[AUTOMATIC_SERVICE], account, terminal)?;
+    spawn(command, account, groups, terminal, env, program)
+}
+
+/// As [`start`], in a session of PAM for `account`, whose password PAM has checked (LOGIN-016).
+pub fn start_checked(
+    account: &Account,
+    groups: &[u32],
+    terminal: Terminal,
+    env: Vec<(&'static str, OsString)>,
+    program: &[OsString],
+) -> io::Result<Child> {
+    let how = ["--authenticated", crate::auth::PAM_SERVICE];
+    let command = pam_session(&how, account, terminal)?;
+    spawn(command, account, groups, terminal, env, program)
+}
+
+/// This program again, within a session of PAM of the service that `how` ends with.
+fn pam_session(how: &[&str], account: &Account, terminal: Terminal) -> io::Result<Command> {
     let mut command = Command::new(PAM_SESSION);
     command
-        .args([PAM_SERVICE, &account.name, &format!("tty{}", terminal.0)])
+        .args(how)
+        .args([&account.name, &format!("tty{}", terminal.0)])
         .arg(std::env::current_exe()?)
         .arg(WITHIN);
-    spawn(command, account, groups, terminal, env, program)
+    Ok(command)
 }
 
 /// In the start inside a PAM session: start the user's session, and end what is left of it when it has
@@ -421,6 +442,24 @@ mod tests {
             io::ErrorKind::InvalidInput
         );
         assert_eq!(run(&["1", "1", "1", "/"]), io::ErrorKind::InvalidInput);
+    }
+
+    /// LOGIN-014, LOGIN-016: what `pam-session` is asked.
+    #[test]
+    fn a_session_of_pam() {
+        let args = |how: &[&str]| {
+            let command = pam_session(how, &ann(), Terminal(3)).unwrap();
+            let args = command.get_args().map(|a| a.to_string_lossy().into_owned());
+            args.collect::<Vec<_>>()
+        };
+        let own = std::env::current_exe().unwrap();
+        let own = own.to_str().unwrap();
+        let service = AUTOMATIC_SERVICE;
+        assert_eq!(args(&[service]), [service, "ann", "tty3", own, WITHIN]);
+        assert_eq!(
+            args(&["--authenticated", "stormdesk"]),
+            ["--authenticated", "stormdesk", "ann", "tty3", own, WITHIN]
+        );
     }
 
     fn base(name: &str) -> (PathBuf, u32, u32) {

@@ -22,6 +22,8 @@
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 - **fix:** an icon in the accent's colour is seen in the menu's chosen row (#109).
+- **feat:** a login with a password goes through PAM where the system has `pam-session`, so the rules in `/etc/pam.d` count
+  at the display too. The service is `stormdesk`. A password that has to be changed is said to be (#146, ADR-0020).
 - **fix:** the login's clock counts the hours as the desktop's does: 3:20 PM where the machine's language writes it so (#109, #117).
 
 ### 2026-12-29 (from the boot screen to the login)

@@ -127,8 +127,15 @@ if grep -q drm-test-auto /proc/cmdline; then
   sed -i 's/^ann:[^:]*:/ann:*:/' /etc/shadow
   cat > /usr/libexec/pam-session <<'PAM'
 #!/bin/bash
+if [ \"$1\" = --check ]; then
+  read -r password
+  echo \"pam-session: check $2 $3 $4\"
+  [ \"$2 $3 $password\" = 'stormdesk ann old' ] && exit 78
+  [ \"$2 $3 $password\" = 'stormdesk ann storm' ] || exit 77
+  exit 0
+fi
 echo \"pam-session: open $1 $2 $3\"
-[ \"$1 $2\" = 'stormdesk-autologin ann' ] || exit 77
+[ \"$1\" = --authenticated ] && shift && [ \"$1 $2\" = 'stormdesk ann' ] || [ \"$1 $2\" = 'stormdesk-autologin ann' ] || exit 77
 shift 3
 \"$@\"
 code=$?
@@ -740,6 +747,20 @@ fn check_automatic(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log("pam-session: closed, 0", 1)?;
     vm.wait_for("the greeter after the logout", STEP, greeter)?;
     println!("    logged in without being asked, the greeter after the logout: seen");
+    // LOGIN-016: no password in /etc/shadow opens this account, but PAM says yes to one.
+    std::thread::sleep(Duration::from_secs(1));
+    vm.type_line("old")?;
+    vm.wait_for_log("the password has to be changed", 1)?;
+    picture(vm, "has-to-change")?;
+    vm.type_line("wrong")?;
+    vm.wait_for_log("a login was refused", 1)?;
+    std::thread::sleep(Duration::from_secs(1));
+    log_in(vm, 1)?;
+    vm.wait_for_log("pam-session: open --authenticated stormdesk ann", 1)?;
+    log_out(vm, size, ROW_ABOVE)?;
+    vm.wait_for_log("pam-session: closed, 0", 2)?;
+    vm.wait_for("the greeter after that", STEP, greeter)?;
+    println!("    a login through PAM, and a password that has to be changed: seen");
     Ok(())
 }
 

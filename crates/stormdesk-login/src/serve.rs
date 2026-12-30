@@ -19,13 +19,16 @@ use stormdesk_proto::login::{GreeterRequest, LOGIN_TAB, LoginReply, Stage};
 use tracing::{info, warn};
 
 use crate::accounts::{self, Account};
-use crate::auth;
+use crate::auth::{self, Answer};
 use crate::lockout::Lockout;
 use crate::log::Log;
 use crate::stages;
 
 /// How long the greeter may take over one message once it has begun.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// LOGIN-016: what the greeter shows for a password that has to be changed.
+const HAS_TO_CHANGE: &str = "Your password has to be changed first. Do that on a console.";
 
 /// Where the account files are; `/etc`, but in tests.
 #[derive(Debug, Clone)]
@@ -91,6 +94,8 @@ pub struct Login {
     sessions: Mutex<HashMap<u32, u8>>,
     /// Where the display has tabs.
     boot: Option<Boot>,
+    /// The system's `pam-session`, which checks passwords where it is there (LOGIN-016).
+    pam: PathBuf,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -98,8 +103,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Login {
-    pub fn new(files: Files, boot: Option<Boot>) -> Self {
+    pub fn new(files: Files, boot: Option<Boot>, pam: PathBuf) -> Self {
         Self {
+            pam,
             files,
             lockout: Mutex::default(),
             sessions: Mutex::default(),
@@ -109,6 +115,11 @@ impl Login {
 
     pub fn boot(&self) -> Option<&Boot> {
         self.boot.as_ref()
+    }
+
+    /// Whether PAM checks the passwords, and has a session for who logs in.
+    pub fn has_pam(&self) -> bool {
+        self.pam.is_file()
     }
 
     /// The first login has something to show: the boot screen leads to it.
@@ -135,8 +146,36 @@ impl Login {
         Ok(account)
     }
 
-    /// LOGIN-003 to LOGIN-005.
-    fn check(&self, name: &str, password: &str, now: Instant) -> Result<Account, LoginReply> {
+    /// LOGIN-003, LOGIN-016: whether `password` is that of `account`, which is `None` where nobody can log in by
+    /// the name typed.
+    fn ask(&self, account: Option<&Account>, password: &str, terminal: u8) -> Answer {
+        if self.has_pam() {
+            let name = account.map(|a| a.name.as_str());
+            return auth::ask_pam(&self.pam, name, password, terminal).unwrap_or_else(|e| {
+                warn!(%e, "asking PAM");
+                Answer::Wrong
+            });
+        }
+        let shadow = self.files.read("shadow");
+        let today = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() / 86_400);
+        let hash = account.and_then(|a| accounts::password_hash(&shadow, &a.name, today));
+        if auth::is_right(password, hash) {
+            Answer::Right
+        } else {
+            Answer::Wrong
+        }
+    }
+
+    /// LOGIN-003 to LOGIN-005, LOGIN-016.
+    fn check(
+        &self,
+        name: &str,
+        password: &str,
+        terminal: u8,
+        now: Instant,
+    ) -> Result<Account, LoginReply> {
         let refused = |wait: Option<Duration>| LoginReply::Refused {
             wait_seconds: wait.map_or(0, |w| {
                 u32::try_from(w.as_millis().div_ceil(1000)).unwrap_or(u32::MAX)
@@ -151,19 +190,19 @@ impl Login {
             .accounts()
             .into_iter()
             .find(|a| a.name == name && a.uid != 0 && a.has_shell());
-        let shadow = self.files.read("shadow");
-        let today = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() / 86_400);
-        let hash = account
-            .as_ref()
-            .and_then(|a| accounts::password_hash(&shadow, &a.name, today));
-        // Always checked, so that the time taken does not tell whether the account exists.
-        let right = auth::is_right(password, hash);
+        // Always asked, so that the time taken does not tell whether the account exists.
+        let answer = self.ask(account.as_ref(), password, terminal);
         match account {
-            Some(account) if right => {
+            Some(account) if answer == Answer::Right => {
                 lock(&self.lockout).right(name);
                 Ok(account)
+            }
+            Some(account) if answer == Answer::HasToChange => {
+                lock(&self.lockout).right(name);
+                warn!(name = account.name, "the password has to be changed");
+                Err(LoginReply::Failed {
+                    message: HAS_TO_CHANGE.into(),
+                })
             }
             _ => {
                 let mut lockout = lock(&self.lockout);
@@ -198,7 +237,7 @@ impl Login {
                 }
                 GreeterRequest::Login { name, password } => {
                     match self
-                        .check(&name, &password, Instant::now())
+                        .check(&name, &password, terminal, Instant::now())
                         .and_then(|account| self.enter(account, terminal))
                     {
                         Ok(account) => {
@@ -309,7 +348,7 @@ mod tests {
     #[test]
     fn refusals() {
         let files = files("refusals");
-        let login = Login::new(files.clone(), None);
+        let login = Login::new(files.clone(), None, PathBuf::new());
         let now = Instant::now();
         let same = Err(LoginReply::Refused { wait_seconds: 0 });
         for (name, password) in [
@@ -318,18 +357,58 @@ mod tests {
             ("bob", "storm desk"),
             ("ann", "wrong"),
         ] {
-            assert_eq!(login.check(name, password, now), same, "{name}");
+            assert_eq!(login.check(name, password, 1, now), same, "{name}");
         }
-        assert!(login.check("ann", "storm desk", now).is_ok());
+        assert!(login.check("ann", "storm desk", 1, now).is_ok());
         for _ in 0..5 {
-            let _ = login.check("ann", "wrong", now);
+            let _ = login.check("ann", "wrong", 1, now);
         }
         assert_eq!(
-            login.check("ann", "storm desk", now),
+            login.check("ann", "storm desk", 1, now),
             Err(LoginReply::Refused { wait_seconds: 30 })
         );
         let later = now + Duration::from_secs(30);
-        assert!(login.check("ann", "storm desk", later).is_ok());
+        assert!(login.check("ann", "storm desk", 1, later).is_ok());
+        fs::remove_dir_all(files.0).unwrap();
+    }
+
+    /// LOGIN-016-a, LOGIN-016-b: PAM decides where it is there, whatever `/etc/shadow` says, but not about who
+    /// is no user.
+    #[test]
+    fn login_016_pam_decides() {
+        let files = files("pam");
+        let pam = files.0.join("pam-session");
+        let asked = files.0.join("asked");
+        let script = format!(
+            "#!/bin/sh\nread -r p\necho \"$* $p\" >> {}\ncase $p in\n  yes) exit 0;;\n  old) exit 78;;\nesac\nexit 77\n",
+            asked.display()
+        );
+        fs::write(&pam, script).unwrap();
+        fs::set_permissions(&pam, fs::Permissions::from_mode(0o755)).unwrap();
+        let login = Login::new(files.clone(), None, pam.clone());
+        assert!(login.has_pam());
+        let check = |name, password| login.check(name, password, 3, Instant::now());
+        let refused = Err(LoginReply::Refused { wait_seconds: 0 });
+        assert_eq!(check("ann", "yes").unwrap().name, "ann");
+        assert_eq!(check("ann", "storm desk"), refused);
+        for nobody in ["root", "off", "bob", "--check"] {
+            assert_eq!(check(nobody, "yes"), refused, "{nobody}");
+            assert_eq!(check(nobody, "old"), refused, "{nobody}");
+        }
+        let Err(LoginReply::Failed { message }) = check("ann", "old") else {
+            panic!("a password that has to be changed");
+        };
+        assert_eq!(message, HAS_TO_CHANGE);
+        let asked = fs::read_to_string(asked).unwrap();
+        let lines: Vec<&str> = asked.lines().collect();
+        assert_eq!(lines[0], "--check stormdesk ann tty3 yes");
+        assert_eq!(lines.len(), 11, "each was asked about: {asked}");
+        for name in ["root", "off", "bob"] {
+            assert!(!asked.contains(name), "{name} is in PAM's log: {asked}");
+        }
+        // One that does not start lets nobody in, also not by our own check.
+        fs::set_permissions(&pam, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(check("ann", "storm desk"), refused);
         fs::remove_dir_all(files.0).unwrap();
     }
 
@@ -337,8 +416,8 @@ mod tests {
     #[test]
     fn login_012_a_one_session_each() {
         let files = files("sessions");
-        let login = Login::new(files.clone(), None);
-        let ann = || login.check("ann", "storm desk", Instant::now()).unwrap();
+        let login = Login::new(files.clone(), None, PathBuf::new());
+        let ann = || login.check("ann", "storm desk", 1, Instant::now()).unwrap();
         assert!(login.enter(ann(), 3).is_ok());
         let Err(LoginReply::Failed { message }) = login.enter(ann(), 5) else {
             panic!("logged in twice");
@@ -362,7 +441,7 @@ mod tests {
             source: "kernel".into(),
             text: "hello".into(),
         });
-        let login = Login::new(files.clone(), Some(Boot::new(status, log)));
+        let login = Login::new(files.clone(), Some(Boot::new(status, log)), PathBuf::new());
         let ask = |request: GreeterRequest, terminal| {
             let (mut greeter, mut daemon) = UnixStream::pair().unwrap();
             write_frame(&mut greeter, &request).unwrap();
@@ -422,7 +501,7 @@ mod tests {
         for r in &requests {
             write_frame(&mut greeter, r).unwrap();
         }
-        let outcome = Login::new(files.clone(), None)
+        let outcome = Login::new(files.clone(), None, PathBuf::new())
             .converse(&mut stream, 1)
             .unwrap();
         assert!(matches!(outcome, Outcome::LoggedIn(a) if a.name == "ann"));
@@ -434,7 +513,7 @@ mod tests {
         assert_eq!(reply, LoginReply::Accepted);
         drop(greeter);
         assert_eq!(
-            Login::new(files.clone(), None)
+            Login::new(files.clone(), None, PathBuf::new())
                 .converse(&mut stream, 1)
                 .unwrap(),
             Outcome::Gone

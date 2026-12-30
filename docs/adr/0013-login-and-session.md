@@ -1,6 +1,6 @@
 # ADR-0013: Login is a daemon of our own; the greeter is an unprivileged client of our compositor
 
-Status: Accepted
+Status: Accepted; "PAM is not used" is replaced by ADR-0020
 
 ## Context
 #81 needs a way from a started machine to a user's desktop. The first image to carry stormdesk has

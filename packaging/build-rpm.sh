@@ -23,7 +23,7 @@ for p in compositor shell settings settingsd notifyd open bus session greeter lo
 done
 install -D -m 644 data/wayland-sessions/stormdesk.desktop "$stage/usr/share/wayland-sessions/stormdesk.desktop"
 for u in data/systemd/user/*; do install -D -m 644 "$u" "$stage/usr/lib/systemd/user/${u##*/}"; done
-install -D -m 644 data/pam.d/stormdesk-autologin "$stage/etc/pam.d/stormdesk-autologin"
+for f in stormdesk stormdesk-autologin; do install -D -m 644 "data/pam.d/$f" "$stage/etc/pam.d/$f"; done
 # Who is logged in is in /etc/stormdesk/login.conf, which no package has: an upgrade must not reset it (#132).
 install -d -m 755 "$stage/etc/stormdesk"
 install -D -m 755 packaging/early-files.sh "$stage/usr/libexec/stormdesk/early-files"

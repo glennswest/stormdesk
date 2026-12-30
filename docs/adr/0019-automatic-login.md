@@ -1,6 +1,6 @@
 # ADR-0019: The automatic login goes through PAM, in a process of its own
 
-Status: Accepted
+Status: Accepted; "Logins with a password stay as they are" is replaced by ADR-0020
 
 ## Context
 The owner wants a machine that starts to a user's desktop without a password being asked for or stored (#132).
