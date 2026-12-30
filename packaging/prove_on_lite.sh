@@ -44,7 +44,7 @@ proof.write_text(head + '''def display_manager(console, screen, greeter):
     console.run("dm-greeters", f"{greeters} >/run/dm-greeters; cat /run/dm-greeters; test -s /run/dm-greeters")
     console.run("dm-restart", "systemctl restart display-manager && systemctl is-active display-manager stormdesk-login")
     console.run("dm-new", f"P={pid.format('stormdesk-login')}; echo $P after $(cat /run/dm-before); test $P != 0 && test $P != $(cat /run/dm-before)")
-    console.run("dm-greeter", f"{greeters} >/tmp/now; cat /tmp/now; ! grep -Fxf /run/dm-greeters /tmp/now && " + greeter)
+    console.run("dm-greeter", f"{greeters} >/tmp/now; cat /tmp/now; ! grep -Fxf /run/dm-greeters /tmp/now || exit 1; " + greeter)
     time.sleep(6)
     if (count := screen.colours("restarted")) < 20:
         raise ValueError(f"the screen has {count} colours and no login on it after the restart of display-manager")
