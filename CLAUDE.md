@@ -162,8 +162,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   #125 (the scale from the monitor's size, the pointer), #126 (the packages' modes, done) and #131 (P0: the login is also
   `display-manager.service`, by a link in the greeter's package; `packaging/prove_alias.sh` with rustysd). Tested in QEMU at 1800 × 1200. #131 is done: status and restart by that name
   seen in StormCOS Lite's desktop image on StormKernel and Linux (2026-12-30, faef683, `packaging/prove_on_lite.sh`).
-- Code complete, built and tested with a stand-in for `pam-session` (2026-12-30, 96924e4), not published: #146 (P0), a login with a password goes
-  through PAM (ADR-0020, LOGIN-016). Left: `packaging/prove_on_lite.sh` through its checks of PAM's rules, then publishing after the Go's upgrade.
+- Done (2026-12-30, 96924e4), not published until the Go has upgraded: #146 (P0), a login with a password goes through PAM (ADR-0020, LOGIN-016).
+  Proven with Lite's real `pam-session` in its desktop image on StormKernel and Linux in QEMU (b80c84d, sc-build-9c7a956b64,
+  `packaging/prove_on_lite.sh`). It needs `lite-pam-session` 0.1.0-20261230085634 or newer, which is in `appstream-dev`.
 - Published (2026-12-28, 32278c8), proven on StormKernel in QEMU by the stormcos-lite session, not seen on the Go: #132, the
   automatic login (ADR-0019, LOGIN-013 to LOGIN-015, SET-010), through the system's `pam-session`. `lite-desktop` in
   `appstream-dev` brings it to the Go and writes `login.conf` there.
