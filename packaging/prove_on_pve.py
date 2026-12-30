@@ -7,6 +7,7 @@
 The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots twice:
   password   the password is typed on the login; menu, terminal and logout by the pointer
   automatic  the automatic login (LOGIN-013); menu and terminal by the pointer, `uname -a` typed in it, logout
+The machine has no network card, so the boot screen stays, and says so (BOOT-004): "Log in" is clicked on it first.
 root on the serial console says when each of these is due, and checks what came of it. The pictures are in OUTPUT, for
 somebody to look at, and stormcentral keeps those of each run in its Screenbook.
 """
@@ -26,7 +27,7 @@ SIZE = (1280, 800)  # What the firmware gives the standard VGA card there.
 USER = "ann"
 LEASE = 1500
 # The places are those of our own test (xtask/src/drm_vm/login.rs).
-CLICKS = {"menu": (40, SIZE[1] - 20), "terminal": (80, SIZE[1] - 496), "menu-again": (40, SIZE[1] - 20), "log-out": (80, SIZE[1] - 96)}
+CLICKS = {"log-in": (696, 608), "menu": (40, SIZE[1] - 20), "terminal": (80, SIZE[1] - 496), "menu-again": (40, SIZE[1] - 20), "log-out": (80, SIZE[1] - 96)}
 LOG = "journalctl -b -u stormdesk-login --no-pager"
 
 
@@ -64,19 +65,22 @@ class Boot:
             path.write_text(click(place))
             inputs += ["--input-after", f"due-{name}-42", "--input", str(path)]
         self.log = (output / "run.log").open("wb")
-        self.run = subprocess.Popen(
+        self.command = (
             ["stormcentral", "testhost", "boot", MACHINE, "--project", "stormdesk", "--image", str(disk), "--disk-bus", "ahci",
              "--display", "std", "--usb-controller", "xhci", "--usb-tablet", "--serial", "--lease", str(LEASE),
-             "--expect", "proof-passed-42", "--fail", "proof-failed-42", "--type", typed + "\\n", "--type-after", "due-type-42", *inputs],
-            stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log)
+             "--expect", "proof-passed-42", "--fail", "proof-failed-42", "--type", typed + "\\n", "--type-after", "due-type-42", *inputs])
+        self.start()
         self.console, self.id = None, self.started()
         print(f"  run {self.id}", flush=True)
         self.attach()
-        self.wait(r"login: ", 400)
+        self.wait(r"login:", 400)  # The kernel may say something right after it.
         self.type("root\r")
-        self.wait(r"Password: ", 30)
+        self.wait(r"Password:", 30)
         self.type(password + "\r")
         self.wait(r"lite# ", 60)
+
+    def start(self):
+        self.run = subprocess.Popen(self.command, stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log)
 
     def started(self):
         # The image goes to the machine first, and the machine may be in use.
@@ -85,7 +89,11 @@ class Boot:
             if found:
                 return found[1]
             if self.run.poll() is not None:
-                raise ValueError("no boot: " + (self.output / "run.log").read_text(errors="replace")[-600:])
+                said = (self.output / "run.log").read_text(errors="replace")
+                if not said.rstrip().endswith("one run at a time"):
+                    raise ValueError("no boot: " + said[-600:])
+                time.sleep(15)
+                self.start()
             time.sleep(1)
         raise ValueError("the boot did not start in 15 minutes")
 
@@ -200,7 +208,11 @@ def ready(boot):
     # The boot screen, whose program has the same name, gives way to the login when every stage is done.
     done = """case "$(cat /run/boot-status)" in *'"System services"'*'"done"'*) true;; *) false;; esac"""
     boot.check("booted", until(done, 240), 260)
+    boot.check("no-network", "grep -i 'no network card' /run/boot-status")
     boot.check("greeter", until(runs("stormdesk-greeter"), 60))
+    time.sleep(8)
+    boot.look("boot")
+    boot.due("log-in")
 
 
 def with_password(boot):
