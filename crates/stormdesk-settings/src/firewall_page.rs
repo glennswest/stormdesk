@@ -217,9 +217,20 @@ impl System {
 enum Change {
     Power(bool),
     Panic(bool),
-    Net { name: String, zone: String },
-    Service { zone: String, name: String, on: bool },
-    Port { zone: String, port: String, on: bool },
+    Net {
+        name: String,
+        zone: String,
+    },
+    Service {
+        zone: String,
+        name: String,
+        on: bool,
+    },
+    Port {
+        zone: String,
+        port: String,
+        on: bool,
+    },
     Reset,
 }
 
@@ -231,8 +242,16 @@ impl Change {
             "power" => Self::Power(on),
             "panic" => Self::Panic(on),
             "net" => Self::Net { name: what, zone },
-            "service" => Self::Service { zone, name: what, on },
-            "port" if is_port(&what) => Self::Port { zone, port: what, on },
+            "service" => Self::Service {
+                zone,
+                name: what,
+                on,
+            },
+            "port" if is_port(&what) => Self::Port {
+                zone,
+                port: what,
+                on,
+            },
             "port" => return Err("A port is a number from 1 to 65535, or two as 6000-6010.".into()),
             "reset" => Self::Reset,
             _ => return Err(format!("There is no change called {kind}.")),
@@ -298,12 +317,18 @@ impl Change {
         match self {
             Self::Power(on) => {
                 let verb = if *on { "enable" } else { "disable" };
-                vec![["systemctl", verb, "--now", "firewalld.service"].map(Into::into).into()]
+                vec![
+                    ["systemctl", verb, "--now", "firewalld.service"]
+                        .map(Into::into)
+                        .into(),
+                ]
             }
             Self::Panic(true) => vec![firewall(&["--panic-on".into()])],
             Self::Panic(false) => vec![firewall(&["--panic-off".into()])],
             Self::Net { name, zone } => both(zone, format!("--change-interface={name}")),
-            Self::Service { zone, name, on } => both(zone, format!("--{}-service={name}", verb(on))),
+            Self::Service { zone, name, on } => {
+                both(zone, format!("--{}-service={name}", verb(on)))
+            }
             Self::Port { zone, port, on } => both(zone, format!("--{}-port={port}", verb(on))),
             Self::Reset => vec![firewall(&["--reset-to-defaults".into()])],
         }
@@ -469,7 +494,9 @@ mod tests {
         assert_eq!(s.ports, ["8080/tcp"]);
         assert!(system.status("public").unwrap().services.is_empty());
         let off = System {
-            ask: ["sh", "-c", "echo 'not running' >&2; exit 252"].map(Into::into).into(),
+            ask: ["sh", "-c", "echo 'not running' >&2; exit 252"]
+                .map(Into::into)
+                .into(),
             ..system.clone()
         };
         assert_eq!(off.status("").unwrap(), Status::default());
@@ -489,7 +516,10 @@ mod tests {
         let log = || std::fs::read_to_string(dir.join("log")).unwrap_or_default();
         let samba = Change::of("service", "samba", "home", true).unwrap();
         let refused = system.change(&samba, "wrong").unwrap_err();
-        assert!(refused.starts_with("Not changed: the password"), "{refused}");
+        assert!(
+            refused.starts_with("Not changed: the password"),
+            "{refused}"
+        );
         assert_eq!(log(), "");
         system.change(&samba, "right").unwrap();
         assert_eq!(
@@ -509,7 +539,10 @@ mod tests {
     fn set_016_c_the_question_says_what_is_exposed() {
         let ask = |k: &str, what: &str, zone: &str, on| Change::of(k, what, zone, on).unwrap();
         let off = ask("power", "", "", false);
-        assert!(off.question().contains("can then be reached from every network"));
+        assert!(
+            off.question()
+                .contains("can then be reached from every network")
+        );
         assert_eq!(
             off.commands(),
             [["systemctl", "disable", "--now", "firewalld.service"]]
@@ -526,7 +559,16 @@ mod tests {
         for good in ["80/tcp", "65535/udp", "6000-6010/tcp"] {
             assert!(is_port(good), "{good}");
         }
-        for bad in ["", "80", "0/tcp", "65536/tcp", "+80/tcp", "80/tcp x", "9-8/tcp", "a/udp"] {
+        for bad in [
+            "",
+            "80",
+            "0/tcp",
+            "65536/tcp",
+            "+80/tcp",
+            "80/tcp x",
+            "9-8/tcp",
+            "a/udp",
+        ] {
             assert!(!is_port(bad), "{bad}");
         }
     }

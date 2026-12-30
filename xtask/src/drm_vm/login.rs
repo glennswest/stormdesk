@@ -399,11 +399,18 @@ fn check_dense(vm: &mut Vm) -> Result<()> {
     })?;
     picture(vm, "firewall-asked")?;
     vm.keys(&["esc"])?;
+    vm.wait_for("the question gone", STEP, |s| {
+        !is(s, w / 2 - 400, 2 * 296, LIGHT.surface[2]) && is(s, w - 40, h - 120, LIGHT.surface[0])
+    })?;
+    // What is behind the question changes a little as it goes.
+    std::thread::sleep(Duration::from_secs(1));
     vm.point(w - 2 * 20, 2 * 16, (w, h))?;
     vm.click()?;
     vm.wait_for("the Firewall page closed", STEP, |s| {
         !is(s, w - 40, h - 120, LIGHT.surface[0])
     })?;
+    // A click while the window goes would be on it, and nothing would have the keyboard (COMP-005).
+    std::thread::sleep(Duration::from_secs(1));
     vm.point(w / 2, h / 2 + 200, (w, h))?;
     vm.click()?;
     vm.point(160, h - 2 * 496, (w, h))?;
