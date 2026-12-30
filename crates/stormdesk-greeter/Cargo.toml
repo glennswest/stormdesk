@@ -16,6 +16,8 @@ name = "stormdesk-greeter"
 path = "src/main.rs"
 
 [dependencies]
+# The clock counts the hours as the desktop's does.
+stormdesk-model.workspace = true
 stormdesk-platform.workspace = true
 stormdesk-proto.workspace = true
 stormdesk-theme.workspace = true

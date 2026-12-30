@@ -14,7 +14,7 @@ there, and `stormdesk-login` checks the answer and starts the session (#81, ADR-
 ## Requirements
 | ID | Level | Phase | Requirement |
 |---|---|---|---|
-| LOGIN-001 | MUST | M1 | The greeter fills the screen and shows, in a card in the middle, who logs in (a picture with the first letter, the name), the password field and the Log in button. With one account it is chosen already and the password field has the keyboard; with several the card lists them first, for the pointer or the arrow keys and Enter; "Somebody else" asks for a name. Behind the card is the desktop's background (THEME-008), dark. A bar along the foot has the operating system's logo and name (THEME-010), the machine's name, About, the keyboard layout, the date and time and the power button. Nothing else shows, and no bar with the boot screen's tabs (BOOT-001). (#109) |
+| LOGIN-001 | MUST | M1 | The greeter fills the screen and shows, in a card in the middle, who logs in (a picture with the first letter, the name), the password field and the Log in button. With one account it is chosen already and the password field has the keyboard; with several the card lists them first, for the pointer or the arrow keys and Enter; "Somebody else" asks for a name. Behind the card is the desktop's background (THEME-008), dark. A bar along the foot has the operating system's logo and name (THEME-010), the machine's name, About, the keyboard layout, the date and time (the hours counted as the machine's language has them, as the desktop's clock does by default, PANEL-003) and the power button. Nothing else shows, and no bar with the boot screen's tabs (BOOT-001). (#109) |
 | LOGIN-002 | MUST | M1 | Listed are accounts with a user ID from 1000 to 59999 and a shell that is not `nologin` or `false`, by full name where there is one. root is not listed. |
 | LOGIN-003 | MUST | M1 | A password is right when it matches the account's hash in `/etc/shadow`. An account that is locked, expired, has no password or has a hash of another format cannot log in. |
 | LOGIN-004 | MUST | M1 | A refusal says the same thing whatever the reason, and an unknown name takes as long as a wrong password. |
@@ -42,6 +42,8 @@ switched off, then those are still there and the last choice is the one that cou
 the top, and a password typed with Enter is that account's.
 **LOGIN-001-c** — Given two accounts, when Down and Enter are pressed and a password is typed, then it is the
 second one's.
+**LOGIN-001-d** — Given 15:20 and a machine in US English, then the greeter's clock reads 3:20 PM; in German,
+15:20.
 **LOGIN-010-a** — Given the greeter, when the power button is clicked, then it asks; Esc does nothing more,
 Enter shuts the machine down.
 **LOGIN-002-a** — Given root, a daemon with `/sbin/nologin` and two users, then the two users are listed.

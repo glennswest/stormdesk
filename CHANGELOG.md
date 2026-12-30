@@ -22,6 +22,7 @@
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 - **fix:** an icon in the accent's colour is seen in the menu's chosen row (#109).
+- **fix:** the login's clock counts the hours as the desktop's does: 3:20 PM where the machine's language writes it so (#109, #117).
 
 ### 2026-12-29 (from the boot screen to the login)
 - **fix:** the boot screen stays until the login is there, also on a machine that takes longer than 5 seconds for it. The

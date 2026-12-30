@@ -59,6 +59,14 @@ impl Regional {
             .contains(&territory),
         }
     }
+
+    /// Those of the locale the time is written in, `var` being how the environment is read.
+    pub fn of_environment(var: impl Fn(&str) -> Option<String>) -> Self {
+        let locale = ["LC_ALL", "LC_TIME", "LANG"]
+            .into_iter()
+            .find_map(|name| var(name).filter(|v| !v.is_empty()));
+        Self::of(&locale.unwrap_or_default())
+    }
 }
 
 /// The time as the clock shows it.
@@ -204,5 +212,20 @@ mod tests {
         assert_eq!(Regional::of("de_DE@euro"), Regional::default());
         assert_eq!(Regional::of("C.UTF-8"), Regional::default());
         assert_eq!(Regional::of(""), Regional::default());
+    }
+
+    #[test]
+    fn the_locale_of_the_time_comes_first() {
+        let of = |set: &[(&str, &str)]| {
+            Regional::of_environment(|name| {
+                let found = set.iter().find(|(n, _)| *n == name);
+                found.map(|(_, v)| (*v).to_owned())
+            })
+        };
+        let us = Regional::of("en_US");
+        assert_eq!(of(&[("LANG", "en_US.UTF-8")]), us);
+        assert_eq!(of(&[("LANG", "de_DE.UTF-8"), ("LC_TIME", "en_US")]), us);
+        assert_eq!(of(&[("LC_ALL", ""), ("LANG", "en_US")]), us);
+        assert_eq!(of(&[]), Regional::default());
     }
 }

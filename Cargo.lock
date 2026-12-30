@@ -4564,6 +4564,7 @@ dependencies = [
  "slint",
  "slint-build",
  "stormdesk-compositor",
+ "stormdesk-model",
  "stormdesk-platform",
  "stormdesk-proto",
  "stormdesk-theme",

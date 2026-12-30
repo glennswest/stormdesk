@@ -5,9 +5,11 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use chrono::Timelike as _;
 use slint::{
     ComponentHandle as _, ModelRc, PlatformError, SharedString, Timer, TimerMode, VecModel,
 };
+use stormdesk_model::calendar::{self, Regional};
 use stormdesk_proto::login::{GreeterRequest, LoginReply, Person};
 
 use crate::link::{Compositor, Login, Terminals, Welcome};
@@ -70,6 +72,12 @@ fn layout_name(l: &str) -> SharedString {
         .iter()
         .find(|(id, _)| *id == l)
         .map_or_else(|| l.to_uppercase().into(), |(_, name)| (*name).into())
+}
+
+/// LOGIN-001: the date and the time, the hours as the desktop's clock counts them.
+fn clock_text(now: &chrono::DateTime<chrono::Local>, regional: Regional) -> String {
+    let time = calendar::time(now.hour(), now.minute(), regional.twelve_hours);
+    format!("{}  {time}", now.format("%A, %-d %B"))
 }
 
 /// The greeter on the screen.
@@ -185,10 +193,11 @@ impl View {
 
         let clock = Timer::default();
         let weak = window.as_weak();
+        let regional = Regional::of_environment(|v| std::env::var(v).ok());
         let tick = Rc::new(move || {
             if let Some(w) = weak.upgrade() {
                 let now = chrono::Local::now();
-                w.set_clock(now.format("%A, %-d %B  %H:%M").to_string().into());
+                w.set_clock(clock_text(&now, regional).into());
                 w.set_wait((w.get_wait() - 1).max(0));
             }
         });
@@ -221,6 +230,20 @@ mod tests {
         };
         assert_eq!(p("ann", "émile Lee"), ("émile Lee".into(), "É".into()));
         assert_eq!(p("ann", ""), ("ann".into(), "A".into()));
+    }
+
+    /// LOGIN-001-d: twice 12 hours where the machine's language writes them so, else 24.
+    #[test]
+    fn login_001_clock_by_the_locale() {
+        use chrono::TimeZone as _;
+        let now = chrono::Local
+            .with_ymd_and_hms(2026, 12, 30, 15, 20, 0)
+            .earliest()
+            .expect("a time that exists");
+        let shown = |locale| clock_text(&now, Regional::of(locale));
+        assert_eq!(shown("en_US.UTF-8"), "Wednesday, 30 December  3:20 PM");
+        assert_eq!(shown("de_DE.UTF-8"), "Wednesday, 30 December  15:20");
+        assert_eq!(shown("C.UTF-8"), "Wednesday, 30 December  15:20");
     }
 
     /// LOGIN-011: the machine's layouts come first, none twice.

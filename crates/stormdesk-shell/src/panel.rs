@@ -286,7 +286,7 @@ impl Shared {
             menu: RefCell::new(menu),
             favourites: RefCell::new(saved.favourites),
             all_workspaces: Cell::new(opts.settings.all_workspaces),
-            regional: Regional::of(&locale()),
+            regional: Regional::of_environment(|v| std::env::var(v).ok()),
             twelve_hours: Cell::new(opts.settings.twelve_hours),
             dark: Cell::new(false),
             reduce_motion: Cell::new(false),
@@ -1126,14 +1126,6 @@ fn apply(panel: &Panel, shared: &Shared, settings: &ShellSettings) {
     shared.set_all_workspaces(settings.all_workspaces);
     shared.twelve_hours.set(settings.twelve_hours);
     panel.set_clock(shared.clock_text(settings.edge.is_vertical()));
-}
-
-/// The locale the time is written in.
-fn locale() -> String {
-    ["LC_ALL", "LC_TIME", "LANG"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default()
 }
 
 /// How long from this many milliseconds into a second until just into the next, so that the clock shows
