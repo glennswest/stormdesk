@@ -798,8 +798,11 @@ pub fn run_wired(
         }
         slint::platform::update_timers_and_animations();
         panels.serve_panels(&qh);
-        panels.draw();
-        conn.flush().map_err(wl)?;
+        // Nothing more is drawn while the compositor has yet to read what there is.
+        if stormdesk_platform::send(&conn).map_err(wl)? {
+            panels.draw();
+            stormdesk_platform::send(&conn).map_err(wl)?;
+        }
         let wait = slint::platform::duration_until_next_timer_update()
             .unwrap_or(Duration::from_secs(1))
             .min(Duration::from_millis(100));

@@ -30,6 +30,7 @@
   logout, with a picture of each (#81).
 - **test:** the same proof with the boot screen in Lite's initramfs (`packaging/lite-boot-screen.patch`), the log, the second
   login, and the change to the login by itself on a machine with a network card (#82).
+- **fix:** a program, the panel or the login no longer ends when the compositor is too busy to read what it sends (#151).
 - **fix:** the display is not black for a moment, or for seconds on a busy machine, between the boot screen and the login or the
   desktop of an automatic login (#82, BOOT-010).
 - **fix:** the log on the boot screen's second tab shows no leftovers of colours, and a message that init writes to the kernel's log and

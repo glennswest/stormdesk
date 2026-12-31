@@ -252,7 +252,11 @@ impl Nested {
         }
         self.update_cursor();
         self.comp.flush()?;
-        self.conn.flush().map_err(host_error)?;
+        match self.conn.flush() {
+            // The host is busy. What is left goes the next time.
+            Err(WaylandError::Io(e)) if e.kind() == ErrorKind::WouldBlock => {}
+            sent => sent.map_err(host_error)?,
+        }
         Ok(!self.host.closed)
     }
 

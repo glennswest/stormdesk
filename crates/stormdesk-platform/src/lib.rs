@@ -89,6 +89,7 @@ use smithay_client_toolkit::{
     registry_handlers,
 };
 use tracing::{debug, warn};
+use wayland_client::backend::WaylandError;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard};
 use wayland_client::protocol::{
@@ -493,15 +494,20 @@ impl Platform for WaylandPlatform {
         app.quit = false;
         let result = loop {
             slint::platform::update_timers_and_animations();
-            let animating = app.draw();
-            if let Err(e) = self.conn.flush() {
-                break Err(PlatformError::Other(format!("wayland: {e}")));
-            }
+            // Nothing more is drawn while the compositor has yet to read what there is.
+            let drawn = send(&self.conn).and_then(|sent| {
+                let animating = sent && app.draw();
+                Ok((animating, sent && send(&self.conn)?))
+            });
+            let (animating, sent) = match drawn {
+                Ok(d) => d,
+                Err(e) => break Err(PlatformError::Other(format!("wayland: {e}"))),
+            };
             if app.quit {
                 break Ok(());
             }
             let next_timer = slint::platform::duration_until_next_timer_update();
-            let wait = if animating {
+            let wait = if animating || !sent {
                 Some(next_timer.map_or(FRAME, |t| t.min(FRAME)))
             } else {
                 next_timer
@@ -527,13 +533,24 @@ impl Platform for WaylandPlatform {
             .clipboard
             .borrow_mut()
             .set(&self.shared.qh, text, &clipboard);
-        if let Err(e) = self.conn.flush() {
+        // What does not go now goes with the loop's next turn.
+        if let Err(e) = send(&self.conn) {
             warn!(%e, "copy");
         }
     }
 
     fn clipboard_text(&self, clipboard: Clipboard) -> Option<String> {
         self.shared.clipboard.borrow().text(&self.conn, &clipboard)
+    }
+}
+
+/// Send the compositor what was asked of it. `false` where it is too busy to read all of it: the rest
+/// is kept, and goes with a later call.
+pub fn send(conn: &Connection) -> Result<bool, WaylandError> {
+    match conn.flush() {
+        Ok(()) => Ok(true),
+        Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
@@ -1102,7 +1119,41 @@ delegate_primary_selection!(App);
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
     use super::*;
+
+    struct Nothing;
+    wayland_client::delegate_noop!(Nothing: ignore wayland_client::protocol::wl_callback::WlCallback);
+
+    #[test]
+    fn a_busy_compositor_ends_no_program() {
+        use std::io::Read as _;
+
+        let (ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        theirs.set_nonblocking(true).unwrap();
+        let conn = Connection::from_socket(ours).unwrap();
+        let queue = conn.new_event_queue::<Nothing>();
+        // Requests nobody reads, until no more fit.
+        let mut asked = 0;
+        while send(&conn).unwrap() {
+            let _ = conn.display().sync(&queue.handle(), ());
+            asked += 1;
+            assert!(asked < 10_000_000, "the socket takes everything");
+        }
+        assert!(!send(&conn).unwrap(), "still full");
+        // Each request is three words.
+        let (mut read, mut buf) = (0, [0; 65536]);
+        while read < asked * 12 {
+            match theirs.read(&mut buf) {
+                Ok(n) => read += n,
+                Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock),
+            }
+            send(&conn).unwrap();
+        }
+        assert_eq!(read, asked * 12, "nothing is lost");
+        assert!(send(&conn).unwrap(), "all of it went");
+    }
 
     #[test]
     fn linux_buttons() {

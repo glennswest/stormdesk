@@ -250,6 +250,7 @@ def session(boot, typed):
     time.sleep(3)
     boot.look("menu-again")
     boot.due("log-out")
+    none_ended(boot)
     boot.check("logged-out", until(said("the session ended", 1), 40))
     owned = f"for P in /proc/[0-9]*; do test \"$(stat -c %U $P 2>/dev/null)\" = {USER} && echo yes; done | grep -q yes"
     boot.check("nothing-left", until(f"! ( {owned} )", 20) + f"; ! test -e /run/user/$(id -u {USER})/bus")
@@ -280,7 +281,13 @@ def without_network(boot):
     boot.look("boot-screen")
 
 
+def none_ended(boot):
+    """The compositor starts a program that ended again, so nothing else would tell (#151)."""
+    boot.check("none-ended", f"! {LOG} | grep 'the shell exited'")
+
+
 def log_in(boot):
+    none_ended(boot)
     time.sleep(8)
     boot.look("login")
     boot.due("type")
