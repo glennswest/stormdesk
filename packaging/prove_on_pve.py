@@ -282,8 +282,8 @@ def without_network(boot):
 
 
 def none_ended(boot):
-    """The compositor starts a program that ended again, so nothing else would tell (#151)."""
-    boot.check("none-ended", f"! {LOG} | grep 'the shell exited'")
+    """The compositor starts a program that ended again, so nothing else would tell (#151). SIGTERM is from us, after a login."""
+    boot.check("none-ended", f"! {LOG} | grep 'the shell exited' | grep -v SIGTERM")
 
 
 def log_in(boot):
