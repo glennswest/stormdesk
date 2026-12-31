@@ -25,4 +25,5 @@ compositor on one virtual terminal; COMP-021 lets compositors on several termina
   where that is not wanted runs `stormdesk-login` without `--tabs`.
 - Before the daemon runs, ADR-0015 has the display.
 - On a machine without virtual terminals there are no tabs.
-- Going from one tab to another may show the terminal between them for a moment.
+- Going from one tab to another may show the terminal between them for a moment, but not from the boot screen to the first
+  login (BOOT-010).

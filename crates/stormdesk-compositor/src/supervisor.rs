@@ -121,6 +121,8 @@ impl ShellSupervisor {
                 .stdout(std::io::stderr())
                 .args(&self.args)
                 .envs(self.env.iter().map(|(k, v)| (k, v)))
+                // It was for this compositor, not for one that a user may start.
+                .env_remove(stormdesk_proto::login::KEEP_ENV)
                 .spawn()
             {
                 Ok(child) => {

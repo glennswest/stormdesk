@@ -29,7 +29,7 @@ use smithay::reexports::drm::control::{
 };
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
-use stormdesk_proto::login::KEEP_ENV;
+use stormdesk_proto::login::{KEEP_ENV, KEEP_TO_FRAME};
 use tracing::{debug, info, warn};
 
 use crate::arrangement::{Monitor, MonitorMode, Rotation, natural_scale};
@@ -47,6 +47,15 @@ use crate::state::{OutputInfo, State};
 /// How long an earlier picture may wait for the first window: longer than a slow machine takes to show the
 /// greeter from a cold start (#135). Past it there is no window to wait for.
 const KEEP: Duration = Duration::from_secs(30);
+
+/// How long what the display shows already stays there (BOOT-010).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// Until our first frame.
+    Frame,
+    /// Until a window fills an output, or until this time.
+    Window(Instant),
+}
 
 /// Errors starting or running the DRM/KMS backend.
 #[derive(Debug, thiserror::Error)]
@@ -131,8 +140,19 @@ pub struct Drm {
     /// The compositor was asked to end.
     ended: bool,
     start: Instant,
-    /// What the display shows already stays until there is a window, or until this time.
-    keep: Option<Instant>,
+    /// Something else is on the display, and stays there for now.
+    keep: Option<Keep>,
+}
+
+/// Whether a window fills an output, but for what rounding at its scale takes.
+fn filled(state: &State) -> bool {
+    let outputs = state.outputs();
+    state.windows().iter().any(|w| {
+        outputs
+            .iter()
+            .filter(|o| w.output.as_ref() == Some(&o.name))
+            .any(|o| w.geometry.w + 1 >= o.geometry.w && w.geometry.h + 1 >= o.geometry.h)
+    })
 }
 
 impl std::fmt::Debug for Drm {
@@ -197,9 +217,15 @@ impl Drm {
             started: false,
             ended: false,
             start: Instant::now(),
-            keep: std::env::var_os(KEEP_ENV).map(|_| Instant::now() + KEEP),
+            keep: std::env::var_os(KEEP_ENV).map(|until| {
+                if until == KEEP_TO_FRAME {
+                    Keep::Frame
+                } else {
+                    Keep::Window(Instant::now() + KEEP)
+                }
+            }),
         };
-        if drm.keep.is_some() {
+        if matches!(drm.keep, Some(Keep::Window(_))) {
             // The window that comes takes the place of what is there: it does not fade in.
             drm.comp.state_mut().hold_still();
         }
@@ -346,6 +372,10 @@ impl Drm {
                 self.active = true;
                 self.resume_inputs();
                 let now = Instant::now();
+                // A compositor that started behind another has had no display to keep anything on.
+                if let Some(Keep::Window(end)) = &mut self.keep {
+                    *end = now + KEEP;
+                }
                 for card in &mut self.cards {
                     if let Err(e) = card.drm.activate(false) {
                         warn!(%e, "taking a display device back");
@@ -684,13 +714,19 @@ impl Drm {
         let now = Instant::now();
         let state = self.comp.state();
         // BOOT-010.
-        if self.keep.is_some_and(|end| now < end) && state.windows().is_empty() {
+        if let Some(Keep::Window(end)) = self.keep
+            && now < end
+            && !filled(state)
+        {
             for head in self.cards.iter_mut().flat_map(|c| &mut c.heads) {
                 head.next = now + head.frame();
             }
             return;
         }
-        self.keep = None;
+        // A display may be ours to open only later.
+        if self.cards.iter().any(|c| !c.heads.is_empty()) {
+            self.keep = None;
+        }
         for card in &mut self.cards {
             for head in &mut card.heads {
                 if !head.stale || head.in_flight || now < head.next {

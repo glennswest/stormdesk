@@ -717,7 +717,18 @@ fn check_good_boot(vm: &mut Vm) -> Result<()> {
     let on = |tab: usize| move |s: &Screen| s.at(96 * tab - 88, 38) == [r, g, b];
     vm.wait_for("the boot screen", BOOT, on(1))?;
     vm.tell("network-done")?;
-    vm.wait_for("the login by itself", STEP, greeter)?;
+    // BOOT-010-b.
+    let neither = Cell::new(0);
+    vm.wait_for("the login by itself", STEP, |s| {
+        let login = greeter(s);
+        neither.set(neither.get() + usize::from(!login && !on(1)(s)));
+        login
+    })?;
+    ensure!(
+        neither.get() == 0,
+        "{} pictures between the boot screen and the login had neither",
+        neither.get()
+    );
     let Rgb(r, g, b) = DARK.surface[1];
     let card = |s: &Screen| [-170, 170].map(|x| s.at_centre(x, 0)) == [[r, g, b]; 2];
     vm.wait_for("the login in the middle of the display", STEP, card)?;
@@ -732,12 +743,21 @@ fn check_automatic(vm: &mut Vm) -> Result<()> {
     vm.wait_for_log("guest: ready", 1)?;
     vm.tell("network-done")?;
     let Rgb(r, g, b) = LIGHT.surface[1];
-    let asked = Cell::new(false);
+    let (asked, booted, black) = (Cell::new(false), Cell::new(false), Cell::new(0));
     let desktop = vm.wait_for("the desktop by itself", BOOT, |s| {
         asked.set(asked.get() || greeter(s));
+        // BOOT-010-b.
+        booted.set(booted.get() || is(s, 8, 38, DARK.accent));
+        let dark = (0..s.height).all(|y| (0..s.width).all(|x| s.at(x, y) == [0; 3]));
+        black.set(black.get() + usize::from(booted.get() && dark));
         s.at(s.width / 2, s.height - 20) == [r, g, b] && s.bare(100, 100)
     })?;
     ensure!(!asked.get(), "the greeter showed before the desktop");
+    ensure!(
+        black.get() == 0,
+        "{} pictures between the boot screen and the desktop were black",
+        black.get()
+    );
     ensure!(!vm.log().contains("root is taken"), "root was taken");
     vm.wait_for_log("pam-session: open stormdesk-autologin ann tty3", 1)?;
     std::thread::sleep(Duration::from_secs(1));

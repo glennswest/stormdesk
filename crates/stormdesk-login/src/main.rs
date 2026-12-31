@@ -20,7 +20,8 @@ use stormdesk_login::stages;
 use stormdesk_proto::ENDS_MACHINE_ENV;
 use stormdesk_proto::ipc::After;
 use stormdesk_proto::login::{
-    BOOT_TAB, EARLY_SOCKET, KEEP_ENV, LAST_TAB, LOGIN_SOCKET_ENV, LOGIN_TAB, LoginReply, TABS_ENV,
+    BOOT_TAB, EARLY_SOCKET, KEEP_ENV, KEEP_TO_FRAME, KEEP_TO_WINDOW, LAST_TAB, LOGIN_SOCKET_ENV,
+    LOGIN_TAB, LoginReply, TABS_ENV,
 };
 use tracing::{info, warn};
 
@@ -109,7 +110,8 @@ fn main() -> Result<()> {
             let (login, files) = (&login, &files);
             scope.spawn(move || {
                 wait_for_turn(login, tab);
-                let keep = taken && tab == BOOT_TAB;
+                // The first login begins behind the boot screen.
+                let keep = tab == LOGIN_TAB || (taken && tab == BOOT_TAB);
                 serve_terminal(login, files, Terminal(tab), keep, tab == LOGIN_TAB)
             });
         }
@@ -175,8 +177,12 @@ fn serve_terminal(
     mut keep: bool,
     automatic: bool,
 ) -> Infallible {
-    if automatic && let Err(e) = log_in_automatically(login, files, terminal) {
-        warn!("no automatic login: {e:#}");
+    if automatic {
+        match log_in_automatically(login, files, terminal, keep) {
+            // The session's picture has been there since.
+            Ok(was) => keep &= !was,
+            Err(e) => warn!("no automatic login: {e:#}"),
+        }
     }
     let mut short = 0;
     loop {
@@ -189,7 +195,7 @@ fn serve_terminal(
                 } else {
                     run::start
                 };
-                let ended = session(&account, files, terminal, start);
+                let ended = session(&account, files, terminal, start, false);
                 login.left(account.uid);
                 follow(ended?);
                 Ok(())
@@ -208,8 +214,13 @@ fn serve_terminal(
     }
 }
 
-/// LOGIN-013, LOGIN-014: the session of the user in `login.conf`, to its end.
-fn log_in_automatically(login: &Login, files: &Files, terminal: Terminal) -> Result<()> {
+/// LOGIN-013, LOGIN-014: the session of the user in `login.conf`, to its end. Whether there was one.
+fn log_in_automatically(
+    login: &Login,
+    files: &Files,
+    terminal: Terminal,
+    keep: bool,
+) -> Result<bool> {
     let end = Instant::now() + ACCOUNT_WAIT;
     let chosen = automatic::choose(
         || automatic::read(Path::new(automatic::FILE), 0),
@@ -220,17 +231,17 @@ fn log_in_automatically(login: &Login, files: &Files, terminal: Terminal) -> Res
         },
     );
     let Some(account) = chosen.map_err(anyhow::Error::msg)? else {
-        return Ok(());
+        return Ok(false);
     };
     let Ok(account) = login.enter(account, terminal.0) else {
         bail!("the user is logged in already");
     };
     info!(name = account.name, "logging in automatically");
     login.ready(terminal.0);
-    let ended = session(&account, files, terminal, run::start_automatic);
+    let ended = session(&account, files, terminal, run::start_automatic, keep);
     login.left(account.uid);
     follow(ended?);
-    Ok(())
+    Ok(true)
 }
 
 /// How a session is started: [`run::start`], [`run::start_checked`] or [`run::start_automatic`].
@@ -299,7 +310,7 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
         env.push((TABS_ENV, "1".into()));
     }
     if keep {
-        env.push((KEEP_ENV, "1".into()));
+        env.push((KEEP_ENV, KEEP_TO_WINDOW.into()));
     }
     env.extend(layout());
     let program = [
@@ -331,11 +342,20 @@ fn greet(login: &Login, files: &Files, terminal: Terminal, keep: bool) -> Result
 }
 
 /// Run `account`'s session to its end, and say what follows it.
-fn session(account: &Account, files: &Files, terminal: Terminal, start: Start) -> Result<After> {
+fn session(
+    account: &Account,
+    files: &Files,
+    terminal: Terminal,
+    start: Start,
+    keep: bool,
+) -> Result<After> {
     let runtime = RuntimeDir::of_user(Path::new(RUNTIME_BASE), account.uid, account.gid)
         .context("the user's runtime directory")?;
     let mut env = run::environment(account, runtime.path(), terminal, "user", lang());
     env.push((ENDS_MACHINE_ENV, "1".into()));
+    if keep {
+        env.push((KEEP_ENV, KEEP_TO_FRAME.into()));
+    }
     env.extend(layout());
     let mut child = start(
         account,

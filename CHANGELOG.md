@@ -30,6 +30,8 @@
   logout, with a picture of each (#81).
 - **test:** the same proof with the boot screen in Lite's initramfs (`packaging/lite-boot-screen.patch`), the log, the second
   login, and the change to the login by itself on a machine with a network card (#82).
+- **fix:** the display is not black for a moment, or for seconds on a busy machine, between the boot screen and the login or the
+  desktop of an automatic login (#82, BOOT-010).
 - **fix:** the log on the boot screen's second tab shows no leftovers of colours, and a message that init writes to the kernel's log and
   the journal once. Our programs write colours only to a terminal (#82, BOOT-006, BOOT-007).
 - **fix:** the login's clock counts the hours as the desktop's does: 3:20 PM where the machine's language writes it so (#109, #117).

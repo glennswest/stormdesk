@@ -9,9 +9,13 @@ pub const LOGIN_SOCKET_ENV: &str = "STORMDESK_LOGIN_SOCKET";
 /// The abstract socket on which `stormdesk-early` is asked for the display (BOOT-010): it answers
 /// with one byte once another program can have it.
 pub const EARLY_SOCKET: &str = "stormdesk-early";
-/// Set to `1` in the compositor's environment where the display shows something that is to stay
-/// until the first window is there (BOOT-010).
+/// In the compositor's environment where the display shows something that is to stay until the
+/// compositor has a picture itself (BOOT-010): [`KEEP_TO_WINDOW`] or [`KEEP_TO_FRAME`].
 pub const KEEP_ENV: &str = "STORMDESK_KEEP_DISPLAY";
+/// Until a window fills an output.
+pub const KEEP_TO_WINDOW: &str = "window";
+/// Until the first frame, which has the desktop's background at least.
+pub const KEEP_TO_FRAME: &str = "frame";
 
 /// Set to `1` in the greeter's environment where the display has tabs (BOOT-001). Which one it is
 /// on is in `XDG_VTNR`.

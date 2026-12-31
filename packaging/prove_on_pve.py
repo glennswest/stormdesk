@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 MACHINE = os.environ.get("MACHINE", "desktoptest1")
@@ -58,6 +59,19 @@ def click(place):
             for axis, at, of in (("x", x, SIZE[0]), ("y", y, SIZE[1]))]
     button = [[{"type": "btn", "data": {"button": "left", "down": down}}] for down in (True, False)]
     return "\n".join(["pointer tablet", *(json.dumps(line) for line in (move, move, move, *button))]) + "\n"
+
+
+def is_black(path):
+    """Whether a picture (PNG, three bytes for a pixel) has nothing but black."""
+    data, at, packed = path.read_bytes(), 8, b""
+    while at < len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        packed += data[at + 8:at + 8 + length] if kind == b"IDAT" else b""
+        at += 12 + length
+    width = struct.unpack(">I", data[16:20])[0] * 3 + 1
+    lines = zlib.decompress(packed)
+    # The first byte of a line is how it was packed. What is left of black is 0 in each way.
+    return not any(any(lines[start + 1:start + width]) for start in range(0, len(lines), width))
 
 
 # How far the boot is, by what the serial console says. The kernel may break into a line of the initramfs.
@@ -180,6 +194,7 @@ class Boot:
     def look(self, name):
         self.booting = False
         self.pictures.join(120)
+        self.never_black()
         path = self.output / f"{name}.png"
         subprocess.run(["stormcentral", "testhost", "screen", self.machine, "--project", "stormdesk", "--out", str(path)],
                        check=True, stdout=subprocess.DEVNULL, timeout=120)
@@ -187,8 +202,17 @@ class Boot:
         if size != SIZE:
             raise ValueError(f"the display is {size}, and the places to click are for {SIZE}")
 
+    def never_black(self):
+        """BOOT-010: from the boot screen on, the display always shows something."""
+        shown = [path for path in sorted((self.output / "boot").glob("*.png")) if not path.stem.endswith(("firmware", "initramfs", "root"))]
+        if black := [path.name for path in shown if is_black(path)]:
+            raise ValueError(f"the display was black: {' '.join(black)}")
+
     def close(self, passed):
         self.booting = False
+        if self.console and self.console.poll() is None:
+            self.type("journalctl -b -o short-precise --no-pager -u stormdesk-login\r")
+            time.sleep(8)
         (self.output / "serial.log").write_text(self.text)
         if self.console and self.console.poll() is None:
             if passed:
