@@ -6,14 +6,15 @@ logins (#82), the session, the terminal, the logout (#81).
   packaging/prove_on_pve.py DISKS OUTPUT [KERNEL]   on the host that has `stormcentral`; KERNEL is stormkernel or linux
   BOOTS="tabs network" packaging/prove_on_pve.py …   only these boots
 
-The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots six times:
+The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots seven times:
   password   the password is typed on the login; menu, terminal and logout by the pointer
   automatic  the automatic login (LOGIN-013); menu and terminal by the pointer, `uname -a` typed in it, logout
   tabs       from the boot screen to the log, and from there to the second login, where the password is typed
   network    on a machine with a network card: the login comes by itself, and the password is typed on it
   zone       the clock in the panel, its calendar, the Date & Time page: another zone, the network's time off, a refusal (#117)
   by-hand    the same page: the clock set by hand
-  plugin     the same page in stormsettings; only if asked for, as the image has no such program: put it on a copy of the disk with
+  about      the name and the logo of the image on the boot screen, the login, in the menu and in About (#120)
+  plugin     the Date & Time page in stormsettings; only if asked for, as the image has no such program: put it on a copy of the disk with
              debugfs -w -R "write stormsettings /usr/bin/stormsettings" "DISK?offset=…", and its mode, 0100755
 All but "network" have no network card, so the boot screen stays, and says so (BOOT-004): a button on it is clicked first.
 Until the login is there, pictures are taken as fast as they come, named by what the serial console had said by then.
@@ -341,6 +342,7 @@ def automatic(boot):
 CLOCK = {"log-in": (696, 608), "clock": (SIZE[0] - 40, SIZE[1] - 20), "time-page": (SIZE[0] - 140, SIZE[1] - 80)}
 ZONE = CLOCK | {"city": (500, 317), "zone": (500, 364), "network": (824, 235), "refused": (824, 235)}
 BY_HAND = CLOCK | {"network": (824, 235), "by-hand": (500, 280)}
+ABOUT = {"log-in": (696, 608), "menu": (40, SIZE[1] - 20), "about": (548, SIZE[1] - 64)}
 PLUGIN = CLOCK | {"city": (920, 644), "zone": (700, 664)}
 BY_HAND_TIME = "2027-02-03 04:05"
 
@@ -400,6 +402,22 @@ def by_hand(boot):
     boot.look("set")
 
 
+def about(boot):
+    """THEME-010: the image's own name and logo, on the boot screen, the login, in the menu and in About."""
+    without_network(boot)
+    boot.check("os-release", "cat /etc/os-release && test -s /usr/share/pixmaps/$(sed -n 's/^LOGO=//p' /etc/os-release).svg")
+    boot.due("log-in")
+    log_in(boot)
+    boot.check("session", until(runs("stormdesk-shell", USER), 60))
+    time.sleep(8)
+    boot.due("menu")
+    time.sleep(3)
+    boot.look("menu")
+    boot.due("about")
+    time.sleep(3)
+    boot.look("about")
+
+
 def plugin(boot):
     """SET-017: the calendar opens the page in stormsettings. For a disk that has that program too, in /usr/bin."""
     time_page(boot, "stormsettings")
@@ -428,6 +446,7 @@ def main():
             "tabs": (password, tabs, BUTTONS, MACHINE),
             "zone": ("tokyo", zone, ZONE, MACHINE),
             "by-hand": (BY_HAND_TIME, by_hand, BY_HAND, MACHINE),
+            "about": (password, about, ABOUT, MACHINE),
             "plugin": ("tokyo", plugin, PLUGIN, MACHINE),
             "network": (password, network, {}, NETWORKED, ("--nic", "virtio")),
         }

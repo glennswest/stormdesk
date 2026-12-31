@@ -158,8 +158,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   Built and tested again (2026-12-30, d27370d, with 9c8e7cf's icons in the menu's chosen row, which is not published); pictures renewed. The login's clock counts the hours
   as the desktop's does (28736ef, built and tested 2026-12-30, not published). Left: server1's screen (asked for with
   `stormcentral wait-hardware`), the Screenbook (stormcentral#2549).
-- Code complete, tested in QEMU (2026-12-28), not seen on Lite's image or the Dell: #120, the operating system's name and
-  logo (os-release, THEME-010) on the boot screen, the login and About. The test guest's are in `xtask/os`.
+- Code complete, waiting for the Dell's screen (C2NR0Q2, asked for with `stormcentral wait-hardware`): #120, the operating system's name and
+  logo (os-release, THEME-010) on the boot screen, the login, in the menu and in About. Seen in Lite's desktop image on pve VMs, StormKernel and
+  Linux (2026-12-31, `packaging/prove_on_pve.py`, boot `about`, disks of sc-build-93eefb4db0). The test guest's are in `xtask/os`.
 - Published (2026-12-28), not seen on the Go: the RPMs of 62d5e90 in stream `dev`, with #109, #120, #124 (the terminal's cursor),
   #125 (the scale from the monitor's size, the pointer), #126 (the packages' modes, done) and #131 (P0: the login is also
   `display-manager.service`, by a link in the greeter's package; `packaging/prove_alias.sh` with rustysd). Tested in QEMU at 1800 × 1200. #131 is done: status and restart by that name
