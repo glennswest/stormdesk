@@ -265,7 +265,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(line.text, "hi");
-        assert_eq!(plain("\x1b[2mnow\x1b[0m \x1b[38;5;2mINFO\x1b[0m: up"), "now INFO: up");
+        assert_eq!(
+            plain("\x1b[2mnow\x1b[0m \x1b[38;5;2mINFO\x1b[0m: up"),
+            "now INFO: up"
+        );
         assert_eq!(plain("a\x1b[31"), "a [31", "not a whole one");
         assert_eq!(plain("a\x1bb\tc"), "a b c");
         assert_eq!((line.time, line.level), (2000, 3));
