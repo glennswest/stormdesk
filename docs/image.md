@@ -68,6 +68,7 @@ arch = "x86_64"
 
 On a pve VM with the image: boot screen, login, Terminal from the menu, `uname -a`, logout, back at the
 login; a screenshot of each to the Screenbook. `packaging/prove_on_pve.py` does this with the disks that
-`LITE_DISKS=1 packaging/prove_on_lite.sh` makes. stormcentral keeps the screens of each such run in its Screenbook.
+`LITE_DISKS=1 packaging/prove_on_lite.sh` makes (`LITE_DISKS=only`: without its proof in QEMU). It passed on StormKernel
+and Linux on 2026-12-30. stormcentral keeps the screens of each such run in its Screenbook.
 `cargo xtask drm-test` goes the same way in QEMU with the
 build's own programs.

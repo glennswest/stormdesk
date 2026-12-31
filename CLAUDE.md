@@ -147,9 +147,9 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   started by a session that is given no bus. It starts no services by name.
 - Done (2026-12-25), also seen on StormKernel in QEMU: #108, clock reads on a kernel whose vDSO has no clock
   (COMP-001-c): rustix makes the system call, by a feature in the workspace's `Cargo.toml`. Do not use `rustix::param`.
-- Code complete, not proven on a pve VM: #81, the first usable desktop. Left: the rights on the display and input
-  devices (stormcos-lite#51); the `desktop` image of StormCOS Lite, on Linux, without Mesa; then the proof
-  on a pve VM with screenshots: greeter, login, terminal, logout.
+- Done (2026-12-30): #81, the first usable desktop: StormCOS Lite's `desktop` image with f9e539e's packages on a pve VM, on StormKernel and
+  Linux: boot screen, login, menu, terminal, `uname -a`, logout (`packaging/prove_on_pve.py`, disks of sc-build-dd0aa62821). Not published
+  until the Go has upgraded. Open from it: #137 and #148, a right password refused once on StormKernel in QEMU; the cause is not known.
 - Code complete, not seen on server1's screen: #109, the simple look: login card without the boot screen's tabs, menu with
   favourites and Shut down at its left, Settings as tiles. The accent stays green (owner). Tested in QEMU at 1024 × 768,
   1280 × 800 and 1920 × 1080 (2026-12-28; pictures in `docs/screens`). Published with 62d5e90. The tray is #18, the clock's calendar #17 and #117.
