@@ -191,10 +191,10 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   the Go's upgrade. Built and tested (54f845a), not
   published: `stormdesk-open` (#136, SESS-010; no link named `xdg-open` in our packages). #145 (the keyboard after a window closes) and #18 (the
   tray needs a bus name that check-names refuses) wait for the owner. Left of #129: other toolkits' text size, how letters are smoothed, the Go.
-- Built and tested (2026-12-31, 53175ec, sc-build-a63ba55bf7), not published until the Go has upgraded: #117. The Date & Time page works against
+- Done (2026-12-31, 53175ec, sc-build-a63ba55bf7), not published until the Go has upgraded: #117. The Date & Time page works against
   Lite's real time service on pve VMs, StormKernel and Linux (`packaging/prove_on_pve.py`, boots `zone` and `by-hand`, disks of
-  sc-build-93eefb4db0). It is also a plugin of `stormsettings` (SET-017, ADR-0021), which no image has: it does not link with stormrt
-  yet (stormsettings#4). Our other pages as plugins are #118.
+  sc-build-93eefb4db0). It is also a plugin of `stormsettings` (SET-017, ADR-0021), opened from the calendar in the real app (boot
+  `plugin`, StormKernel). No image has that app: it does not link with stormrt yet (stormsettings#4). Our other pages as plugins are #118.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which

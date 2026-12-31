@@ -341,7 +341,7 @@ def automatic(boot):
 CLOCK = {"log-in": (696, 608), "clock": (SIZE[0] - 40, SIZE[1] - 20), "time-page": (SIZE[0] - 140, SIZE[1] - 80)}
 ZONE = CLOCK | {"city": (500, 317), "zone": (500, 364), "network": (824, 235), "refused": (824, 235)}
 BY_HAND = CLOCK | {"network": (824, 235), "by-hand": (500, 280)}
-PLUGIN = CLOCK | {"city": (700, 560), "zone": (700, 600)}
+PLUGIN = CLOCK | {"city": (920, 644), "zone": (700, 664)}
 BY_HAND_TIME = "2027-02-03 04:05"
 
 
