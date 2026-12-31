@@ -60,8 +60,8 @@ def click(place):
     return "\n".join(["pointer tablet", *(json.dumps(line) for line in (move, move, move, *button))]) + "\n"
 
 
-# How far the boot is, by what the serial console says.
-PHASES = (("initramfs", "LITE_EARLY_BOOT_SCREEN: started"), ("root", "LITE_EARLY_ROOT_FOUND"), ("services", r"rustysd\["),
+# How far the boot is, by what the serial console says. The kernel may break into a line of the initramfs.
+PHASES = (("initramfs", r"LITE_EARLY_BOOT_(?!SCREEN_FAILED)"), ("root", "LITE_EARLY_ROOT_FOUND"), ("services", r"rustysd\["),
           ("login-starts", r"Started stormdesk-login\.service"))
 
 
