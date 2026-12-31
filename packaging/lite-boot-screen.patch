@@ -1,0 +1,106 @@
+diff --git a/boot/src/initramfs.rs b/boot/src/initramfs.rs
+index 749f44c..8ce51cb 100644
+--- a/boot/src/initramfs.rs
++++ b/boot/src/initramfs.rs
+@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
+ const HEAD: usize = 110;
+ const LIST: &str = "etc/modules-load.d/stormkernel.conf";
+ /// In the archive, and where the packages have it.
+-const PROGRAMS: [(&str, &str); 4] = [
++const PROGRAMS: [(&str, &str); 5] = [
+     ("init", "usr/lib/stormcos-lite/disk-init"),
+     ("usr/bin/brush", "usr/bin/brush"),
+     ("usr/bin/kmod", "usr/bin/kmod"),
+     ("usr/libexec/coreutils", "usr/libexec/coreutils"),
++    ("usr/bin/stormdesk-early", "usr/bin/stormdesk-early"),
+ ];
+ 
+ pub fn wrong(what: impl Into<String>) -> io::Error {
+diff --git a/guest/lite_early.rs b/guest/lite_early.rs
+index 3ced3fd..65a2111 100644
+--- a/guest/lite_early.rs
++++ b/guest/lite_early.rs
+@@ -9,7 +9,7 @@ mod lite_mounts;
+ mod lite_status;
+ 
+ use lite_gpt::{block_names, partition_name};
+-use lite_modules::load_early_modules;
++use lite_modules::{boot_screen, load_early_modules};
+ use lite_mounts::{console, mount_fs, mount_kernel_filesystems, switch_root};
+ use std::fs::{self, File};
+ use std::io;
+@@ -99,6 +99,7 @@ fn boot() -> io::Result<()> {
+         [] => lite_status::done(lite_status::HARDWARE),
+         failed => lite_status::failed(lite_status::HARDWARE, &failed.join("; ")),
+     }
++    boot_screen();
+     lite_status::working(lite_status::STORAGE);
+     let root = cmdline.split_whitespace().find_map(|s| s.strip_prefix("root=PARTUUID="))
+         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "root PARTUUID missing"))?;
+diff --git a/guest/lite_modules.rs b/guest/lite_modules.rs
+index eb8e072..fa18ce4 100644
+--- a/guest/lite_modules.rs
++++ b/guest/lite_modules.rs
+@@ -67,6 +67,23 @@ pub fn load_early_modules(required: bool, cmdline: &str) -> io::Result<Vec<Strin
+     Ok(failed)
+ }
+ 
++/// Start stormdesk's boot screen, where the image has it (stormdesk#82). It reads /run/boot-status, goes on over the
++/// change of the root, and ends when the login takes the display. No boot depends on it. On StormKernel its socket,
++/// its terminal and the display each come with a module, so it starts after them.
++pub fn boot_screen() {
++    use std::process::{Command, Stdio};
++    const PROGRAM: &str = "/usr/bin/stormdesk-early";
++    if !std::path::Path::new(PROGRAM).exists() {
++        return;
++    }
++    // A driver may take the console over, which then refuses what was opened before: it gets none.
++    let started = Command::new(PROGRAM).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
++    let _ = match started {
++        Ok(_) => writeln!(io::stdout(), "LITE_EARLY_BOOT_SCREEN: started"),
++        Err(error) => writeln!(io::stdout(), "LITE_EARLY_BOOT_SCREEN_FAILED: {error}"),
++    };
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::skipped;
+diff --git a/guest/live_early.rs b/guest/live_early.rs
+index 6840da5..a67a562 100644
+--- a/guest/live_early.rs
++++ b/guest/live_early.rs
+@@ -147,6 +147,7 @@ fn boot() -> io::Result<()> {
+     }
+     let volume = option(&cmdline, "lite.medium").ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "lite.medium is missing"))?;
+     // The other drivers are on the medium, so Hardware is done in the live system.
++    lite_modules::boot_screen();
+     lite_status::working(lite_status::STORAGE);
+     for directory in [MEDIUM, LOWER, MEMORY, "/newroot"] {
+         fs::create_dir_all(directory)?;
+diff --git a/packages/packages.toml b/packages/packages.toml
+index 696baa0..5bfe0a2 100644
+--- a/packages/packages.toml
++++ b/packages/packages.toml
+@@ -250,7 +250,7 @@ summary = "kernel-install: a new kernel for one try, with the old one as the fal
+ provides = ["kernel-install"]
+ requires = ["lite-init", "/bin/sh"]
+ # What boot/src/initramfs.rs puts into an initramfs.
+-filetrigger = { paths = ["/usr/lib/modules/", "/usr/lib/stormcos-lite/disk-init", "/usr/bin/brush", "/usr/bin/kmod", "/usr/libexec/coreutils"], program = "/usr/libexec/lite/renew-initramfs" }
++filetrigger = { paths = ["/usr/lib/modules/", "/usr/lib/stormcos-lite/disk-init", "/usr/bin/brush", "/usr/bin/kmod", "/usr/libexec/coreutils", "/usr/bin/stormdesk-early"], program = "/usr/libexec/lite/renew-initramfs" }
+ [lite-kernel-install.files]
+ "/usr/bin/kernel-install" = "guest:kernel-install"
+ "/usr/libexec/lite/renew-initramfs" = "repo:guest/checks/renew-initramfs.sh"
+diff --git a/tools/lite_compose.py b/tools/lite_compose.py
+index ca82fc0..3494e17 100644
+--- a/tools/lite_compose.py
++++ b/tools/lite_compose.py
+@@ -224,6 +224,9 @@ def write_initramfs(tree, init, modules, work):
+     for path in (tree / "usr/bin").iterdir():
+         if path.is_symlink() and path.resolve() in wanted:
+             (early / "usr/bin" / path.name).symlink_to(os.readlink(path))
++    # The boot screen of an image with the desktop (stormdesk#82): its own list of what it needs.
++    if (listed := tree / "usr/libexec/stormdesk/early-files").is_file():
++        subprocess.run(["sh", str(listed), str(tree), str(early)], check=True)
+     lean_image.add_modules(early, modules)
+     no_c.refuse("initramfs", early)
+     lite.settle(early)

@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""StormCOS Lite's desktop image with our packages on a pve VM (#81): the login, the session, the terminal, the logout.
+"""StormCOS Lite's desktop image with our packages on a pve VM: the boot screen from the initramfs on, the log and the
+logins (#82), the session, the terminal, the logout (#81).
 
   LITE_DISKS=1 packaging/prove_on_lite.sh           on a build VM, makes lite-proof.tar.gz with disks/
   packaging/prove_on_pve.py DISKS OUTPUT [KERNEL]   on the host that has `stormcentral`; KERNEL is stormkernel or linux
+  BOOTS="tabs network" packaging/prove_on_pve.py …   only these boots
 
-The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots twice:
+The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots four times:
   password   the password is typed on the login; menu, terminal and logout by the pointer
   automatic  the automatic login (LOGIN-013); menu and terminal by the pointer, `uname -a` typed in it, logout
-The machine has no network card, so the boot screen stays, and says so (BOOT-004): "Log in" is clicked on it first.
+  tabs       from the boot screen to the log, and from there to the second login, where the password is typed
+  network    on a machine with a network card: the login comes by itself, and the password is typed on it
+The first three have no network card, so the boot screen stays, and says so (BOOT-004): a button on it is clicked first.
+Until the login is there, pictures are taken as fast as they come, named by what the serial console had said by then.
 root on the serial console says when each of these is due, and checks what came of it. The pictures are in OUTPUT, for
 somebody to look at, and stormcentral keeps those of each run in its Screenbook.
 """
@@ -23,10 +28,12 @@ import time
 from pathlib import Path
 
 MACHINE = os.environ.get("MACHINE", "desktoptest1")
+NETWORKED = os.environ.get("NETWORKED", "skboot1")
 SIZE = (1280, 800)  # What the firmware gives the standard VGA card there.
 USER = "ann"
 LEASE = 1500
 # The places are those of our own test (xtask/src/drm_vm/login.rs).
+BUTTONS = {"see-log": (598, 608), "second-login": (336, 20)}
 CLICKS = {"log-in": (696, 608), "menu": (40, SIZE[1] - 20), "terminal": (80, SIZE[1] - 496), "menu-again": (40, SIZE[1] - 20), "log-out": (80, SIZE[1] - 96)}
 LOG = "journalctl -b -u stormdesk-login --no-pager"
 
@@ -53,26 +60,34 @@ def click(place):
     return "\n".join(["pointer tablet", *(json.dumps(line) for line in (move, move, move, *button))]) + "\n"
 
 
+# How far the boot is, by what the serial console says.
+PHASES = (("initramfs", "LITE_EARLY_BOOT_SCREEN: started"), ("root", "LITE_EARLY_ROOT_FOUND"), ("services", r"rustysd\["),
+          ("login-starts", r"Started stormdesk-login\.service"))
+
+
 class Boot:
     """One run of the machine, with root's shell on its serial console."""
 
-    def __init__(self, disk, password, typed, output):
+    def __init__(self, disk, password, typed, output, clicks, machine, more=()):
+        self.machine, self.booting = machine, True
         self.output, self.text, self.at = output, "", 0
         output.mkdir(parents=True)
         inputs = []
-        for name, place in CLICKS.items():
+        for name, place in clicks.items():
             path = output / f"{name}.input"
             path.write_text(click(place))
             inputs += ["--input-after", f"due-{name}-42", "--input", str(path)]
         self.log = (output / "run.log").open("wb")
         self.command = (
-            ["stormcentral", "testhost", "boot", MACHINE, "--project", "stormdesk", "--image", str(disk), "--disk-bus", "ahci",
+            ["stormcentral", "testhost", "boot", machine, *more, "--project", "stormdesk", "--image", str(disk), "--disk-bus", "ahci",
              "--display", "std", "--usb-controller", "xhci", "--usb-tablet", "--serial", "--lease", str(LEASE),
              "--expect", "proof-passed-42", "--fail", "proof-failed-42", "--type", typed + "\\n", "--type-after", "due-type-42", *inputs])
         self.start()
         self.console, self.id = None, self.started()
         print(f"  run {self.id}", flush=True)
         self.attach()
+        self.pictures = threading.Thread(target=self.watch, daemon=True)
+        self.pictures.start()
         self.wait(r"login:", 400)  # The kernel may say something right after it.
         self.type("root\r")
         self.wait(r"Password:", 30)
@@ -150,15 +165,30 @@ class Boot:
             time.sleep(1)
         raise ValueError(f"{name} did not go in")
 
+    def watch(self):
+        """Pictures of the boot, until somebody looks for something."""
+        (self.output / "boot").mkdir()
+        number = 0
+        while self.booting:
+            phase = ["firmware"] + [name for name, line in PHASES if re.search(line, self.text)]
+            path = self.output / "boot" / f"{number:03}-{phase[-1]}.png"
+            taken = subprocess.run(["stormcentral", "testhost", "screen", self.machine, "--project", "stormdesk", "--out", str(path)],
+                                   check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            number += taken.returncode == 0
+            time.sleep(0.2)
+
     def look(self, name):
+        self.booting = False
+        self.pictures.join(120)
         path = self.output / f"{name}.png"
-        subprocess.run(["stormcentral", "testhost", "screen", MACHINE, "--project", "stormdesk", "--out", str(path)],
+        subprocess.run(["stormcentral", "testhost", "screen", self.machine, "--project", "stormdesk", "--out", str(path)],
                        check=True, stdout=subprocess.DEVNULL, timeout=120)
         size = struct.unpack(">II", path.read_bytes()[16:24])
         if size != SIZE:
             raise ValueError(f"the display is {size}, and the places to click are for {SIZE}")
 
     def close(self, passed):
+        self.booting = False
         (self.output / "serial.log").write_text(self.text)
         if self.console and self.console.poll() is None:
             if passed:
@@ -204,28 +234,69 @@ def session(boot, typed):
     boot.look("login-again")
 
 
+def early(boot):
+    """BOOT-009, BOOT-010: the boot screen started in the initramfs, and ended once the login had the display."""
+    if not re.search(PHASES[0][1], boot.text):
+        raise ValueError("the initramfs did not start the boot screen")
+    boot.check("early-ended", until("! cat /proc/[0-9]*/comm 2>/dev/null | grep -qx stormdesk-early", 40))
+
+
 def ready(boot):
     # The boot screen, whose program has the same name, gives way to the login when every stage is done.
     done = """case "$(cat /run/boot-status)" in *'"System services"'*'"done"'*) true;; *) false;; esac"""
     boot.check("booted", until(done, 240), 260)
-    boot.check("no-network", "grep -i 'no network card' /run/boot-status")
     boot.check("greeter", until(runs("stormdesk-greeter"), 60))
-    time.sleep(8)
-    boot.look("boot")
-    boot.due("log-in")
+    early(boot)
 
 
-def with_password(boot):
+def without_network(boot):
     ready(boot)
+    boot.check("no-network", "grep -i 'no network card' /run/boot-status")
+    time.sleep(8)
+    boot.look("boot-screen")
+
+
+def log_in(boot):
     time.sleep(8)
     boot.look("login")
     boot.due("type")
     boot.check("logged-in", until(said("logged in", 1), 40))
+
+
+def with_password(boot):
+    without_network(boot)
+    boot.due("log-in")
+    log_in(boot)
     session(boot, typed=False)
 
 
-def automatic(boot):
+def tabs(boot):
+    without_network(boot)
+    boot.due("see-log")
+    time.sleep(5)
+    boot.look("log")
+    boot.due("second-login")
+    log_in(boot)
+    boot.check("session", until(runs("stormdesk-shell", USER), 60))
+    # Tab 4 is terminal 4.
+    boot.check("second-tab", "for P in /proc/[0-9]*; do test \"$(cat $P/comm 2>/dev/null)\" != stormdesk-shell || tr '\\0' '\\n' <$P/environ; done | grep -x XDG_VTNR=4")
+    time.sleep(8)
+    boot.look("session")
+
+
+def network(boot):
     ready(boot)
+    boot.check("no-failure", "cat /run/boot-status; ! grep '\"failed\"' /run/boot-status")
+    # Nobody clicks: the login is on the display by itself (BOOT-004).
+    log_in(boot)
+    boot.check("session", until(runs("stormdesk-shell", USER), 60))
+    time.sleep(8)
+    boot.look("session")
+
+
+def automatic(boot):
+    without_network(boot)
+    boot.due("log-in")
     boot.check("automatic", f"stormdesk-login --automatic {USER} && systemctl restart display-manager")
     session(boot, typed=True)
 
@@ -238,11 +309,18 @@ def main():
     # StormKernel is the product and comes first; Linux is there to compare.
     for kernel in sys.argv[3:] or ("stormkernel", "linux"):
         password = (disks / f"{kernel}.password").read_text().strip()
-        for name, typed, steps in (("password", password, with_password), ("automatic", "uname -a | tee out", automatic)):
+        boots = {
+            "password": (password, with_password, CLICKS, MACHINE),
+            "automatic": ("uname -a | tee out", automatic, CLICKS, MACHINE),
+            "tabs": (password, tabs, BUTTONS, MACHINE),
+            "network": (password, network, {}, NETWORKED, ("--nic", "virtio")),
+        }
+        for name in os.environ.get("BOOTS", " ".join(boots)).split():
+            typed, steps, *where = boots[name]
             print(f"{kernel}, {name}:", flush=True)
             boot, passed = None, False
             try:
-                boot = Boot(disks / f"{kernel}.raw", password, typed, output / f"{kernel}-{name}")
+                boot = Boot(disks / f"{kernel}.raw", password, typed, output / f"{kernel}-{name}", *where)
                 steps(boot)
                 passed = True
             except (ValueError, OSError, subprocess.SubprocessError) as error:

@@ -17,6 +17,8 @@ lite=$(dirname "$root")/stormcos-lite
 git clone -q https://github.com/glennswest/stormcos-lite "$lite"
 cd "$lite"
 git checkout -q --detach "$LITE"
+# The boot screen in the initramfs (#82), until Lite has it itself.
+grep -q stormdesk-early guest/lite_modules.rs || git apply "$root/packaging/lite-boot-screen.patch"
 python3 - "$commit" "${LITE_DISKS:-}" <<'PATCH'
 import re
 import sys
@@ -42,6 +44,8 @@ head = head.replace("import argparse\n", "import argparse\nimport base64\n", 1).
 proof.write_text(head + '''def display_manager(console, screen, greeter):
     """stormdesk#131: the login by the name that a login screen has on every system."""
     pid = "$(systemctl show -P MainPID {})"
+    # stormdesk#82: the boot screen of the initramfs gave the display to the login's.
+    console.run("early-ended", "test -x /usr/bin/stormdesk-early && ! cat /proc/[0-9]*/comm 2>/dev/null | grep -x stormdesk-early")
     console.run("dm-status", "systemctl status display-manager --no-pager | tee /tmp/dm; grep stormdesk-login /tmp/dm && grep -i 'active (running)' /tmp/dm")
     console.run("dm-same", f"P={pid.format('display-manager')}; echo $P >/run/dm-before; test $P != 0 && test $P = {pid.format('stormdesk-login')} && grep -x stormdesk-login /proc/$P/comm")
     # The boot screen's tab has a program of the same name, so there may be more than one.

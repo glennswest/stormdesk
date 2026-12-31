@@ -56,7 +56,8 @@ arch = "x86_64"
 - **The boot screen from the initramfs on:** put its files into the initramfs's tree with
   `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, one
   font, and the operating system's name and logo), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
-  once `/dev`, `/sys` and `/run` are mounted, and does not end it at `switch_root`; `/run` goes along. The
+  once `/dev`, `/sys` and `/run` are mounted and, on StormKernel, the modules for sockets, terminals and the display are
+  loaded; it does not end it at `switch_root`, and `/run` goes along. `packaging/lite-boot-screen.patch` does this in Lite. The
   initramfs has the display's driver too, or the kernel has `simpledrm` or `efifb` built in. The kernel's
   text stays off the display with `quiet` and a console on the serial port.
 - **The operating system's name and logo:** `/etc/os-release` with `NAME`, `PRETTY_NAME` and `LOGO`, and the icon `LOGO`
@@ -67,7 +68,8 @@ arch = "x86_64"
 ## Proof
 
 On a pve VM with the image: boot screen, login, Terminal from the menu, `uname -a`, logout, back at the
-login; a screenshot of each to the Screenbook. `packaging/prove_on_pve.py` does this with the disks that
+login; a screenshot of each to the Screenbook. `packaging/prove_on_pve.py` does this, and goes to the log and
+the second login (#82), with the disks that
 `LITE_DISKS=1 packaging/prove_on_lite.sh` makes (`LITE_DISKS=only`: without its proof in QEMU). It passed on StormKernel
 and Linux on 2026-12-30. stormcentral keeps the screens of each such run in its Screenbook.
 `cargo xtask drm-test` goes the same way in QEMU with the

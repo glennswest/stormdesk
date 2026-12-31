@@ -28,6 +28,8 @@
   StormKernel and Linux: `display-manager` by `systemctl` (#131) and the rules of PAM (#146).
 - **test:** `packaging/prove_on_pve.py` boots that image on a pve VM, on both kernels: login, menu, terminal with `uname -a`,
   logout, with a picture of each (#81).
+- **test:** the same proof with the boot screen in Lite's initramfs (`packaging/lite-boot-screen.patch`), the log, the second
+  login, and the change to the login by itself on a machine with a network card (#82).
 - **fix:** the login's clock counts the hours as the desktop's does: 3:20 PM where the machine's language writes it so (#109, #117).
 
 ### 2026-12-29 (from the boot screen to the login)
