@@ -21,6 +21,8 @@
 - **feat:** a Date & Time page: time zone, time from the network, the clock by hand, over the system's time service (#117, SET-015).
 - **feat:** the Date & Time page is also a plugin of the `stormsettings` app, which the calendar's button opens where it is
   installed (#117, SET-017, ADR-0021).
+- **test:** `packaging/prove_on_pve.py` changes the time zone and sets the clock on the Date & Time page, against StormCOS Lite's own time
+  service (#117).
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 - **fix:** an icon in the accent's colour is seen in the menu's chosen row (#109).

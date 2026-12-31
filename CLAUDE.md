@@ -185,12 +185,16 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
 - Built and tested with them (2026-12-29, 3422cce): high contrast (THEME-007, also in the exports and the portal), the Accessibility
   page (SET-013), `stormdesk-settings get` and `set` in `drm-test` (SET-012-b), the picture turned (COMP-029), windows made to
   fit their monitor, the monitors as a command (SET-014). The fonts to choose (THEME-013), and
-  #117's calendar and Date & Time page (PANEL-003, SET-015; the page not against the real service) are built and tested with them
+  #117's calendar and Date & Time page (PANEL-003, SET-015) are built and tested with them
   (927ef81), with #134's Firewall page (SET-016; not against the real firewall; the zone a new Wi-Fi network joins with is not in
   it). That has zbus 5.19.2 and 6.10.0 (RUSTSEC-2026-0740, -0741), which the published bb558f3 has not: publish soon after
   the Go's upgrade. Built and tested (54f845a), not
   published: `stormdesk-open` (#136, SESS-010; no link named `xdg-open` in our packages). #145 (the keyboard after a window closes) and #18 (the
   tray needs a bus name that check-names refuses) wait for the owner. Left of #129: other toolkits' text size, how letters are smoothed, the Go.
+- Built and tested (2026-12-31, 53175ec, sc-build-a63ba55bf7), not published until the Go has upgraded: #117. The Date & Time page works against
+  Lite's real time service on pve VMs, StormKernel and Linux (`packaging/prove_on_pve.py`, boots `zone` and `by-hand`, disks of
+  sc-build-93eefb4db0). It is also a plugin of `stormsettings` (SET-017, ADR-0021), which no image has: it does not link with stormrt
+  yet (stormsettings#4). Our other pages as plugins are #118.
 - Owner, 2026-12-28: "Like updates to be fedora packages. So we can fix things on the fly": fixes ship as RPMs in stream
   `dev`, not as a new image.
 - Owner, 2026-12-25: everything but the working screen (#81) is paused, but for #106's bus, which
