@@ -57,7 +57,7 @@ arch = "x86_64"
   `ROOT/usr/libexec/stormdesk/early-files ROOT TREE` (the program, 10 MiB, one
   font, and the operating system's name and logo), where ROOT is the composed root. Early init starts `/usr/bin/stormdesk-early` in the background,
   once `/dev`, `/sys` and `/run` are mounted and, on StormKernel, the modules for sockets, terminals and the display are
-  loaded; it does not end it at `switch_root`, and `/run` goes along. `packaging/lite-boot-screen.patch` does this in Lite. The
+  loaded; it does not end it at `switch_root`, and `/run` goes along. `packaging/lite-boot-screen.patch` does this in Lite (stormcos-lite#107). The
   initramfs has the display's driver too, or the kernel has `simpledrm` or `efifb` built in. The kernel's
   text stays off the display with `quiet` and a console on the serial port.
 - **The operating system's name and logo:** `/etc/os-release` with `NAME`, `PRETTY_NAME` and `LOGO`, and the icon `LOGO`

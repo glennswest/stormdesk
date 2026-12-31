@@ -127,9 +127,11 @@ checks on a build VM (`scripts/release.sh`), then uploads the RPMs to stream `de
   are done. So are the fades (#34, COMP-013); workspaces' slide (WS-003) waits for #31. Not in it yet: desktop actions (#29), lock and shut down.
 - Done (2026-12-24): `drm-test` goes from the greeter into a session and back as #81's proof does
   (LOGIN-009-a); it found that the greeter could not start under an init that runs `stormdesk-login` as a service.
-- Code complete, not proven on a pve VM (every monitor, also late ones, since 3d98ed0): #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014): written and
-  tested in QEMU, with `stormdesk-early` (ADR-0015), which shows it from the initramfs on (861f2e9).
-  Left after that: the image's initramfs with it (docs/image.md), the proof on a pve VM.
+- Done (2026-12-31): #82, the boot screen as tabs of `stormdesk-login --tabs` (specs/boot.md, ADR-0014), with `stormdesk-early` (ADR-0015) from the
+  initramfs on. Proven with 930d9e8 in Lite's desktop image on pve VMs, StormKernel and Linux (`packaging/prove_on_pve.py`, disks of sc-build-f7b75329cc):
+  a failure, the log, a second login, the login by itself, no black picture between. Those boots also found #151 (done): a program of ours ended when
+  the compositor was too busy to read. Not published until the Go has upgraded. Lite has to take `packaging/lite-boot-screen.patch`
+  (stormcos-lite#107). #95 (the log can be read before a login) is the owner's.
 - Code complete, install not proven (label `code-complete`): #80. Published (2026-12-25): the RPMs of ad167ec (with the fixes of #108 and #104), static and without C (ADR-0016, ADR-0017), are in stream `dev` of forge's `stormdesk` channel, checked by metadata, checksum and signature.
   Left: the StormCOS Lite session runs `packaging/prove_install.py` on its live ISO, which has no C runtime
   (stormcos-lite#50). stormdnf#24, which it waited for, is done (28ba805); #80 closes when it
