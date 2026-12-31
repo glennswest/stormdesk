@@ -162,6 +162,20 @@ fn runnable(program: &str) -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| ok(&dir.join(program))))
 }
 
+/// The page Date & Time that plugs into `stormsettings` (SET-017), as our package has it.
+const TIME_PLUGIN: &str = "/usr/share/stormsettings/pages/date-time/manifest.toml";
+
+/// What opens the date and time's page (PANEL-003): `stormsettings`, where it is there with our page, or
+/// our own Settings.
+fn time_command(plugged_in: bool) -> Vec<String> {
+    let command: &[&str] = if plugged_in {
+        &["stormsettings", "date-time"]
+    } else {
+        &["stormdesk-settings", "--page", "Date & Time"]
+    };
+    command.iter().map(|&s| s.to_owned()).collect()
+}
+
 /// The app-id of the desktop-file ID `id`.
 fn app_id_of(id: &str) -> &str {
     id.strip_suffix(".desktop").unwrap_or(id)
@@ -726,10 +740,11 @@ impl Shared {
         short.unwrap_or(&text).into()
     }
 
-    /// Settings, on the page of the date and time (SET-015).
+    /// Settings, on the page of the date and time (SET-015, SET-017).
     pub(crate) fn time_settings(self: &Rc<Self>) {
-        let command = ["stormdesk-settings", "--page", "Date & Time"];
-        self.start("stormdesk-settings", command.map(str::to_owned).to_vec());
+        let plugged_in = runnable("stormsettings") && std::path::Path::new(TIME_PLUGIN).is_file();
+        let command = time_command(plugged_in);
+        self.start("settings", command);
     }
 
     /// Keep the pins and the order (WLIST-002, WLIST-008).
@@ -1292,6 +1307,16 @@ mod tests {
             },
             Wiring::default(),
         )
+    }
+
+    /// PANEL-003-c.
+    #[test]
+    fn panel_003_c_the_settings_app_with_our_page_is_used() {
+        assert_eq!(time_command(true), ["stormsettings", "date-time"]);
+        assert_eq!(
+            time_command(false),
+            ["stormdesk-settings", "--page", "Date & Time"]
+        );
     }
 
     /// PANEL-003-a: the clock is looked at within 100 ms of each second's begin.

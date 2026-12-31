@@ -119,3 +119,5 @@ deny = ["client", "cursor", "egl", "dlopen"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# Our own, for its page API (ADR-0021).
+allow-git = ["https://github.com/glennswest/stormsettings"]

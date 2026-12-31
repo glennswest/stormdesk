@@ -1,0 +1,30 @@
+[package]
+name = "stormdesk-time-page"
+description = "The Date & Time page of the stormsettings app, and the system's time service it talks to"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+# As the page API has it.
+rust-version = "1.95"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "stormdesk-time-page"
+path = "src/main.rs"
+
+[dependencies]
+stormdesk-model.workspace = true
+stormsettings-api.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# The settings key its manifest names.
+stormdesk-proto.workspace = true
+
+[lints]
+workspace = true

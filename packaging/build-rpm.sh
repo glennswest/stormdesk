@@ -38,6 +38,10 @@ install -D -m 644 data/applications/stormdesk-terminal.desktop "$stage/usr/share
 install -D -m 644 data/applications/stormdesk-settings.desktop "$stage/usr/share/applications/stormdesk-settings.desktop"
 install -D -m 644 data/portal/stormdesk.portal "$stage/usr/share/xdg-desktop-portal/portals/stormdesk.portal"
 install -D -m 644 data/portal/stormdesk-portals.conf "$stage/usr/share/xdg-desktop-portal/stormdesk-portals.conf"
+# The page Date & Time of the stormsettings app (ADR-0021); nothing reads it where that is not installed.
+page=$stage/usr/share/stormsettings/pages/date-time
+install -D -m 755 "$programs/stormdesk-time-page" "$page/stormdesk-time-page"
+install -D -m 644 crates/stormdesk-time-page/manifest.toml "$page/manifest.toml"
 install -D -m 644 crates/stormdesk-theme/third-party.txt "$stage/usr/share/doc/stormdesk/third-party.txt"
 mkdir -p "$stage/usr/share/icons"
 cp -r assets/icons/stormdesk "$stage/usr/share/icons/"

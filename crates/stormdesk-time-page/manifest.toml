@@ -1,0 +1,18 @@
+# The page Date & Time (SET-017), in /usr/share/stormsettings/pages/date-time.
+id = "date-time"
+title = "Date & Time"
+version = "0.1.0"
+api-version = "0.2"
+kind = "native"
+program = "stormdesk-time-page"
+icon = "preferences-system-time"
+group = "system"
+search = ["clock", "calendar", "time zone", "city", "network time", "hours"]
+settings-in = "stormdesk"
+
+[[setting]]
+id = "clock.hours"
+type = "choice"
+choices = ["automatic", "24", "12"]
+default = "automatic"
+description = "Hours of the clock"

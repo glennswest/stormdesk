@@ -19,6 +19,8 @@
 - **feat:** a click on the clock opens a calendar; the clock counts 24 hours or twice 12 (#17, #117, PANEL-003).
 - **feat:** a Firewall page: on and off, each network's zone, what it can reach, ports, blocking all traffic (#134, SET-016).
 - **feat:** a Date & Time page: time zone, time from the network, the clock by hand, over the system's time service (#117, SET-015).
+- **feat:** the Date & Time page is also a plugin of the `stormsettings` app, which the calendar's button opens where it is
+  installed (#117, SET-017, ADR-0021).
 - **fix:** a window that no longer fits after its monitor was turned, scaled or unplugged is made smaller (#129, COMP-002).
 - **feat:** the pointer can be huge, 96 pixels (#129, THEME-011).
 - **fix:** an icon in the accent's colour is seen in the menu's chosen row (#109).

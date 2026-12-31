@@ -6,12 +6,14 @@ logins (#82), the session, the terminal, the logout (#81).
   packaging/prove_on_pve.py DISKS OUTPUT [KERNEL]   on the host that has `stormcentral`; KERNEL is stormkernel or linux
   BOOTS="tabs network" packaging/prove_on_pve.py …   only these boots
 
-The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots four times:
+The machine's keyboard takes one text for each boot (stormcentral#2487), so each kernel boots six times:
   password   the password is typed on the login; menu, terminal and logout by the pointer
   automatic  the automatic login (LOGIN-013); menu and terminal by the pointer, `uname -a` typed in it, logout
   tabs       from the boot screen to the log, and from there to the second login, where the password is typed
   network    on a machine with a network card: the login comes by itself, and the password is typed on it
-The first three have no network card, so the boot screen stays, and says so (BOOT-004): a button on it is clicked first.
+  zone       the clock in the panel, its calendar, the Date & Time page: another zone, the network's time off, a refusal (#117)
+  by-hand    the same page: the clock set by hand
+All but "network" have no network card, so the boot screen stays, and says so (BOOT-004): a button on it is clicked first.
 Until the login is there, pictures are taken as fast as they come, named by what the serial console had said by then.
 root on the serial console says when each of these is due, and checks what came of it. The pictures are in OUTPUT, for
 somebody to look at, and stormcentral keeps those of each run in its Screenbook.
@@ -333,6 +335,68 @@ def automatic(boot):
     session(boot, typed=True)
 
 
+# In the session: the panel's clock, the button in its calendar, and what is on Settings' page, whose window is in the middle.
+CLOCK = {"log-in": (696, 608), "clock": (SIZE[0] - 40, SIZE[1] - 20), "time-page": (SIZE[0] - 140, SIZE[1] - 80)}
+ZONE = CLOCK | {"city": (500, 420), "zone": (500, 460), "network": (824, 316), "refused": (824, 316)}
+BY_HAND = CLOCK | {"network": (824, 316), "by-hand": (500, 360)}
+BY_HAND_TIME = "2027-02-03 04:05"
+
+
+def time_page(boot):
+    """PANEL-003, SET-015: the panel in Central time, its calendar, and the page from it, over the system's own time service."""
+    without_network(boot)
+    boot.due("log-in")
+    boot.check("administrator", f"usermod -aG wheel {USER} && timedatectl set-timezone America/Chicago && timedatectl")
+    boot.check("automatic", f"stormdesk-login --automatic {USER} && systemctl restart display-manager")
+    boot.check("session", until(runs("stormdesk-shell", USER), 60))
+    time.sleep(8)
+    boot.look("central")
+    boot.due("clock")
+    time.sleep(3)
+    boot.look("calendar")
+    boot.due("time-page")
+    boot.check("settings", until(runs("stormdesk-settings", USER), 30))
+    time.sleep(4)
+    boot.look("time-page")
+
+
+def answered(line, answer):
+    """The service's journal has who asked for what, and what it said."""
+    return until(f"journalctl -b -u lite-timedate --no-pager | grep -F 'user '$(id -u {USER})': \"{line}\"' | grep -q '{answer}'", 20)
+
+
+def zone(boot):
+    time_page(boot)
+    boot.due("city")
+    boot.due("type")
+    time.sleep(3)
+    boot.look("found")
+    boot.due("zone")
+    boot.check("tokyo", answered("set-timezone Asia/Tokyo", '"ok":true') + " && timedatectl show | grep -x Timezone=Asia/Tokyo && test $(date +%z) = +0900")
+    time.sleep(3)
+    boot.look("tokyo")  # The panel's clock too, which was there before.
+    boot.due("network")
+    boot.check("by-hand", answered("set-ntp false", '"ok":true') + " && timedatectl show | grep -x NTP=no")
+    time.sleep(2)
+    boot.look("by-hand")
+    boot.check("no-administrator", f"gpasswd -d {USER} wheel")
+    boot.due("refused")
+    boot.check("not-changed", answered("set-ntp true", '"ok":false') + " && timedatectl show | grep -x NTP=no")
+    time.sleep(2)
+    boot.look("refused")
+
+
+def by_hand(boot):
+    time_page(boot)
+    boot.due("network")
+    boot.check("network-off", answered("set-ntp false", '"ok":true'))
+    boot.due("by-hand")
+    boot.due("type")
+    boot.check("set", answered(f"set-time {BY_HAND_TIME}:00", '"ok":true') + f" && date '+%F %H:%M %Z' | grep '^{BY_HAND_TIME[:15]}. CST$'")
+    time.sleep(3)
+    boot.look("set")
+
+
 def main():
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
@@ -345,6 +409,8 @@ def main():
             "password": (password, with_password, CLICKS, MACHINE),
             "automatic": ("uname -a | tee out", automatic, CLICKS, MACHINE),
             "tabs": (password, tabs, BUTTONS, MACHINE),
+            "zone": ("tokyo", zone, ZONE, MACHINE),
+            "by-hand": (BY_HAND_TIME, by_hand, BY_HAND, MACHINE),
             "network": (password, network, {}, NETWORKED, ("--nic", "virtio")),
         }
         for name in os.environ.get("BOOTS", " ".join(boots)).split():

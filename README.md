@@ -44,6 +44,7 @@ the operating system (#109, #120).
 | `stormdesk-session` | Starts the desktop (settingsd, compositor, notifyd, autostart), as systemd user units where the user has a manager, otherwise itself, with the user's message bus or its own, `stormdesk-bus`; ends it on Log out, Shut down, Restart or SIGTERM (SESS-001 to SESS-005) | lock, idle, power (#44) |
 | `stormdesk-open` | Opens a file or a URL with its default application, by the `mimeapps.list` files (SESS-010) | a portal for sandboxed applications, choosing the defaults in Settings |
 | `stormdesk-bus` | The message bus of a session that is given none: busd in a program of ours (SESS-008, ADR-0018) | starting services by name |
+| `stormdesk-time-page` | The client of the system's time service, and the Date & Time page as a plugin of the `stormsettings` app (SET-017, ADR-0021) | our other pages as plugins (#118) |
 | `stormdesk-ext-host` | Manifest parsing and capability grants (library) | the Wasm host (#46, #47) |
 
 `vendor/fontique` is fontique 0.12.0 (Slint's font discovery) with a Linux backend that reads the

@@ -531,6 +531,8 @@ export component SettingsWindow inherits Window {
                     }
                 }
                 if root.on-time: VerticalLayout {
+                    // The room that is left is below the rows, and not between them.
+                    vertical-stretch: 0;
                     spacing: Tokens.space-3;
                     init => { root.time-opened(); }
                     HorizontalLayout {

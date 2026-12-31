@@ -15,7 +15,7 @@ fn dir(root: &Path) -> PathBuf {
 }
 
 /// Icons the desktop's own windows and notifications name, which the theme must have.
-const REQUIRED: [&str; 23] = [
+const REQUIRED: [&str; 24] = [
     "window-close",
     "window-maximize",
     "window-minimize",
@@ -24,6 +24,8 @@ const REQUIRED: [&str; 23] = [
     "dialog-warning",
     "dialog-error",
     "preferences-desktop-display",
+    // The page Date & Time in stormsettings (SET-017).
+    "preferences-system-time",
     // The application menu's (MENU-002): what its categories and ways to leave show.
     "preferences-desktop",
     "applications-all",

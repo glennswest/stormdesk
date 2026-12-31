@@ -382,7 +382,7 @@ fn main() -> anyhow::Result<()> {
     connect_settings(&w).context("following the settings")?;
     users_page::attach(&w, users_page::System::default());
     firewall_page::attach(&w, firewall_page::System::default());
-    let _time = time_page::attach(&w, time_page::SOCKET.into());
+    let _time = time_page::attach(&w, stormdesk_time_page::service::SOCKET.into());
     // SET-015: the clock's calendar asks for a page.
     if let [first, page] = args.as_slice()
         && first == "--page"

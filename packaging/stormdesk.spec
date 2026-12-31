@@ -63,6 +63,9 @@ cp -a %{STAGE}/. %{buildroot}/
 /usr/share/xdg-desktop-portal/portals/stormdesk.portal
 /usr/share/xdg-desktop-portal/stormdesk-portals.conf
 /usr/share/icons/stormdesk
+%dir /usr/share/stormsettings
+%dir /usr/share/stormsettings/pages
+/usr/share/stormsettings/pages/date-time
 /usr/share/doc/stormdesk
 
 %files greeter
