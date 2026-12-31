@@ -91,7 +91,7 @@ mod tests {
         let names: Vec<&str> = stages.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Hardware", "Network"]);
         assert_eq!(stages[0].progress, Progress::Failed);
-        assert_eq!(stages[0].reason, "no  [31mdisk");
+        assert_eq!(stages[0].reason, "no disk");
         assert_eq!(stages[1].progress, Progress::Working);
     }
 

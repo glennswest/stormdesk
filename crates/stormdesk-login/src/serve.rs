@@ -435,12 +435,13 @@ mod tests {
         let status = files.0.join("boot-status");
         fs::write(&status, "{\"stage\":\"Network\",\"state\":\"done\"}\n").unwrap();
         let log = Arc::new(Log::default());
-        log.push(stormdesk_proto::login::LogLine {
+        let line = stormdesk_proto::login::LogLine {
             time: 1,
             level: 6,
             source: "kernel".into(),
             text: "hello".into(),
-        });
+        };
+        log.push(crate::log::Origin::Kernel, line);
         let login = Login::new(files.clone(), Some(Boot::new(status, log)), PathBuf::new());
         let ask = |request: GreeterRequest, terminal| {
             let (mut greeter, mut daemon) = UnixStream::pair().unwrap();

@@ -126,6 +126,7 @@ fn main() -> Result<ExitCode> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
     let Some(args) = parse_args(std::env::args().skip(1))? else {
         return Ok(ExitCode::SUCCESS);

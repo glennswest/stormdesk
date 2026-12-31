@@ -278,8 +278,9 @@ def tabs(boot):
     boot.due("second-login")
     log_in(boot)
     boot.check("session", until(runs("stormdesk-shell", USER), 60))
-    # Tab 4 is terminal 4.
-    boot.check("second-tab", "for P in /proc/[0-9]*; do test \"$(cat $P/comm 2>/dev/null)\" != stormdesk-shell || tr '\\0' '\\n' <$P/environ; done | grep -x XDG_VTNR=4")
+    # Tab 4 is terminal 4: a program of the user has it open, or has it as its own (device 4, 4). StormKernel shows no environment.
+    mine = f"for P in /proc/[0-9]*; do test \"$(stat -c %U $P 2>/dev/null)\" != {USER} || {{ ls -l $P/fd; cut -d' ' -f7 $P/stat; }} 2>/dev/null; done"
+    boot.check("second-tab", f"{mine} | sort -u >/tmp/mine; grep tty /tmp/mine; grep -qE '/dev/tty4$|^1028$' /tmp/mine && ! grep -qE '/dev/tty3$|^1027$' /tmp/mine")
     time.sleep(8)
     boot.look("session")
 

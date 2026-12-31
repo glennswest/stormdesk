@@ -373,6 +373,7 @@ fn main() -> anyhow::Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
         .init();
     // The settings app runs on a Wayland compositor; there is no X11 path (ADR-0009).
     let _quit = stormdesk_platform::install_from_env(APP_ID)

@@ -21,8 +21,8 @@ the log one key away.
 | BOOT-003 | MUST | M1 | A stage that failed has init's sentence saying why, and there are buttons to the log and, once it is ready, to the login. |
 | BOOT-004 | MUST | M1 | When no stage has failed and the login is ready, the display goes from the boot screen to tab 3 by itself, once, unless the user has gone to another tab before. After a failure it stays until the user goes on or the failure is mended. |
 | BOOT-005 | MUST | M1 | The first login starts when no stage but *Desktop* is waiting or working, when its tab is shown, or after 60 s, whichever is first. The log and the other logins start when they are first shown. |
-| BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. |
-| BOOT-007 | MUST | M1 | What a log line holds is shown as text only: control characters become spaces, and a line longer than 1,000 characters is cut. |
+| BOOT-006 | MUST | M1 | The log shows the kernel's messages and the journal's together, live, the newest at the bottom, with the time since the start, who said it and the text. It can be limited to errors, warnings or information, and to lines with a text in them. The wheel, Page Up, Page Down, Home and End scroll; while scrolled up, new lines do not move what is shown. The last 5,000 lines are kept. A message that is in both logs shows once. |
+| BOOT-007 | MUST | M1 | What a log line holds is shown as text only: a terminal's control sequences, such as colours, are left out, other control characters become spaces, and a line longer than 1,000 characters is cut. |
 | BOOT-008 | MUST | M1 | The greeter's package has a unit for init that starts `stormdesk-login --tabs` with `graphical.target`, in the stage *Desktop*, so that a machine with the package boots to the boot screen and the login. No other login is started on the terminals of the tabs. The unit also has the name `display-manager.service`, from the installation of the package on. |
 | BOOT-009 | MUST | M1 | `stormdesk-early` shows the boot screen from the initramfs on, before `stormdesk-login` runs, without the bar and the buttons. It draws on every monitor of every display device, in the mode the compositor chooses, also on one that is connected later, and on the firmware's framebuffer while there is no device; it goes on when a driver takes the display over and when the root directory changes. |
 | BOOT-010 | MUST | M1 | `stormdesk-login --tabs` takes the display over from it. The picture stays until the first tab's is there: the monitor is not turned off and nothing else is shown between. Only where that tab has shown nothing after 30 s is it given up. |
@@ -38,7 +38,9 @@ JSON, then the known stages show in their order.
 then not.
 **BOOT-006-a** — Given lines of several levels, when the log is limited to warnings and to a text, then only
 the lines that are both show; given it is scrolled up when a line comes, then the same lines still show.
-**BOOT-007-a** — Given a line with an escape sequence, then it has none when it is shown.
+**BOOT-006-b** — Given an init that writes a message to the kernel's log and the journal, then it shows once; given
+the same message twice in one of them, then twice.
+**BOOT-007-a** — Given a line with an escape sequence, then nothing of it shows, and the text around it does.
 **BOOT-009-a** — Given an initramfs that starts `stormdesk-early`, then the boot screen shows before the root
 file system is mounted, and a stage that fails after the change of the root directory shows on it.
 **BOOT-009-b** — Given two display devices, then the boot screen shows on both.

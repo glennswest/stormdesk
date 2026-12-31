@@ -20,6 +20,7 @@ fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
         .init();
     let socket = std::env::var_os(LOGIN_SOCKET_ENV)
         .with_context(|| format!("{LOGIN_SOCKET_ENV} is not set: stormdesk-login starts this"))?;
